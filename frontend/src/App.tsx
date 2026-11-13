@@ -7,6 +7,7 @@ import { Waveform } from './Waveform';
 import { FolderQueue } from './FolderQueue';
 import { RangeFilter } from './RangeFilter';
 import { rangeMaximum, within } from './filterRange';
+import './similar-filter.css';
 import { backend, emptyLearned, emptyLibrary, emptyScan } from './types';
 import type { ClusterResult, FingerprintMatch, LearnedStatus, Library, Sample, ScanStatus, SimilarityMatch } from './types';
 
@@ -35,6 +36,8 @@ export default function App() {
   const [clusterError, setClusterError] = useState('');
   const [panel, setPanel] = useState<'pool' | 'folders'>('pool');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [centersOpen, setCentersOpen] = useState(false);
+  const [mixOpen, setMixOpen] = useState(false);
   const [folderQueueOpen, setFolderQueueOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [message, setMessage] = useState('');
@@ -44,6 +47,8 @@ export default function App() {
   const [matching, setMatching] = useState(false);
   const [similar, setSimilar] = useState<SimilarityMatch[] | null>(null);
   const [similarTo, setSimilarTo] = useState('');
+  const [similarSource, setSimilarSource] = useState('');
+  const [similarLimit, setSimilarLimit] = useState(50);
   const [similarBusy, setSimilarBusy] = useState(false);
   const [page, setPage] = useState(100);
   const audio = useRef<HTMLAudioElement>(null);
@@ -52,6 +57,7 @@ export default function App() {
   const loadedAudioId = useRef('');
   const currentSelection = useRef('');
   const audioRequest = useRef(0);
+  const similarRequest = useRef(0);
   const operation = useRef({ scan: false, learned: false });
   const selected = library.samples.find(sample => sample.id === selectedId);
   useEffect(() => { save('x-axis', xAxis); save('y-axis', yAxis); save('seed', seed); }, [xAxis, yAxis, seed]);
@@ -75,7 +81,7 @@ export default function App() {
     void poll(); const timer = window.setInterval(poll, 1200);
     return () => { live = false; window.clearInterval(timer); };
   }, [refreshLibrary]);
-  useEffect(() => { if (matches !== null || similar !== null) { poolContent.current?.scrollTo(0, 0); resultHeading.current?.focus(); } }, [matches, similar]);
+  useEffect(() => { if (matches !== null) { poolContent.current?.scrollTo(0, 0); resultHeading.current?.focus(); } }, [matches]);
   const update = (key: keyof Filters, value: string) => { setFilters(current => ({ ...current, [key]: value })); setPage(100); };
   const analysisRunning = learned.state === 'running' || learned.state === 'cancelling';
   const busy = scan.running || analysisRunning;
@@ -85,14 +91,18 @@ export default function App() {
     brightness: rangeMaximum(library.samples.map(sample => sample.brightness * 100), 100),
     rate: rangeMaximum(library.samples.map(sample => sample.sampleRate), 0),
   }), [library.samples]);
+  const similarIds = useMemo(() => similar === null ? null : new Set([similarSource, ...similar.slice(0, similarLimit).map(item => item.sampleId)]), [similar, similarSource, similarLimit]);
+  const similarityRank = useMemo(() => similar === null ? null : new globalThis.Map([[similarSource, -1] as [string, number], ...similar.map((item, index): [string, number] => [item.sampleId, index])]), [similar, similarSource]);
   const visible = useMemo(() => {
     const term = filters.text.trim().toLocaleLowerCase();
-    return library.samples.filter(sample => {
+    const result = library.samples.filter(sample => {
       const name = sample.path.toLocaleLowerCase();
       const extension = sample.name.split('.').pop()?.toLowerCase() ?? '';
-      return (!term || name.includes(term)) && (!filters.folder || sample.path.startsWith(filters.folder.endsWith('/') ? filters.folder : `${filters.folder}/`)) && (!filters.format || extension === filters.format) && (!filters.channels || (filters.channels === 'mono' ? sample.channels === 1 : sample.channels > 1)) && within(sample.duration, filters.minDuration, filters.maxDuration) && within(sample.brightness * 100, filters.minBrightness, filters.maxBrightness) && within(sample.rms * 100, filters.minLevel, filters.maxLevel) && within(sample.sampleRate, filters.minRate, filters.maxRate);
+      return (!similarIds || similarIds.has(sample.id)) && (!term || name.includes(term)) && (!filters.folder || sample.path.startsWith(filters.folder.endsWith('/') ? filters.folder : `${filters.folder}/`)) && (!filters.format || extension === filters.format) && (!filters.channels || (filters.channels === 'mono' ? sample.channels === 1 : sample.channels > 1)) && within(sample.duration, filters.minDuration, filters.maxDuration) && within(sample.brightness * 100, filters.minBrightness, filters.maxBrightness) && within(sample.rms * 100, filters.minLevel, filters.maxLevel) && within(sample.sampleRate, filters.minRate, filters.maxRate);
     });
-  }, [library.samples, filters]);
+    if (similarityRank) result.sort((a, b) => (similarityRank.get(a.id) ?? Infinity) - (similarityRank.get(b.id) ?? Infinity));
+    return result;
+  }, [library.samples, filters, similarIds, similarityRank]);
   const colorRange = useMemo(() => {
     if (colorMode === 'cluster') return [0, 1];
     let min = Infinity, max = -Infinity;
@@ -119,7 +129,7 @@ export default function App() {
   const mixedX = useMemo(() => seededMix(library.samples, seed, 'x'), [library.samples, seed]);
   const mixedY = useMemo(() => seededMix(library.samples, seed, 'y'), [library.samples, seed]);
   const axisHasValue = (s: Sample, axis: Axis) => axis === 'projection-x' ? Number.isFinite(s.x) : axis === 'projection-y' ? Number.isFinite(s.y) : axis === 'seeded-x' ? mixedX.evaluate(s) !== null : axis === 'seeded-y' ? mixedY.evaluate(s) !== null : measure(s, axis) !== null;
-  const unplotted = visible.filter(s => !axisHasValue(s, xAxis) || !axisHasValue(s, yAxis)).length;
+  const unplotted = library.samples.filter(s => !axisHasValue(s, xAxis) || !axisHasValue(s, yAxis)).length;
   const catalogKey = library.samples.map(s => `${s.id}:${s.fingerprint ?? ''}`).sort().join('|');
   useEffect(() => {
     let live = true;
@@ -143,12 +153,14 @@ export default function App() {
   };
   const findRecording = async () => {
     const api = backend(); if (!api) { setMessage('Matching requires the desktop app.'); return; }
-    try { const path = await api.ChooseAudio(); if (!path) return; setMatching(true); setMatches(null); setMessage(''); setMatches((await api.MatchAudio(path)) ?? []); setSimilar(null); setPanel('pool'); } catch (error) { setMessage(`Could not match recording: ${String(error)}`); } finally { setMatching(false); }
+    try { const path = await api.ChooseAudio(); if (!path) return; setMatching(true); setMatches(null); setMessage(''); setMatches((await api.MatchAudio(path)) ?? []); setPanel('pool'); } catch (error) { setMessage(`Could not match recording: ${String(error)}`); } finally { setMatching(false); }
   };
   const findSimilar = async () => {
     const api = backend(); if (!api || !selected) return;
-    try { setSimilarBusy(true); setMessage(''); const results = await api.FindSimilar(selected.id, 50); setSimilar(results ?? []); setMatches(null); setSimilarTo(selected.name); setPanel('pool'); } catch (error) { setMessage(`Could not find similar sounds: ${String(error)}`); } finally { setSimilarBusy(false); }
+    const request = ++similarRequest.current;
+    try { setSimilarBusy(true); setMessage(''); const results = await api.FindSimilar(selected.id, 200); if (request !== similarRequest.current) return; setSimilar(results ?? []); setSimilarSource(selected.id); setSimilarLimit(50); setMatches(null); setSimilarTo(selected.name); setPage(100); setPanel('pool'); } catch (error) { if (request === similarRequest.current) setMessage(`Could not find similar sounds: ${String(error)}`); } finally { if (request === similarRequest.current) setSimilarBusy(false); }
   };
+  const clearSimilar = () => { similarRequest.current++; setSimilar(null); setSimilarBusy(false); };
   const toggleAudio = async () => {
     if (!selected || !audio.current) return;
     if (!audio.current.paused) { audio.current.pause(); return; }
@@ -200,6 +212,7 @@ export default function App() {
     setSeed(String(bytes[0])); setXAxis('seeded-x'); setYAxis('seeded-y');
   };
   const axisOptions = (Object.keys(axisLabels) as Axis[]).map(axis => <option key={axis} value={axis}>{axisLabels[axis]}</option>);
+  const similarControl = similar !== null && <div className="similar-filter"><div><strong title={similarTo}>Similar to {similarTo}</strong><button className="text-button" onClick={clearSimilar}>Clear</button></div>{similar.length ? <label>Nearest {Math.min(similarLimit, similar.length)} <input type="range" min="1" max={similar.length} value={Math.min(similarLimit, similar.length)} onChange={e => { setSimilarLimit(Number(e.target.value)); setPage(100); }} aria-label="Number of nearest sounds"/></label> : <small>No similar sounds found</small>}</div>;
   return <main className="app">
     <header className="topbar">
       <div className="axis-control"><label htmlFor="axis-x">X</label><select id="axis-x" value={xAxis} onChange={e => setXAxis(e.target.value as Axis)}>{axisOptions}</select></div>
@@ -210,17 +223,17 @@ export default function App() {
     </header>
     <div className="workspace">
       <section className="map-stage" aria-label="Sound map">
-        <Map samples={visible} domainSamples={library.samples} selected={selectedId} onSelect={select} onAudition={audition} color={colorFor} radius={radiusFor} xAxis={xAxis} yAxis={yAxis} seed={seed} centers={centers}/>
-        <div className="map-info"><span title="Projection axes are approximate; measured axes reflect actual audio descriptors">{library.projection || 'MEASURED DESCRIPTORS'}{unplotted > 0 && ` · ${unplotted} not plotted: missing axis values`}</span><div>{colorMode === 'cluster' ? <span>Nearest example · larger = more similar · gray = unassigned</span> : <><span>{dimensionLabels[colorMode]}</span><small>low</small><span className="spectrum"/><small>high</small>{missingColor && <small> · gray = unavailable</small>}</>}</div></div>
-        <div className="seed-controls"><label>Seed <input aria-label="Random mix seed" value={seed} onChange={e => setSeed(e.target.value)} /></label><button onClick={() => { setXAxis('seeded-x'); setYAxis('seeded-y'); }}>Mix dimensions</button><button onClick={randomizeSeed} title="Generate a new seed and show its mix">New seed</button>{(xAxis.startsWith('seeded-') || yAxis.startsWith('seeded-')) && <small title="The same seed and library reproduce the same weighted combinations. Sounds missing a required measurement are not plotted.">X: {mixedX.parts.map(p => dimensionLabels[p.key]).join(', ') || 'not enough data'} · Y: {mixedY.parts.map(p => dimensionLabels[p.key]).join(', ') || 'not enough data'}</small>}</div>
+        <Map samples={library.samples} matchedSamples={visible} domainSamples={library.samples} selected={selectedId} onSelect={select} onAudition={audition} color={colorFor} radius={radiusFor} xAxis={xAxis} yAxis={yAxis} seed={seed} centers={centers}/>
+        <div className="map-info"><span title="Projection axes are approximate; measured axes reflect actual audio descriptors">{library.projection || 'MEASURED DESCRIPTORS'}{unplotted > 0 && ` · ${unplotted} not plotted: missing axis values`}{visible.length < library.samples.length && ' · Small, dim points are filtered out'}</span><div>{colorMode === 'cluster' ? <span>Nearest example · larger = more similar · gray = unassigned</span> : <><span>{dimensionLabels[colorMode]}</span><small>low</small><span className="spectrum"/><small>high</small>{missingColor && <small> · gray = unavailable</small>}</>}</div></div>
+        <div className="seed-controls"><button className="mix-toggle" aria-expanded={mixOpen} onClick={() => setMixOpen(open => !open)}>✣ &nbsp;Random mix</button>{mixOpen && <><label>Seed <input aria-label="Random mix seed" value={seed} onChange={e => setSeed(e.target.value)} /></label><button onClick={() => { setXAxis('seeded-x'); setYAxis('seeded-y'); }}>Mix dimensions</button><button onClick={randomizeSeed} title="Generate a new seed and show its mix">New seed</button>{(xAxis.startsWith('seeded-') || yAxis.startsWith('seeded-')) && <small title="The same seed and library reproduce the same weighted combinations. Sounds missing a required measurement are not plotted.">X: {mixedX.parts.map(p => dimensionLabels[p.key]).join(', ') || 'not enough data'} · Y: {mixedY.parts.map(p => dimensionLabels[p.key]).join(', ') || 'not enough data'}</small>}</>}</div>
       </section>
       <aside className="pool-panel" aria-label="Sample library">
         <label className="search"><input value={filters.text} onChange={e => update('text', e.target.value)} placeholder="Search sounds…" aria-label="Search name or path"/></label>
         <div className="pool-tabs"><button className={panel === 'folders' ? 'active' : ''} onClick={() => setPanel('folders')}>FOLDERS <span>{library.roots.length}</span></button><button className={panel === 'pool' ? 'active' : ''} onClick={() => setPanel('pool')}>POOL <span>{visible.length}</span></button><button className="tab-right" onClick={analyze} disabled={busy || library.samples.length < 3} title="Rebuild learned sound map">Re-analyze</button></div>
         <section className="center-panel" aria-label="Find sounds from examples">
-          <div className="section-heading"><span>EXAMPLE CENTERS · {centers.length}</span>{centers.length > 0 && <button className="text-button" onClick={clearCenters}>Clear</button>}</div>
-          <button onClick={addCenter} disabled={!selected || centers.includes(selected.id) || busy}>Add selected as center</button>
-          {centers.length > 0 && <><label>Minimum similarity <input type="number" min="0" max="100" value={cutoff} onChange={e => setCutoff(e.target.value)} aria-label="Minimum similarity percent"/> %</label><p>Groups use full audio embeddings. Colors can cross map boundaries; larger matched points are more similar. Gray is unassigned.</p>{clusterError && <p className="field-error" role="alert">{clusterError}</p>}{centers.map((id, index) => {
+          <div className="center-heading"><button className="center-toggle" aria-expanded={centersOpen} onClick={() => setCentersOpen(open => !open)}><span>Example groups <b>{centers.length}</b></span><span>{centersOpen ? "−" : "+"}</span></button></div>
+          {centersOpen && <><div className="center-actions"><button onClick={addCenter} disabled={!selected || centers.includes(selected.id) || busy}>+ Add selected sound</button>{centers.length > 0 && <button className="text-button" onClick={clearCenters}>Clear groups</button>}</div>{!selected && centers.length === 0 && <p>Select a sound to create a group of similar sounds.</p>}</>}
+          {centersOpen && centers.length > 0 && <><label>Minimum similarity <input type="number" min="0" max="100" value={cutoff} onChange={e => setCutoff(e.target.value)} aria-label="Minimum similarity percent"/> %</label><p>Groups use full audio embeddings. Colors can cross map boundaries; larger matched points are more similar. Gray is unassigned.</p>{clusterError && <p className="field-error" role="alert">{clusterError}</p>}{centers.map((id, index) => {
             const center = library.samples.find(s => s.id === id);
             const matches = (clusters?.assignments ?? []).filter(a => a.centerId === id && a.sampleId !== id);
             const expanded = expandedCenters.includes(id);
@@ -235,29 +248,29 @@ export default function App() {
         {(learned.state === 'running' || learned.state === 'cancelling' || learned.state === 'error' || (learned.errors ?? []).length > 0) && <div className="job" role="status"><strong>{learned.message || learned.state}</strong>{learned.total > 0 && <><progress max={learned.total} value={learned.completed}/><small>{learned.completed} / {learned.total}</small></>}{(learned.errors ?? []).slice(0, 3).map(error => <small className="field-error" key={error}>{error}</small>)}{(learned.errors ?? []).length > 0 && <small>Use Re-analyze to retry after resolving these files.</small>}{analysisRunning && <button className="cancel-button" onClick={cancelAnalysis} disabled={learned.state === 'cancelling'}>{learned.state === 'cancelling' ? 'Stopping…' : 'Cancel analysis'}</button>}</div>}
         <div className="pool-content" ref={poolContent}>
           {matches !== null && <div className="matches"><div className="section-heading" ref={resultHeading} tabIndex={-1}>RECORDING CANDIDATES <button className="text-button" onClick={() => setMatches(null)}>Clear</button></div>{matches.length === 0 ? <p>No candidates found.</p> : <><p>Votes are uncalibrated. Listen to verify.</p>{matches.map(match => <button key={`${match.sampleId}-${match.offsetSeconds}`} onClick={() => { const sample = library.samples.find(item => item.id === match.sampleId); if (sample) select(sample); }}><strong>{match.name}</strong><small>{match.votes} votes · {match.offsetSeconds.toFixed(1)}s offset</small></button>)}</>}</div>}
-          {similar !== null && <div className="similar"><div className="section-heading" ref={resultHeading} tabIndex={-1}>SIMILAR TO {similarTo} <button className="text-button" onClick={() => setSimilar(null)}>Clear</button></div>{similar.length === 0 ? <p>No similar sounds found.</p> : similar.map(item => <button key={item.sampleId} onClick={() => { const sample = library.samples.find(s => s.id === item.sampleId); if (sample) select(sample); }}><span>{item.name}</span><small>{(item.score * 100).toFixed(0)}% similarity</small></button>)}</div>}
-          {panel === 'folders' ? <div className="folders"><div className="folder-head"><span>YOUR FOLDERS</span><button onClick={importFolder} disabled={busy}>Add folders</button></div>{library.roots.length === 0 && <p>Add a sample folder to start exploring.</p>}{library.roots.map(root => <div className="library-row" key={root}><button className="folder-name" onClick={() => { update('folder', root); setPanel('pool'); }} title={root}><strong>{root.split('/').filter(Boolean).pop() || root}</strong><small>{root}</small></button><button className="remove-root" disabled={busy} aria-label={`Remove ${root} from library`} title="Remove from library; files are not deleted" onClick={() => void removeRoot(root)}>Remove</button></div>)}</div> : <><div className="sample-grid">{visible.slice(0, page).map(sample => <button key={sample.id} className={`sample-card ${selectedId === sample.id ? 'active' : ''}`} onClick={() => select(sample)} title={sample.path}><span className="card-color" style={{background: colorFor(sample)}}/><Waveform sample={sample} compact/><strong>{sample.name.replace(/\.[^.]+$/, '')}</strong><small>{durationText(sample.duration)} · {Math.round(sample.sampleRate / 1000)} kHz</small></button>)}</div>{visible.length > page && <button className="show-more" onClick={() => setPage(current => current + 100)}>Show more · {visible.length - page} remaining</button>}{visible.length === 0 && <div className="no-results">{library.samples.length ? 'No sounds match these filters.' : 'Add a folder to see your sounds.'}</div>}</>}
+          {panel === 'folders' ? <div className="folders"><div className="folder-head"><span>YOUR FOLDERS</span><button onClick={importFolder} disabled={busy}>Add folders</button></div>{library.roots.length === 0 && <p>Add a sample folder to start exploring.</p>}{library.roots.map(root => <div className="library-row" key={root}><button className="folder-name" onClick={() => { update('folder', root); setPanel('pool'); }} title={root}><strong>{root.split('/').filter(Boolean).pop() || root}</strong><small>{root}</small></button><button className="remove-root" disabled={busy} aria-label={`Remove ${root} from library`} title="Remove from library; files are not deleted" onClick={() => void removeRoot(root)}>Remove</button></div>)}</div> : <><div className="sample-grid">{visible.slice(0, page).map(sample => <button key={sample.id} className={`sample-card ${selectedId === sample.id ? 'active' : ''}`} onClick={() => select(sample)} title={sample.path}><span className="card-color" style={{background: colorFor(sample)}}/><span className="card-copy"><strong>{sample.name.replace(/\.[^.]+$/, '')}</strong><small>{durationText(sample.duration)} <i>·</i> {Math.round(sample.sampleRate / 1000)} kHz</small></span><Waveform sample={sample} compact/></button>)}</div>{visible.length > page && <button className="show-more" onClick={() => setPage(current => current + 100)}>Show more · {visible.length - page} remaining</button>}{visible.length === 0 && <div className="no-results">{library.samples.length ? 'No sounds match these filters.' : 'Add a folder to see your sounds.'}</div>}</>}
 
         </div>
 
       </aside>
     </div>
     <footer className="transport-shell">
+      {!filtersOpen && similarControl}
       <div className="transport-filters" aria-label="Quick filters">
         <RangeFilter label="Length" unit="seconds" maximum={rangeDomains.length} logarithmic minValue={filters.minDuration} maxValue={filters.maxDuration} onMin={v => update('minDuration', v)} onMax={v => update('maxDuration', v)}/>
         <RangeFilter label="Volume (RMS)" unit="%" maximum={rangeDomains.volume} minValue={filters.minLevel} maxValue={filters.maxLevel} onMin={v => update('minLevel', v)} onMax={v => update('maxLevel', v)}/>
-        <div className={`filter-drawer ${filtersOpen ? 'open' : ''}`}><button className="filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}><span>MORE FILTERS</span><span>{filtersOpen ? '−' : '+'}</span></button>{filtersOpen && <div className="filter-body"><div className="section-heading"><span>REFINE SOUNDS</span><button className="text-button" onClick={() => { setFilters(initialFilters); setPage(100); }}>Reset</button></div>
+        <div className={`filter-drawer ${filtersOpen ? 'open' : ''}`}><button className="filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}><span>MORE FILTERS</span><span>{filtersOpen ? '−' : '+'}</span></button>{filtersOpen && <div className="filter-body"><div className="section-heading"><span>REFINE SOUNDS</span><button className="text-button" onClick={() => { setFilters(initialFilters); clearSimilar(); setPage(100); }}>Reset</button></div>{similarControl}
           <label className="filter-select">Folder<select value={filters.folder} onChange={e => update('folder', e.target.value)}><option value="">All folders</option>{library.roots.map(root => <option key={root} value={root}>{root.split('/').filter(Boolean).pop()}</option>)}</select></label>
           <label className="filter-select">Format<select value={filters.format} onChange={e => update('format', e.target.value)}><option value="">All formats</option>{Array.from(new Set(library.samples.map(s => s.name.split('.').pop()?.toLowerCase()).filter((s): s is string => !!s))).sort().map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}</select></label>
           <label className="filter-select">Channels<select value={filters.channels} onChange={e => update('channels', e.target.value)}><option value="">Any</option><option value="mono">Mono</option><option value="multi">Multiple channels</option></select></label>
           <RangeFilter label="Brightness" unit="%" maximum={rangeDomains.brightness} minValue={filters.minBrightness} maxValue={filters.maxBrightness} onMin={v => update('minBrightness', v)} onMax={v => update('maxBrightness', v)}/><RangeFilter label="Sample rate" unit="Hz" maximum={rangeDomains.rate} minValue={filters.minRate} maxValue={filters.maxRate} onMin={v => update('minRate', v)} onMax={v => update('maxRate', v)}/>
         </div>}</div>
       </div>
-      <div className="transport">
-      <div className="transport-controls"><span className="transport-label">SELECTED SOUND</span><div className="transport-buttons"><button className="play-button" onClick={toggleAudio} disabled={!selected || loadingAudio}>{loadingAudio ? 'Loading…' : playing ? 'Pause' : 'Play'}</button><button onClick={findSimilar} disabled={!selected || similarBusy || busy}>{similarBusy ? 'Finding…' : 'Find similar'}</button></div><small>{selected ? `${selected.sampleRate.toLocaleString()} Hz · ${selected.channels === 1 ? 'mono' : `${selected.channels} channels`}` : 'Choose a sound from the map or pool'}</small></div>
-      <Waveform sample={selected}/>
-      <div className="transport-metrics">{selected ? <><div><span>DURATION</span><b>{durationText(selected.duration)}</b></div><div><span>BRIGHTNESS</span><b>{percent(selected.brightness)}</b></div><div><span>RMS LEVEL</span><b>{percent(selected.rms)}</b></div><div><span>PEAK</span><b>{percent(selected.peak)}</b></div></> : <span>Sound character appears when selected</span>}</div>
-      <div className="transport-sample">{selected ? <><strong title={selected.name}>{selected.name}</strong><small title={selected.path}>{selected.path}</small></> : <><strong>Sample Space</strong><small>Your sound library, mapped</small></>}</div>
+      <div className={`transport ${selected ? 'has-selection' : 'is-empty'}`}>
+        <div className="transport-sample"><span className="transport-label">SELECTED SOUND</span>{selected ? <><strong title={selected.name}>{selected.name}</strong><small title={selected.path}>{selected.path}</small></> : <><strong>Explore your sounds</strong><small>Select a point or a sound in the library to see its details.</small></>}</div>
+        <Waveform sample={selected}/>
+        <div className="transport-metrics">{selected ? <><div><span>Length</span><b>{durationText(selected.duration)}</b></div><div><span>Volume</span><b>{percent(selected.rms)}</b></div><div><span>Brightness</span><b>{percent(selected.brightness)}</b></div><div><span>Format</span><b>{Math.round(selected.sampleRate / 1000)} kHz · {selected.channels === 1 ? 'mono' : `${selected.channels} ch`}</b></div></> : <span>Click to select · Shift + drag to audition</span>}</div>
+        <div className="transport-controls"><div className="transport-buttons"><button className="play-button" onClick={toggleAudio} disabled={!selected || loadingAudio}>{loadingAudio ? 'Loading…' : playing ? 'Ⅱ  Pause' : '▶  Play'}</button><button onClick={findSimilar} disabled={!selected || similarBusy || busy}>{similarBusy ? 'Finding…' : 'Find similar'}</button></div><button className="center-shortcut" disabled={!selected || centers.includes(selected.id) || busy} onClick={() => { addCenter(); setCentersOpen(true); }}>+ Add as group example</button></div>
       </div>
     </footer>
     <audio ref={audio} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)}/>

@@ -1,0 +1,7 @@
+.similar-filter { position: absolute; z-index: 4; left: 14px; bottom: calc(100% + 9px); width: min(360px, calc(100vw - 28px)); padding: 12px 14px; background: #202a36; color: #dce5ef; border: 1px solid #405269; border-radius: 6px; box-shadow: 0 8px 24px #0008; }
+.similar-filter > div { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.similar-filter strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; }
+.similar-filter label { display: flex; align-items: center; gap: 10px; margin-top: 9px; color: #bac8d8; font-size: 11px; white-space: nowrap; }
+.similar-filter input { flex: 1; min-width: 0; accent-color: #65b8e8; }
+.similar-filter small { display: block; margin-top: 8px; color: #bac8d8; }
+.filter-body .similar-filter { position: static; width: auto; margin-top: 12px; box-shadow: none; }

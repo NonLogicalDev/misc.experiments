@@ -23,6 +23,7 @@ function peakEnvelope(audio: AudioBuffer, bins = 80) {
 export function Waveform({ sample, compact = false }: { sample?: Sample; compact?: boolean }) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [peaks, setPeaks] = useState<number[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [visible, setVisible] = useState(!compact);
   useEffect(() => {
     if (!compact) { setVisible(true); return; }
@@ -35,10 +36,11 @@ export function Waveform({ sample, compact = false }: { sample?: Sample; compact
   useEffect(() => {
     let live = true;
     setPeaks(sample ? cache.get(cacheKey) ?? null : null);
+    setFailed(false);
     if (!sample || !visible || cache.has(cacheKey) || previewTooLarge) return () => { live = false; };
     schedule(async () => {
       if (!live) return;
-      const api = backend(); if (!api) return;
+      const api = backend(); if (!api) { if (live) setFailed(true); return; }
       let context: AudioContext | null = null;
       try {
         const uri = await api.ReadAudio(sample.id); if (!live) return;
@@ -48,7 +50,7 @@ export function Waveform({ sample, compact = false }: { sample?: Sample; compact
         const next = peakEnvelope(decoded);
         cache.set(cacheKey, next); if (cache.size > 200) cache.delete(cache.keys().next().value as string);
         setPeaks(next);
-      } catch { /* Unsupported or unavailable audio leaves this preview empty. */ }
+      } catch { if (live) setFailed(true); }
       finally { if (context) void context.close(); }
     });
     return () => { live = false; };
@@ -61,11 +63,13 @@ export function Waveform({ sample, compact = false }: { sample?: Sample; compact
       const context = element.getContext('2d'); if (!context) return;
       context.scale(ratio, ratio); context.fillStyle = compact ? '#aab3c1' : '#c3cddb';
       const width = rect.width / peaks.length, middle = rect.height / 2;
-      peaks.forEach((peak, index) => { const height = Math.max(1, peak * (rect.height - 4)); context.fillRect(index * width, middle - height / 2, Math.max(1, width * .6), height); });
+      // Previews show shape; measured level is displayed separately.
+      const maximum = Math.max(...peaks, 0.000001);
+      peaks.forEach((peak, index) => { const height = Math.max(1, peak / maximum * (rect.height - 6)); context.fillRect(index * width, middle - height / 2, Math.max(1, width * .6), height); });
     };
     const observer = new ResizeObserver(draw); observer.observe(element); draw(); return () => observer.disconnect();
   }, [peaks, compact]);
   return <div className={compact ? 'waveform compact-waveform' : 'waveform selected-waveform'} ref={box} aria-label={peaks && sample ? `Waveform for ${sample.name}` : undefined}>
-    {peaks ? <canvas ref={canvas}/> : !compact ? <span>{sample ? (previewTooLarge ? 'Waveform preview unavailable for long sounds' : 'Waveform unavailable') : 'Select a sound to view its waveform'}</span> : null}
+    {peaks ? <canvas ref={canvas} aria-label="Normalized waveform shape"/> : <span className="waveform-placeholder">{sample ? (previewTooLarge || failed ? 'No preview' : 'Loading…') : 'Waveform preview'}</span>}
   </div>;
 }

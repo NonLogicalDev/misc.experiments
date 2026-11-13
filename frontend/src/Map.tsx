@@ -6,13 +6,14 @@ import type { Axis, Dimension } from './dimensions';
 
 export { axisLabels } from './dimensions';
 export type { Axis } from './dimensions';
-interface Props { samples: Sample[]; domainSamples: Sample[]; selected?: string; onSelect: (sample: Sample) => void; onAudition: (sample: Sample) => void; color: (sample: Sample) => string; radius: (sample: Sample) => number; xAxis: Axis; yAxis: Axis; seed: string; centers: string[] }
+interface Props { samples: Sample[]; matchedSamples: Sample[]; domainSamples: Sample[]; selected?: string; onSelect: (sample: Sample) => void; onAudition: (sample: Sample) => void; color: (sample: Sample) => string; radius: (sample: Sample) => number; xAxis: Axis; yAxis: Axis; seed: string; centers: string[] }
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-export function Map({ samples, domainSamples, selected, onSelect, onAudition, color, radius, xAxis, yAxis, seed, centers }: Props) {
+export function Map({ samples, matchedSamples, domainSamples, selected, onSelect, onAudition, color, radius, xAxis, yAxis, seed, centers }: Props) {
   const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
   const drag = useRef<{ pointerId: number; mode: 'pan' | 'audition'; x: number; y: number; originX: number; originY: number; moved: boolean; lastHit?: string } | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const matchedIds = useMemo(() => new Set(matchedSamples.map(sample => sample.id)), [matchedSamples]);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const mixes = useMemo(() => ({ x: seededMix(domainSamples, seed, 'x'), y: seededMix(domainSamples, seed, 'y') }), [domainSamples, seed]);
   const axisValue = (s: Sample, axis: Axis): number | null => axis === 'projection-x' ? s.x : axis === 'projection-y' ? s.y : axis === 'seeded-x' ? mixes.x.evaluate(s) : axis === 'seeded-y' ? mixes.y.evaluate(s) : measure(s, axis as Dimension);
@@ -48,17 +49,19 @@ export function Map({ samples, domainSamples, selected, onSelect, onAudition, co
     const ratio = window.devicePixelRatio || 1; element.width = Math.round(size.width * ratio); element.height = Math.round(size.height * ratio);
     const context = element.getContext('2d'); if (!context) return;
     context.scale(ratio, ratio);
-    for (const sample of samples) {
+    // Draw nonmatches first so matching points remain visible in dense clusters.
+    for (const sample of [...samples.filter(s => !matchedIds.has(s.id)), ...matchedSamples]) {
       const { x, y } = position(sample);
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < -12 || y < -12 || x > size.width + 12 || y > size.height + 12) continue;
-      context.fillStyle = color(sample); context.globalAlpha = sample.id === selected ? 1 : .86;
-      const r = radius(sample);
+      const matched = matchedIds.has(sample.id);
+      context.fillStyle = color(sample); context.globalAlpha = sample.id === selected ? 1 : matched ? .86 : .38;
+      const r = matched ? radius(sample) : Math.max(1, radius(sample) * .32);
       context.beginPath(); context.arc(x, y, r, 0, Math.PI * 2); context.fill();
       if (sample.id === selected) { context.strokeStyle = '#f9fbff'; context.lineWidth = 2; context.beginPath(); context.arc(x, y, r + 3, 0, Math.PI * 2); context.stroke(); }
       if (centers.includes(sample.id)) { context.strokeStyle = '#fff'; context.lineWidth = 2; context.strokeRect(x - r - 3, y - r - 3, 2 * r + 6, 2 * r + 6); }
     }
     context.globalAlpha = 1;
-  }, [samples, selected, size, view, color, radius, domain, xAxis, yAxis, centers]);
+  }, [samples, matchedSamples, matchedIds, selected, size, view, color, radius, domain, xAxis, yAxis, centers]);
   const wheel = (event: WheelEvent) => {
     event.preventDefault(); const rect = container.current?.getBoundingClientRect(); if (!rect) return;
     const px = event.clientX - rect.left, py = event.clientY - rect.top;
@@ -68,7 +71,9 @@ export function Map({ samples, domainSamples, selected, onSelect, onAudition, co
     if (!container.current) return undefined;
     const rect = container.current.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
     let closest: Sample | undefined, distance = Infinity;
-    for (const sample of samples) { const point = position(sample), d = Math.hypot(point.x - x, point.y - y); if (d <= Math.max(radius(sample), 6) + 3 && d < distance) { closest = sample; distance = d; } }
+    // Prefer matching points when hit targets overlap, but keep the smaller
+    // nonmatching points selectable and auditionable.
+    for (const sample of samples) { const point = position(sample), d = Math.hypot(point.x - x, point.y - y), matched = matchedIds.has(sample.id); const hitRadius = matched ? Math.max(radius(sample), 6) + 3 : Math.max(1, radius(sample) * .32) + 3; if (d <= hitRadius && (!closest || (matched && !matchedIds.has(closest.id)) || (matched === matchedIds.has(closest.id) && d < distance))) { closest = sample; distance = d; } }
     return closest;
   };
   const auditionAt = (event: PointerEvent<HTMLDivElement>) => {
@@ -97,8 +102,8 @@ export function Map({ samples, domainSamples, selected, onSelect, onAudition, co
     if (closest) onSelect(closest);
   };
   return <div className="map" ref={container} onWheel={wheel} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}>
-    {samples.length === 0 && <div className="map-empty"><strong>No sounds in view</strong><p>Add a sample folder or adjust your filters to begin exploring.</p></div>}
-    <canvas className="points" ref={canvas} aria-label="Map of analyzed samples. Use the sound pool to select samples with the keyboard." role="img" />
+    {samples.length === 0 && <div className="map-empty"><strong>No sounds in view</strong><p>Add a sample folder to begin exploring.</p></div>}
+    <canvas className="points" ref={canvas} aria-label="Map of analyzed samples. Filtered-out sounds appear smaller. Use the sound pool to select matching samples with the keyboard." role="img" />
     <span className="axis-y">{axisLabels[yAxis]}</span>
     <div className="map-bottom"><span>{axisLabels[xAxis]} →</span><span className="map-hint">DRAG TO PAN · SHIFT + DRAG TO AUDITION · SCROLL TO ZOOM</span><div className="zoom"><button onClick={() => setView(v => ({...v, zoom: clamp(v.zoom / 1.35, .6, 16)}))} aria-label="Zoom out">−</button><button className="zoom-value" onClick={() => setView({ x: 0, y: 0, zoom: 1 })} title="Reset view">{Math.round(view.zoom * 100)}%</button><button onClick={() => setView(v => ({...v, zoom: clamp(v.zoom * 1.35, .6, 16)}))} aria-label="Zoom in">+</button></div></div>
   </div>;
