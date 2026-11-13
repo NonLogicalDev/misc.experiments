@@ -12,7 +12,7 @@ The default map uses PCA of standardized measured descriptors, including energy,
 
 ## Learned map (experimental)
 
-The optional [analysis sidecar](analysis/README.md) computes CLAP audio vectors and a UMAP projection locally. It requires a separately installed Python environment and downloaded model. It has not yet been validated end-to-end with the model. In the app export an analysis manifest, follow the sidecar's setup and run instructions, then import the resulting JSON. The import requires successful results for every currently scanned file and at least three samples. The app retains the imported vectors in memory, and the map resets on rescan or restart. UMAP does not preserve all distances or provide meaningful axes. Listen to evaluate neighborhoods.
+The optional [analysis sidecar](analysis/README.md) computes CLAP audio vectors and a UMAP projection locally. It requires a separately installed Python environment and downloaded model. A local smoke test generated and imported embeddings for three real drum samples; similarity quality has not yet been evaluated. In the app export an analysis manifest, follow the sidecar's setup and run instructions, then import the resulting JSON. The import requires successful results for every currently scanned file and at least three samples. The app retains the imported vectors in memory, and the map resets on rescan or restart. UMAP does not preserve all distances or provide meaningful axes. Listen to evaluate neighborhoods.
 
 ## Recording candidates (experimental)
 

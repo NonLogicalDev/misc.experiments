@@ -8,3 +8,6 @@ analysis/models/
 analysis/__pycache__/
 analysis/**/__pycache__/
 analysis/*.json
+
+analysis/*.egg-info/
+frontend/*.tsbuildinfo
