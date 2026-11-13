@@ -1,6 +1,6 @@
 export interface Sample {
   id: string; name: string; path: string; duration: number; sampleRate: number; channels: number;
-  rms: number; peak: number; brightness: number; zeroCrossingRate: number; x: number; y: number; analysisStatus: string;
+  rms: number; peak: number; brightness: number; zeroCrossingRate: number; x: number; y: number; analysisStatus: string; fingerprint?: string;
 }
 export interface Library { samples: Sample[]; root: string; roots: string[]; errors: string[]; projection: string }
 export interface FingerprintMatch { sampleId: string; name: string; offsetSeconds: number; votes: number }
