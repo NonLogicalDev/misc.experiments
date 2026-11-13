@@ -10,8 +10,9 @@ import (
 )
 
 func TestImportAnalysisRejectsMismatchWithoutChangingMap(t *testing.T) {
-	a := NewApp()
 	dir := t.TempDir()
+	// A real app opens the user's catalog; tests must never read or write it.
+	a := newAppWithStore(filepath.Join(dir, "catalog.json"))
 	names := []string{"a", "b", "c"}
 	for _, name := range names {
 		path := filepath.Join(dir, name)

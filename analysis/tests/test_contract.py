@@ -2,11 +2,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
-from sample_space_analysis.__main__ import load_request, main, project, verify_fingerprint
+from sample_space_analysis.__main__ import embed_file, load_request, main, project, read_audio, verify_fingerprint
 
 
 class ContractTest(unittest.TestCase):
@@ -47,6 +49,49 @@ class ContractTest(unittest.TestCase):
             result = main(["--input", request, "--output", output, "--model", "/tmp"])
         self.assertEqual(result, 1)
         self.assertEqual(json.loads(Path(output).read_text()), {"old": True})
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required for AAC fixture")
+    def test_m4a_fallback_decodes_without_modifying_source(self):
+        import numpy as np
+        import soundfile as sf
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tone.m4a"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=440:sample_rate=44100:duration=0.25",
+                            "-c:a", "aac", "-y", str(path)], check=True)
+            before = hashlib.sha256(path.read_bytes()).digest()
+            audio, sample_rate = read_audio(path, np, sf)
+            self.assertEqual(sample_rate, 48000)
+            self.assertEqual(audio.shape[1], 1)
+            self.assertGreater(len(audio), 10000)
+            self.assertTrue(np.isfinite(audio).all())
+            self.assertGreater(np.max(np.abs(audio)), 0.01)
+            self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), before)
+            with mock.patch("sample_space_analysis.__main__.MAX_DECODED_BYTES", 4096):
+                with self.assertRaisesRegex(ValueError, "exceeds"):
+                    read_audio(path, np, sf)
+
+    def test_primary_decoder_rejects_large_decompressed_audio(self):
+        import numpy as np
+        import soundfile as sf
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "large.flac"
+            sf.write(path, np.zeros((4096, 2), dtype=np.float32), 48000)
+            before = hashlib.sha256(path.read_bytes()).digest()
+            with mock.patch("sample_space_analysis.__main__.MAX_DECODED_BYTES", 4096):
+                with self.assertRaisesRegex(ValueError, "exceeds"):
+                    read_audio(path, np, sf)
+            self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), before)
+
+    def test_resampling_cannot_expand_past_limit(self):
+        import numpy as np
+        import soundfile as sf
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "low-rate.wav"
+            sf.write(path, np.zeros(8000, dtype=np.float32), 8000)
+            with mock.patch("sample_space_analysis.__main__.MAX_DECODED_BYTES", 40000):
+                with self.assertRaisesRegex(ValueError, "resampled audio exceeds"):
+                    embed_file(path, None, None, np, None, None, sf)
 
 
 if __name__ == "__main__":

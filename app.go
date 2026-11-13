@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 
 	"sample-space/fingerprint"
-	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -19,84 +17,65 @@ import (
 const maxAudioBytes = 128 << 20
 
 type Sample struct {
-	ID               string  `json:"id"`
-	Name             string  `json:"name"`
-	Path             string  `json:"path"`
-	Duration         float64 `json:"duration"`
-	SampleRate       int     `json:"sampleRate"`
-	Channels         int     `json:"channels"`
-	RMS              float64 `json:"rms"`
-	Peak             float64 `json:"peak"`
-	Brightness       float64 `json:"brightness"`
-	ZeroCrossingRate float64 `json:"zeroCrossingRate"`
-	X                float64 `json:"x"`
-	Y                float64 `json:"y"`
-	AnalysisStatus   string  `json:"analysisStatus"`
-	Fingerprint      string  `json:"fingerprint"`
-	features         []float64
-	embedding        []float64
+	ID                string  `json:"id"`
+	Name              string  `json:"name"`
+	Path              string  `json:"path"`
+	Duration          float64 `json:"duration"`
+	SampleRate        int     `json:"sampleRate"`
+	Channels          int     `json:"channels"`
+	RMS               float64 `json:"rms"`
+	Peak              float64 `json:"peak"`
+	Brightness        float64 `json:"brightness"`
+	ZeroCrossingRate  float64 `json:"zeroCrossingRate"`
+	X                 float64 `json:"x"`
+	Y                 float64 `json:"y"`
+	AnalysisStatus    string  `json:"analysisStatus"`
+	Fingerprint       string  `json:"fingerprint"`
+	FingerprintStatus string  `json:"fingerprintStatus"`
+	Size              int64   `json:"size"`
+	ModTime           int64   `json:"modTime"`
+	features          []float64
+	embedding         []float64
+	embeddingVersion  string
+	landmarks         []fingerprint.Landmark
+	landmarkVersion   string
 }
 
 type Library struct {
 	Root       string   `json:"root"`
+	Roots      []string `json:"roots"`
 	Samples    []Sample `json:"samples"`
 	Errors     []string `json:"errors"`
 	Projection string   `json:"projection"`
 }
 
 type App struct {
-	ctx     context.Context
-	mu      sync.RWMutex
-	library Library
+	ctx            context.Context
+	mu             sync.RWMutex
+	library        Library
+	storePath      string
+	storeLoadError string
+	scan           ScanStatus
+	learnedMu      sync.Mutex
+	learnedState   LearnedStatus
+	learnedCancel  context.CancelFunc
+	landmarkIndex  map[uint64][]landmarkRef
+	autoLearn      bool
 }
 
 func NewApp() *App {
-	return &App{library: Library{Samples: []Sample{}, Errors: []string{}, Projection: "PCA of standardized audio descriptors (baseline)"}}
+	a := newAppWithStore(defaultStorePath())
+	a.autoLearn = true
+	return a
 }
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 func (a *App) ChooseDirectory() (string, error) {
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose a sample folder"})
 }
-func (a *App) GetLibrary() Library { a.mu.RLock(); defer a.mu.RUnlock(); return a.library }
-
-// ScanDirectory replaces the current in-memory library only after the scan finishes.
-func (a *App) ScanDirectory(root string) (Library, error) {
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		return Library{}, err
-	}
-	info, err := os.Stat(abs)
-	if err != nil {
-		return Library{}, err
-	}
-	if !info.IsDir() {
-		return Library{}, fmt.Errorf("not a directory: %s", abs)
-	}
-	lib := Library{Root: abs, Samples: []Sample{}, Errors: []string{}, Projection: "PCA of standardized audio descriptors (baseline)"}
-	err = filepath.WalkDir(abs, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			lib.Errors = append(lib.Errors, fmt.Sprintf("%s: %v", path, walkErr))
-			return nil
-		}
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !strings.EqualFold(filepath.Ext(path), ".wav") {
-			return nil
-		}
-		s, err := analyzeFile(path)
-		if err != nil {
-			lib.Errors = append(lib.Errors, fmt.Sprintf("%s: %v", path, err))
-			return nil
-		}
-		lib.Samples = append(lib.Samples, s)
-		return nil
-	})
-	if err != nil {
-		return Library{}, err
-	}
-	project(lib.Samples)
-	a.mu.Lock()
-	a.library = lib
-	a.mu.Unlock()
-	return lib, nil
+func (a *App) GetLibrary() Library {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return cloneLibrary(a.library)
 }
 
 // ReadAudio accepts only IDs returned by the current scan, never an arbitrary path.
@@ -120,7 +99,7 @@ func (a *App) ReadAudio(id string) (string, error) {
 	if info.Size() > maxAudioBytes {
 		return "", fmt.Errorf("sample exceeds size limit")
 	}
-	data, err := os.ReadFile(path)
+	data, err := playbackWAV(path)
 	if err != nil {
 		return "", err
 	}
@@ -138,7 +117,7 @@ func analyzeFile(path string) (Sample, error) {
 	if err != nil {
 		return Sample{}, err
 	}
-	samples, rate, channels, err := decodeWAV(data)
+	samples, rate, channels, err := decodeAudio(path, data)
 	if err != nil {
 		return Sample{}, err
 	}
@@ -148,7 +127,14 @@ func analyzeFile(path string) (Sample, error) {
 	f, rms, peak, brightness, zcr := describe(samples, rate)
 	id := sha256.Sum256([]byte(path))
 	digest := sha256.Sum256(data)
-	return Sample{ID: fmt.Sprintf("%x", id[:16]), Name: filepath.Base(path), Path: path, Duration: float64(len(samples)) / float64(rate), SampleRate: rate, Channels: channels, RMS: rms, Peak: peak, Brightness: brightness, ZeroCrossingRate: zcr, AnalysisStatus: "analyzed", Fingerprint: fmt.Sprintf("%x", digest), features: f}, nil
+	landmarks, err := fingerprint.Fingerprint(samples, rate)
+	status := "indexed"
+	if err != nil {
+		status = "unsupported: " + err.Error()
+	} else if len(landmarks) == 0 {
+		status = "no landmarks"
+	}
+	return Sample{ID: fmt.Sprintf("%x", id[:16]), Name: filepath.Base(path), Path: path, Duration: float64(len(samples)) / float64(rate), SampleRate: rate, Channels: channels, RMS: rms, Peak: peak, Brightness: brightness, ZeroCrossingRate: zcr, AnalysisStatus: "analyzed", Fingerprint: fmt.Sprintf("%x", digest), FingerprintStatus: status, Size: info.Size(), ModTime: info.ModTime().UnixNano(), features: f, landmarks: landmarks, landmarkVersion: currentLandmarkVersion}, nil
 }
 
 // FingerprintMatch is an experimental local landmark match. Votes are not a calibrated confidence.
@@ -160,7 +146,7 @@ type FingerprintMatch struct {
 }
 
 func (a *App) ChooseAudio() (string, error) {
-	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose a WAV excerpt", Filters: []runtime.FileFilter{{DisplayName: "WAV audio", Pattern: "*.wav;*.WAV"}}})
+	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose an audio excerpt", Filters: []runtime.FileFilter{{DisplayName: "Audio", Pattern: "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.ogg"}}})
 }
 
 // MatchAudio compares a chosen excerpt against the current library. It never queries an external catalog.
@@ -177,7 +163,7 @@ func (a *App) MatchAudio(path string) ([]FingerprintMatch, error) {
 		if err != nil {
 			return nil, err
 		}
-		pcm, rate, _, err := decodeWAV(data)
+		pcm, rate, _, err := decodeAudio(path, data)
 		if err != nil {
 			return nil, err
 		}
@@ -190,21 +176,5 @@ func (a *App) MatchAudio(path string) ([]FingerprintMatch, error) {
 	if len(query) == 0 {
 		return nil, fmt.Errorf("excerpt has no usable fingerprint landmarks")
 	}
-	lib := a.GetLibrary()
-	matches := make([]FingerprintMatch, 0)
-	for _, s := range lib.Samples {
-		reference, err := read(s.Path)
-		if err != nil {
-			continue
-		}
-		result := fingerprint.Match(query, reference)
-		if result.Votes > 0 {
-			matches = append(matches, FingerprintMatch{s.ID, s.Name, result.OffsetSeconds, result.Votes})
-		}
-	}
-	sort.Slice(matches, func(i, j int) bool { return matches[i].Votes > matches[j].Votes })
-	if len(matches) > 20 {
-		matches = matches[:20]
-	}
-	return matches, nil
+	return a.matchLandmarks(query), nil
 }

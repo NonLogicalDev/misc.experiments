@@ -1,23 +1,33 @@
-# Optional learned audio analysis
+# Learned audio analysis
 
-This local sidecar computes high-dimensional audio vectors with the pretrained LAION music-and-speech CLAP model, then projects successful results to two dimensions with UMAP. The app can export a manifest for manual analysis and import the completed output; its baseline remains available. It never sends audio to a service. The installation and model download below access the network; analysis itself loads the model from local files only.
+Sample Space runs this local sidecar after scanning to compute 512-dimensional CLAP audio vectors and a UMAP map. It can reuse saved vectors when their source file and analysis version match. The app displays progress and errors and can cancel the job. No audio is sent to a service: inference loads the model from local files. Installing dependencies and downloading the model require network access.
 
-CLAP is a useful semantic audio representation, not a proven best representation for every sample. Its music-and-speech model covers music as well as speech. Compare results with timbral descriptors and actual listening before relying on its neighborhoods. Short one-shots, long loops and stereo details may need different approaches. UMAP preserves neighborhoods approximately, not meaningful axes or reliable global distances; use the original vectors for nearest-neighbor search. Rebuilding a layout can move every point. This pipeline does not classify, identify songs, or compute Shazam-style fingerprints.
+CLAP is a semantic audio representation, not a proven best representation for every sample. Compare its results with measured descriptors and listening. Short one-shots, long loops and stereo details can need different approaches. UMAP approximates neighborhoods but does not preserve every distance or give its axes a fixed meaning; rebuilding can move points. The app compares full vectors for **Find similar sounds**. This pipeline does not identify songs or compute acoustic fingerprints.
 
 ## Setup
 
-Requires Python 3.10–3.12, [uv](https://docs.astral.sh/uv/) and substantial disk space and RAM for PyTorch and model weights. From this directory:
+Install [uv](https://docs.astral.sh/uv/), Python 3.10–3.12 and FFmpeg. The app can use uv to prepare the environment on its first analysis. From this directory, you can also prepare it explicitly:
 
 ```sh
-uv sync
+uv sync --locked --no-install-project
 uv run huggingface-cli download laion/larger_clap_music_and_speech --local-dir ./models/larger_clap_music_and_speech
 ```
 
-The download is an explicit user action; no model files are included. Record the revision reported by Hugging Face when downloading for reproducibility. The [model card](https://huggingface.co/laion/larger_clap_music_and_speech) lists Apache-2.0; review its terms and all dependency licenses before redistribution. The upstream [CLAP project](https://github.com/LAION-AI/CLAP) documents model details. A local smoke test on three copied Vinyl Drums samples produced three normalized 512-dimensional embeddings and finite UMAP coordinates, with matching SHA-256 values and no errors. This checks execution, not perceptual quality. The first UMAP run can take over a minute while Numba compiles.
+The Python packages and model require substantial disk space and RAM. Model weights are not included in the repository. Keep the model download revision for reproducibility. The [model card](https://huggingface.co/laion/larger_clap_music_and_speech) lists Apache-2.0; review its terms and dependency licenses before redistribution. The upstream [CLAP project](https://github.com/LAION-AI/CLAP) documents the model.
 
-## Run
+The app looks for the analysis directory in its working directory, app resources and the configured project location. Set `SAMPLE_SPACE_ANALYSIS_DIR` to this directory if it cannot find it. Set `SAMPLE_SPACE_MODEL_DIR` to a local model directory to override the default `models/larger_clap_music_and_speech` path. Both variables must be present in the app's environment at launch. Missing dependencies or model files appear as analysis errors; the baseline map remains available.
 
-Create `input.json` with unique string IDs and absolute paths. An optional `fingerprint` is a lowercase SHA-256 digest of the entire file. If supplied, the sidecar verifies it before analysis, reports a mismatch as a per-file error, and returns the same digest with the result. This is file-integrity metadata, not an acoustic fingerprint. For example:
+A local smoke test on copied Vinyl Drums samples produced normalized 512-dimensional vectors and finite UMAP coordinates. A separate test included a generated M4A file. These tests show that inference runs, not that the resulting neighborhoods match a listener's judgment. The first UMAP run can take over a minute while Numba compiles.
+
+## Preprocessing and limits
+
+Audio is mixed to mono and resampled to 48 kHz. Each file is split into nonoverlapping 10-second windows; the final window is zero-padded. Window vectors are normalized, averaged with equal weight and normalized again. This loses stereo placement and temporal ordering, and padding may affect short sounds. Local `libsndfile` and FFmpeg decode audio; decoded data and resampling are limited to prevent excessive memory use. Unreadable, oversized and unsupported files are reported. Inference uses the CPU and can be slow.
+
+UMAP coordinates need at least three successful files. Failed files are reported rather than assigned invented coordinates. The seeded projection is reproducible only within compatible dependency and runtime versions. The output records model and preprocessing provenance. A model revision can be unavailable for a manually copied model directory.
+
+## Run the sidecar directly
+
+The app handles this step automatically. For debugging, create a JSON file with unique IDs and absolute paths. An optional lowercase SHA-256 `fingerprint` verifies the entire input file; it is integrity metadata, not an acoustic fingerprint.
 
 ```json
 {"samples":[{"id":"kick-1","path":"/absolute/path/kick.wav"},{"id":"snare-1","path":"/absolute/path/snare.wav"}]}
@@ -27,6 +37,8 @@ Create `input.json` with unique string IDs and absolute paths. An optional `fing
 uv run python -m sample_space_analysis --input input.json --output output.json --model ./models/larger_clap_music_and_speech
 ```
 
-The output has `schema_version`, `provenance`, `samples`, and `errors`. Each successful sample contains its ID, L2-normalized embedding, number of windows, and `x` and `y`. Failed files are reported by ID, and are omitted from the projection. Fewer than three successful files yield `null` coordinates because a useful UMAP neighborhood cannot be estimated. A pipeline or projection failure exits nonzero without replacing the output. The model is used on CPU. Inference may be slow; output JSON can be large.
+Successful output includes provenance, normalized vectors, window counts and coordinates; errors identify failed files. A pipeline or projection failure exits nonzero without replacing the output. Run the sidecar contract tests with:
 
-Preprocessing averages channels to mono, resamples to 48 kHz, divides the entire file into nonoverlapping 10-second windows, zero-pads the final window, normalizes each window vector, averages them, and renormalizes. All windows receive equal weight, including a short final window. This trades away stereo placement and temporal ordering, and zero padding can affect short sounds; compare alternatives against real material. SoundFile's installed libsndfile determines supported formats. Silence and corrupt files may fail. The seeded UMAP is reproducible only within compatible dependency/runtime versions; CPU and dependency differences can affect results. Versions and preprocessing are recorded; `model_revision` is read from Hugging Face download metadata when present; it can be null for other model directories, so retain the download revision alongside the model.
+```sh
+uv run python -m unittest discover -s tests
+```

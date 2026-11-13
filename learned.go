@@ -31,6 +31,10 @@ type learnedOutput struct {
 		ModelType string `json:"model_type"`
 	} `json:"provenance"`
 	Samples []learnedSample `json:"samples"`
+	Errors  []struct {
+		ID    string `json:"id"`
+		Error string `json:"error"`
+	} `json:"errors"`
 }
 
 // ExportAnalysisManifest lets the user run the optional sidecar explicitly.

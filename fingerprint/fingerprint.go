@@ -35,7 +35,7 @@ type frame struct {
 
 // Fingerprint extracts frequency peak pairs from mono PCM. Samples must be finite
 // normalized PCM. The input remains untouched. Sample rates from 8–192 kHz are
-// accepted. Different sample rates have not yet been evaluated for matching.
+// accepted. Audio is resampled to a common rate before landmark extraction.
 func Fingerprint(samples []float64, sampleRate int) ([]Landmark, error) {
 	if sampleRate < 8000 || sampleRate > 192000 {
 		return nil, errors.New("sample rate must be between 8000 and 192000 Hz")
@@ -44,6 +44,10 @@ func Fingerprint(samples []float64, sampleRate int) ([]Landmark, error) {
 		if math.IsNaN(s) || math.IsInf(s, 0) {
 			return nil, errors.New("PCM contains non-finite value")
 		}
+	}
+	if sampleRate != 16000 {
+		samples = resample(samples, sampleRate, 16000)
+		sampleRate = 16000
 	}
 	size := 1
 	for size < sampleRate/20 {
@@ -108,6 +112,43 @@ func Fingerprint(samples []float64, sampleRate int) ([]Landmark, error) {
 		}
 	}
 	return result, nil
+}
+
+// resample applies a low-pass windowed sinc before decimation, so landmarks
+// describe the same frequencies regardless of the source file's sample rate.
+func resample(in []float64, source, target int) []float64 {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]float64, int(math.Ceil(float64(len(in))*float64(target)/float64(source))))
+	cutoff := math.Min(1, float64(target)/float64(source)) * 0.94
+	const radius = 24
+	for i := range out {
+		position := float64(i) * float64(source) / float64(target)
+		center := int(math.Floor(position))
+		sum, weight := 0.0, 0.0
+		for j := center - radius + 1; j <= center+radius; j++ {
+			if j < 0 || j >= len(in) {
+				continue
+			}
+			d := position - float64(j)
+			if math.Abs(d) >= radius {
+				continue
+			}
+			x := math.Pi * d * cutoff
+			sinc := 1.0
+			if x != 0 {
+				sinc = math.Sin(x) / x
+			}
+			w := cutoff * sinc * (0.5 + 0.5*math.Cos(math.Pi*d/radius))
+			sum += in[j] * w
+			weight += w
+		}
+		if weight != 0 {
+			out[i] = sum / weight
+		}
+	}
+	return out
 }
 
 // Match uses offset voting. An offset is quantized to 20 ms; high vote counts

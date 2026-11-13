@@ -67,3 +67,38 @@ func TestUnrelatedSignalScoresLower(t *testing.T) {
 		t.Fatalf("same=%+v other=%+v", same, other)
 	}
 }
+
+func TestExcerptAcrossSampleRates(t *testing.T) {
+	const rate = 48000
+	reference := signal(rate, 6, 7)
+	query := resample(reference[rate*8/5:rate*8/5+rate*3], rate, 22050)
+	a, err := Fingerprint(query, 22050)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Fingerprint(reference, rate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Match(a, b)
+	if got.Votes < 10 || math.Abs(got.OffsetSeconds-1.6) > 0.04 {
+		t.Fatalf("different sample rates failed to match excerpt: %+v", got)
+	}
+}
+
+func TestExcerptWithLowLevelNoise(t *testing.T) {
+	const rate = 16000
+	reference := signal(rate, 6, 9)
+	query := append([]float64(nil), reference[rate*8/5:rate*8/5+rate*3]...)
+	// A deterministic low-level unrelated tone tests modest contamination without
+	// making a claim about microphone or noisy-room recognition.
+	for i := range query {
+		query[i] += 0.015 * math.Sin(2*math.Pi*float64(i)*317/float64(rate))
+	}
+	a, _ := Fingerprint(query, rate)
+	b, _ := Fingerprint(reference, rate)
+	got := Match(a, b)
+	if got.Votes < 10 || math.Abs(got.OffsetSeconds-1.6) > 0.04 {
+		t.Fatalf("noisy excerpt did not match: %+v", got)
+	}
+}

@@ -11,3 +11,4 @@ analysis/*.json
 
 analysis/*.egg-info/
 frontend/*.tsbuildinfo
+frontend/package.json.md5
