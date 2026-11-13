@@ -20,19 +20,29 @@ Wails installs the frontend dependencies and builds the frontend. Learned analys
 
 ## Browse a library
 
-Choose **Add sample folder** to scan a folder recursively. Add more folders as needed. The app saves folder paths, measured features, embeddings and fingerprint landmarks in the local catalog. On macOS the default catalog is `~/Library/Application Support/Sample Space/catalog.json`; it contains file paths and derived data, not copies of the source audio. Removing a folder from the library does not delete its files.
+Choose **Add folder** to scan a folder recursively. Add more folders as needed. The app saves folder paths, measured features, embeddings and fingerprint landmarks in the local catalog. On macOS the default catalog is `~/Library/Application Support/Sample Space/catalog.json`; it contains file paths and derived data, not copies of the source audio. Removing a folder from the library does not delete its files.
 
-Use **Rescan all** after adding, changing or removing files. The scan reuses records when file size and modification time are unchanged. It reports unsupported or unreadable files, and processes changed files again. Renaming or moving a source file requires a rescan. A damaged or unreadable catalog is preserved and blocks operations that would overwrite it.
+Use **Rescan** after adding, changing or removing files. The scan reuses records when file size and modification time are unchanged. It reports unsupported or unreadable files, and processes changed files again. Renaming or moving a source file requires a rescan. A damaged or unreadable catalog is preserved and blocks operations that would overwrite it.
 
 The scanner recognizes WAV, WAVE, AIFF, AIF, FLAC, MP3, M4A and OGG files. Source files and decoded audio are subject to size limits; files that cannot be decoded within those limits are reported. FFmpeg is used where the built-in WAV decoder cannot read a file. Scan and analysis run in the background and show status in the app.
 
-Filter by name or path, library folder, format, channel count, duration, brightness, RMS level and sample rate. Color the map by brightness, duration, level or zero-crossing rate. Select a point or list entry to inspect and audition it. **Find similar sounds** compares the selected sound's full learned vector with others that have vectors.
+Filter by name or path, library folder, format, channel count, duration, brightness, RMS level and sample rate. Choose a measured dimension for either axis or color. Select a point or list entry to inspect it. Shift-click a point to audition it, or hold Shift and the mouse button while moving over points to audition them. Drag without Shift to pan. **Find similar sounds** compares the selected sound's full learned vector with others that have vectors.
 
 ## Sound map
 
-The initial map uses PCA of standardized measured descriptors, including energy, spectral bands, spectral centroid, zero-crossing rate and a coarse envelope. After a successful scan, the app starts local CLAP analysis and uses UMAP to project the learned vectors when enough samples are available. The app saves vectors and reuses them when the file and analysis version match. Use **Retry / rebuild sound map** to retry or rebuild, or **Cancel analysis** to stop a running job. The UI reports analysis errors; the measured-feature map remains available if learned analysis cannot complete.
+The initial map uses PCA of standardized measured descriptors, including energy, spectral bands, spectral centroid, zero-crossing rate and a coarse envelope. After a successful scan, the app starts local CLAP analysis and uses UMAP to project the learned vectors when enough samples are available. The app saves vectors and reuses them when the file and analysis version match. Use **Re-analyze** to retry or rebuild, or **Cancel analysis** to stop a running job. The UI reports analysis errors; the measured-feature map remains available if learned analysis cannot complete.
 
 CLAP vectors represent one view of sound character, not a proven best match for every sample or listener. A two-dimensional projection approximates neighborhoods; its axes and long distances do not have fixed musical meanings, and rebuilding can move points. Similarity search uses the full vectors rather than distances on the map. Evaluate the results by listening to your own samples. See [analysis details](analysis/README.md) for preprocessing and limits.
+
+The measured axes and color choices include brightness, RMS level, peak level, duration, zero crossings, spectral flatness, spectral flux, spectral rolloff, spectral bandwidth, attack time, crest factor, estimated pitch, pitch confidence and periodicity. Pitch and periodicity are signal estimates, not instrument labels or musical key. Some measurements are unavailable for silent, very short or unsuitable sounds. A sound with an unavailable axis value is not plotted; the map reports the count. An unavailable color value is gray.
+
+To explore a repeatable combination, enter a seed and choose **Mix dimensions**. Each seeded axis combines up to three normalized measurements that are available across the full library and vary within it. The labels show which measurements were selected. The same seed and unchanged library reproduce the same combinations regardless of filtering or sample order. Use **New seed** for a different combination. Seed and axis choices are saved locally. Adding, removing or reanalyzing samples can change the available dimensions and their ranges.
+
+## Find sounds from examples
+
+Select a sample and choose **Add selected as center**. Repeat to add other examples, such as a kick, a snare and a clap. Each compatible sound is assigned to its nearest selected center using cosine similarity of the full CLAP vectors. The ranked list under each center shows similarity scores; use **Show all matches** to expand a group. These scores are not confidence percentages.
+
+Adjust **Minimum similarity** to leave weaker matches unassigned. Sounds without compatible embeddings are also unassigned. The centers stay fixed to the selected samples. Their colors show membership, and larger matched points indicate higher similarity to their assigned center. Gray means unassigned. Group membership uses the high-dimensional vectors, so a group's colors can cross boundaries on the two-dimensional map. Remove an individual center with **Remove**, or choose **Clear** to remove all centers.
 
 ## Match a recording
 
@@ -40,4 +50,14 @@ CLAP vectors represent one view of sound character, not a proven best match for 
 
 ## Development checks
 
-After building the frontend, run `go test ./...` and `go test -race ./...`. The tests cover generated audio and catalog behavior. See the [analysis README](analysis/README.md) for sidecar tests and model details.
+After building the frontend, run `go test ./...` and `go test -race ./...`. The tests cover generated audio and catalog behavior. To test seeded combinations and build the frontend:
+
+```sh
+cd frontend
+mkdir -p /tmp/sample-space-dimension-tests
+./node_modules/.bin/tsc src/dimensions.ts --target es2020 --module commonjs --skipLibCheck --outDir /tmp/sample-space-dimension-tests
+node tests/dimensions.cjs /tmp/sample-space-dimension-tests/dimensions.js
+npm run build
+```
+
+See the [analysis README](analysis/README.md) for sidecar tests and model details.

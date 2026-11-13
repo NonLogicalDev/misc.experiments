@@ -17,23 +17,24 @@ import (
 const maxAudioBytes = 128 << 20
 
 type Sample struct {
-	ID                string  `json:"id"`
-	Name              string  `json:"name"`
-	Path              string  `json:"path"`
-	Duration          float64 `json:"duration"`
-	SampleRate        int     `json:"sampleRate"`
-	Channels          int     `json:"channels"`
-	RMS               float64 `json:"rms"`
-	Peak              float64 `json:"peak"`
-	Brightness        float64 `json:"brightness"`
-	ZeroCrossingRate  float64 `json:"zeroCrossingRate"`
-	X                 float64 `json:"x"`
-	Y                 float64 `json:"y"`
-	AnalysisStatus    string  `json:"analysisStatus"`
-	Fingerprint       string  `json:"fingerprint"`
-	FingerprintStatus string  `json:"fingerprintStatus"`
-	Size              int64   `json:"size"`
-	ModTime           int64   `json:"modTime"`
+	ID                string          `json:"id"`
+	Name              string          `json:"name"`
+	Path              string          `json:"path"`
+	Duration          float64         `json:"duration"`
+	SampleRate        int             `json:"sampleRate"`
+	Channels          int             `json:"channels"`
+	RMS               float64         `json:"rms"`
+	Peak              float64         `json:"peak"`
+	Brightness        float64         `json:"brightness"`
+	ZeroCrossingRate  float64         `json:"zeroCrossingRate"`
+	X                 float64         `json:"x"`
+	Y                 float64         `json:"y"`
+	AnalysisStatus    string          `json:"analysisStatus"`
+	Fingerprint       string          `json:"fingerprint"`
+	FingerprintStatus string          `json:"fingerprintStatus"`
+	Size              int64           `json:"size"`
+	ModTime           int64           `json:"modTime"`
+	Character         *SoundCharacter `json:"character"`
 	features          []float64
 	embedding         []float64
 	embeddingVersion  string
@@ -68,7 +69,19 @@ func NewApp() *App {
 	a.autoLearn = true
 	return a
 }
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	// Existing catalogs acquire new descriptors in the background without
+	// invalidating their learned vectors or fingerprint index.
+	for _, sample := range a.library.Samples {
+		if sample.Character == nil || sample.Character.Version != soundCharacterVersion {
+			if a.reserveScan() == nil {
+				go a.runCharacterMigration()
+			}
+			break
+		}
+	}
+}
 func (a *App) ChooseDirectory() (string, error) {
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose a sample folder"})
 }
@@ -134,7 +147,7 @@ func analyzeFile(path string) (Sample, error) {
 	} else if len(landmarks) == 0 {
 		status = "no landmarks"
 	}
-	return Sample{ID: fmt.Sprintf("%x", id[:16]), Name: filepath.Base(path), Path: path, Duration: float64(len(samples)) / float64(rate), SampleRate: rate, Channels: channels, RMS: rms, Peak: peak, Brightness: brightness, ZeroCrossingRate: zcr, AnalysisStatus: "analyzed", Fingerprint: fmt.Sprintf("%x", digest), FingerprintStatus: status, Size: info.Size(), ModTime: info.ModTime().UnixNano(), features: f, landmarks: landmarks, landmarkVersion: currentLandmarkVersion}, nil
+	return Sample{ID: fmt.Sprintf("%x", id[:16]), Name: filepath.Base(path), Path: path, Duration: float64(len(samples)) / float64(rate), SampleRate: rate, Channels: channels, RMS: rms, Peak: peak, Brightness: brightness, ZeroCrossingRate: zcr, AnalysisStatus: "analyzed", Fingerprint: fmt.Sprintf("%x", digest), FingerprintStatus: status, Size: info.Size(), ModTime: info.ModTime().UnixNano(), Character: measureSoundCharacter(samples, rate), features: f, landmarks: landmarks, landmarkVersion: currentLandmarkVersion}, nil
 }
 
 // FingerprintMatch is an experimental local landmark match. Votes are not a calibrated confidence.

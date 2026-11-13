@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -205,20 +206,28 @@ func (a *App) ScanDirectory(root string) (Library, error) {
 	return a.GetLibrary(), nil
 }
 func (a *App) runScan(addRoot string) {
-	err := a.scanRoots(addRoot)
+	a.runScanWithMode(addRoot, false)
+}
+
+// A descriptor-only upgrade does not need to rerun the learned model or move
+// the user's existing map. New, changed or removed audio still requires it.
+func (a *App) runCharacterMigration() { a.runScanWithMode("", true) }
+
+func (a *App) runScanWithMode(addRoot string, migration bool) {
+	changed, err := a.scanRoots(addRoot)
 	a.mu.Lock()
 	a.scan.Running = false
 	a.scan.Current = ""
 	if err != nil {
 		a.scan.Error = err.Error()
 	}
-	shouldAnalyze := a.autoLearn && err == nil && len(a.library.Samples) > 0
+	shouldAnalyze := a.autoLearn && err == nil && len(a.library.Samples) > 0 && (!migration || changed)
 	a.mu.Unlock()
 	if shouldAnalyze {
 		_ = a.StartLearnedAnalysis()
 	}
 }
-func (a *App) scanRoots(addRoot string) error {
+func (a *App) scanRoots(addRoot string) (bool, error) {
 	a.mu.RLock()
 	old := cloneLibrary(a.library)
 	a.mu.RUnlock()
@@ -282,6 +291,22 @@ func (a *App) scanRoots(addRoot string) error {
 		info := discovered[path]
 		prior, ok := previous[path]
 		if ok && prior.Size == info.Size() && prior.ModTime == info.ModTime().UnixNano() && len(prior.features) > 0 && prior.landmarkVersion == currentLandmarkVersion {
+			if prior.Character == nil || prior.Character.Version != soundCharacterVersion {
+				character, err := measureCharacterFile(path, prior.Fingerprint)
+				if errors.Is(err, errCharacterSourceChanged) {
+					updated, analyzeErr := analyzeFile(path)
+					if analyzeErr != nil {
+						failures = append(failures, fmt.Sprintf("%s: character analysis: %v", path, analyzeErr))
+					} else {
+						prior = updated
+						changed = true
+					}
+				} else if err != nil {
+					failures = append(failures, fmt.Sprintf("%s: character analysis: %v", path, err))
+				} else {
+					prior.Character = character
+				}
+			}
 			samples = append(samples, prior)
 		} else {
 			s, err := analyzeFile(path)
@@ -333,9 +358,9 @@ func (a *App) scanRoots(addRoot string) error {
 	if err := a.saveLibraryLocked(); err != nil {
 		a.library = previousLibrary
 		a.rebuildLandmarkIndexLocked()
-		return fmt.Errorf("saving library: %w", err)
+		return false, fmt.Errorf("saving library: %w", err)
 	}
-	return nil
+	return changed, nil
 }
 func (a *App) RemoveRoot(root string) (Library, error) {
 	a.mu.Lock()

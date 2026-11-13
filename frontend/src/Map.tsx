@@ -1,27 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent, WheelEvent } from 'react';
 import type { Sample } from './types';
+import { axisLabels, measure, seededMix } from './dimensions';
+import type { Axis, Dimension } from './dimensions';
 
-export type Axis = 'projection-x' | 'projection-y' | 'brightness' | 'level' | 'duration' | 'crossings';
-export const axisLabels: Record<Axis, string> = { 'projection-x': 'Projection X', 'projection-y': 'Projection Y', brightness: 'Brightness', level: 'RMS level', duration: 'Duration', crossings: 'Zero crossings' };
-interface Props { samples: Sample[]; domainSamples: Sample[]; selected?: string; onSelect: (sample: Sample) => void; onAudition: (sample: Sample) => void; color: (sample: Sample) => string; xAxis: Axis; yAxis: Axis }
+export { axisLabels } from './dimensions';
+export type { Axis } from './dimensions';
+interface Props { samples: Sample[]; domainSamples: Sample[]; selected?: string; onSelect: (sample: Sample) => void; onAudition: (sample: Sample) => void; color: (sample: Sample) => string; radius: (sample: Sample) => number; xAxis: Axis; yAxis: Axis; seed: string; centers: string[] }
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const axisValue = (s: Sample, axis: Axis) => axis === 'projection-x' ? s.x : axis === 'projection-y' ? s.y : axis === 'brightness' ? s.brightness : axis === 'level' ? s.rms : axis === 'duration' ? s.duration : s.zeroCrossingRate;
-export function Map({ samples, domainSamples, selected, onSelect, onAudition, color, xAxis, yAxis }: Props) {
+export function Map({ samples, domainSamples, selected, onSelect, onAudition, color, radius, xAxis, yAxis, seed, centers }: Props) {
   const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
   const drag = useRef<{ pointerId: number; mode: 'pan' | 'audition'; x: number; y: number; originX: number; originY: number; moved: boolean; lastHit?: string } | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const mixes = useMemo(() => ({ x: seededMix(domainSamples, seed, 'x'), y: seededMix(domainSamples, seed, 'y') }), [domainSamples, seed]);
+  const axisValue = (s: Sample, axis: Axis): number | null => axis === 'projection-x' ? s.x : axis === 'projection-y' ? s.y : axis === 'seeded-x' ? mixes.x.evaluate(s) : axis === 'seeded-y' ? mixes.y.evaluate(s) : measure(s, axis as Dimension);
   const domain = useMemo(() => {
     const bounds = (axis: Axis) => {
       if (axis === 'projection-x' || axis === 'projection-y') return [0, 1];
       let min = Infinity, max = -Infinity;
-      for (const sample of domainSamples) { const v = axisValue(sample, axis); if (Number.isFinite(v)) { min = Math.min(min, v); max = Math.max(max, v); } }
+      for (const sample of domainSamples) { const v = axisValue(sample, axis); if (v !== null && Number.isFinite(v)) { min = Math.min(min, v); max = Math.max(max, v); } }
       return Number.isFinite(min) ? [min, max] : [0, 1];
     };
     return { x: bounds(xAxis), y: bounds(yAxis) };
-  }, [domainSamples, xAxis, yAxis]);
+  }, [domainSamples, xAxis, yAxis, mixes]);
   useEffect(() => {
     const element = container.current; if (!element) return;
     const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
@@ -36,7 +39,9 @@ export function Map({ samples, domainSamples, selected, onSelect, onAudition, co
   }, []);
   const position = (sample: Sample) => {
     const norm = (v: number, range: number[]) => range[1] === range[0] ? .5 : clamp((v - range[0]) / (range[1] - range[0]), 0, 1);
-    return { x: (.055 + norm(axisValue(sample, xAxis), domain.x) * .89) * size.width * view.zoom + view.x, y: (.075 + (1 - norm(axisValue(sample, yAxis), domain.y)) * .84) * size.height * view.zoom + view.y };
+    const x = axisValue(sample, xAxis), y = axisValue(sample, yAxis);
+    if (x === null || y === null) return { x: NaN, y: NaN };
+    return { x: (.055 + norm(x, domain.x) * .89) * size.width * view.zoom + view.x, y: (.075 + (1 - norm(y, domain.y)) * .84) * size.height * view.zoom + view.y };
   };
   useEffect(() => {
     const element = canvas.current; if (!element || !size.width || !size.height) return;
@@ -47,11 +52,13 @@ export function Map({ samples, domainSamples, selected, onSelect, onAudition, co
       const { x, y } = position(sample);
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < -12 || y < -12 || x > size.width + 12 || y > size.height + 12) continue;
       context.fillStyle = color(sample); context.globalAlpha = sample.id === selected ? 1 : .86;
-      context.beginPath(); context.arc(x, y, sample.id === selected ? 7 : 4.5, 0, Math.PI * 2); context.fill();
-      if (sample.id === selected) { context.strokeStyle = '#f9fbff'; context.lineWidth = 2; context.beginPath(); context.arc(x, y, 10, 0, Math.PI * 2); context.stroke(); }
+      const r = radius(sample);
+      context.beginPath(); context.arc(x, y, r, 0, Math.PI * 2); context.fill();
+      if (sample.id === selected) { context.strokeStyle = '#f9fbff'; context.lineWidth = 2; context.beginPath(); context.arc(x, y, r + 3, 0, Math.PI * 2); context.stroke(); }
+      if (centers.includes(sample.id)) { context.strokeStyle = '#fff'; context.lineWidth = 2; context.strokeRect(x - r - 3, y - r - 3, 2 * r + 6, 2 * r + 6); }
     }
     context.globalAlpha = 1;
-  }, [samples, selected, size, view, color, domain, xAxis, yAxis]);
+  }, [samples, selected, size, view, color, radius, domain, xAxis, yAxis, centers]);
   const wheel = (event: WheelEvent) => {
     event.preventDefault(); const rect = container.current?.getBoundingClientRect(); if (!rect) return;
     const px = event.clientX - rect.left, py = event.clientY - rect.top;
@@ -60,8 +67,8 @@ export function Map({ samples, domainSamples, selected, onSelect, onAudition, co
   const hitAt = (clientX: number, clientY: number) => {
     if (!container.current) return undefined;
     const rect = container.current.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
-    let closest: Sample | undefined, distance = 12;
-    for (const sample of samples) { const point = position(sample), d = Math.hypot(point.x - x, point.y - y); if (d < distance) { closest = sample; distance = d; } }
+    let closest: Sample | undefined, distance = Infinity;
+    for (const sample of samples) { const point = position(sample), d = Math.hypot(point.x - x, point.y - y); if (d <= Math.max(radius(sample), 6) + 3 && d < distance) { closest = sample; distance = d; } }
     return closest;
   };
   const auditionAt = (event: PointerEvent<HTMLDivElement>) => {
