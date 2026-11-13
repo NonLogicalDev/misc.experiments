@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent, WheelEvent } from 'react';
 import type { Sample } from './types';
 import { axisLabels, measure, seededMix } from './dimensions';
-import type { Axis, Dimension } from './dimensions';
+import type { Axis, Dimension, SeedMix } from './dimensions';
 import { nearestMapTarget } from './mapTarget';
 
 export { axisLabels } from './dimensions';
 export type { Axis } from './dimensions';
-interface Props { samples: Sample[]; matchedSamples: Sample[]; domainSamples: Sample[]; selected?: string; onSelect: (sample: Sample) => void; onAudition: (sample: Sample) => void; color: (sample: Sample) => string; radius: (sample: Sample) => number; xAxis: Axis; yAxis: Axis; seed: string; centers: string[] }
+interface Props { samples: Sample[]; matchedSamples: Sample[]; domainSamples: Sample[]; selected?: string; onSelect: (sample: Sample) => void; onAudition: (sample: Sample) => void; color: (sample: Sample) => string; radius: (sample: Sample) => number; xAxis: Axis; yAxis: Axis; seed: string; centers: string[]; fitted?: { x: SeedMix; y: SeedMix } }
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-export function Map({ samples, matchedSamples, domainSamples, selected, onSelect, onAudition, color, radius, xAxis, yAxis, seed, centers }: Props) {
+export function Map({ samples, matchedSamples, domainSamples, selected, onSelect, onAudition, color, radius, xAxis, yAxis, seed, centers, fitted }: Props) {
   const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
   const drag = useRef<{ pointerId: number; mode: 'pan' | 'audition'; x: number; y: number; originX: number; originY: number; moved: boolean; lastHit?: string } | null>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -17,7 +17,7 @@ export function Map({ samples, matchedSamples, domainSamples, selected, onSelect
   const matchedIds = useMemo(() => new Set(matchedSamples.map(sample => sample.id)), [matchedSamples]);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const mixes = useMemo(() => ({ x: seededMix(domainSamples, seed, 'x'), y: seededMix(domainSamples, seed, 'y') }), [domainSamples, seed]);
-  const axisValue = (s: Sample, axis: Axis): number | null => axis === 'projection-x' ? s.x : axis === 'projection-y' ? s.y : axis === 'seeded-x' ? mixes.x.evaluate(s) : axis === 'seeded-y' ? mixes.y.evaluate(s) : measure(s, axis as Dimension);
+  const axisValue = (s: Sample, axis: Axis): number | null => axis === 'projection-x' ? s.x : axis === 'projection-y' ? s.y : axis === 'seeded-x' ? mixes.x.evaluate(s) : axis === 'seeded-y' ? mixes.y.evaluate(s) : axis === 'fitted-x' ? fitted?.x.evaluate(s) ?? null : axis === 'fitted-y' ? fitted?.y.evaluate(s) ?? null : measure(s, axis as Dimension);
   const domain = useMemo(() => {
     const bounds = (axis: Axis) => {
       if (axis === 'projection-x' || axis === 'projection-y') return [0, 1];
@@ -26,7 +26,7 @@ export function Map({ samples, matchedSamples, domainSamples, selected, onSelect
       return Number.isFinite(min) ? [min, max] : [0, 1];
     };
     return { x: bounds(xAxis), y: bounds(yAxis) };
-  }, [domainSamples, xAxis, yAxis, mixes]);
+  }, [domainSamples, xAxis, yAxis, mixes, fitted]);
   useEffect(() => {
     const element = container.current; if (!element) return;
     const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));

@@ -11,10 +11,10 @@ export const dimensionLabels = {
   periodicity: 'Periodicity'
 } as const;
 export type Dimension = keyof typeof dimensionLabels;
-export type Axis = Dimension | 'projection-x' | 'projection-y' | 'seeded-x' | 'seeded-y';
+export type Axis = Dimension | 'projection-x' | 'projection-y' | 'seeded-x' | 'seeded-y' | 'fitted-x' | 'fitted-y';
 export const axisLabels: Record<Axis, string> = {
   'projection-x': 'Projection X', 'projection-y': 'Projection Y',
-  'seeded-x': 'Seeded mix X', 'seeded-y': 'Seeded mix Y', ...dimensionLabels
+  'seeded-x': 'Seeded mix X', 'seeded-y': 'Seeded mix Y', 'fitted-x': 'Group mix X', 'fitted-y': 'Group mix Y', ...dimensionLabels
 };
 export const dimensions = Object.keys(dimensionLabels) as Dimension[];
 

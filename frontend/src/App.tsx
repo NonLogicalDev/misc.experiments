@@ -2,36 +2,65 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Map, axisLabels } from './Map';
 import type { Axis } from './Map';
 import { dimensionLabels, dimensions, measure, seededMix } from './dimensions';
-import type { Dimension } from './dimensions';
+import type { Dimension, SeedMix } from './dimensions';
 import { Waveform } from './Waveform';
 import { FolderQueue } from './FolderQueue';
 import { RangeFilter } from './RangeFilter';
 import { rangeMaximum, within } from './filterRange';
+import { fitGroupMix } from './groupMix';
+import type { GroupMixResult } from './groupMix';
 import './similar-filter.css';
 import { backend, emptyLearned, emptyLibrary, emptyScan } from './types';
 import type { ClusterResult, FingerprintMatch, LearnedStatus, Library, Sample, ScanStatus, SimilarityMatch } from './types';
 
 type ColorMode = Dimension | 'cluster';
+type FittedMap = Extract<GroupMixResult, { ok: true }> & { source: string; kind: 'similar' | 'groups'; signature: string; previousX: Axis; previousY: Axis };
 const clusterColor = (index: number) => `hsl(${Math.round((196 + index * 137.508) % 360)} 80% 68%)`;
 function saved(key: string, fallback: string) { try { return localStorage.getItem(`sample-space.${key}`) ?? fallback; } catch { return fallback; } }
 function save(key: string, value: string) { try { localStorage.setItem(`sample-space.${key}`, value); } catch { /* Storage can be unavailable. */ } }
+function savedExampleGroups(): string[][] {
+  try {
+    const parsed: unknown = JSON.parse(saved('example-groups', '[]'));
+    if (!Array.isArray(parsed)) return [];
+    const used = new Set<string>();
+    return parsed.filter(Array.isArray).map(group => group.filter((id: unknown): id is string => { if (typeof id !== 'string' || !id || used.has(id)) return false; used.add(id); return true; })).filter(group => group.length > 0);
+  } catch { return []; }
+}
+function savedFitted(): FittedMap | null {
+  try {
+    const data = JSON.parse(saved('fitted-map', 'null'));
+    if (!data || !['similar', 'groups'].includes(data.kind) || typeof data.source !== 'string' || typeof data.signature !== 'string' || !(data.previousX in axisLabels) || !(data.previousY in axisLabels)) return null;
+    const fromParts = (parts: SeedMix['parts']): SeedMix | null => {
+      if (!Array.isArray(parts) || !parts.length || parts.some(p => !p || !dimensions.includes(p.key) || !Number.isFinite(p.min) || !Number.isFinite(p.max) || p.max <= p.min || !Number.isFinite(p.weight))) return null;
+      const scale = parts.reduce((sum, p) => sum + Math.abs(p.weight), 0); if (!scale) return null;
+      return { parts, evaluate(sample) { let sum = 0; for (const part of parts) { const value = measure(sample, part.key); if (value === null) return null; sum += (value - part.min) / (part.max - part.min) * part.weight; } return sum / scale; } };
+    };
+    const x = fromParts(data.x), y = fromParts(data.y); if (!x || !y) return null;
+    if (!Number.isFinite(data.samplesUsed) || !Number.isFinite(data.groupsUsed)) return null;
+    return { ok: true, x, y, source: data.source, kind: data.kind, signature: data.signature, previousX: data.previousX, previousY: data.previousY, samplesUsed: data.samplesUsed, groupsUsed: data.groupsUsed, dimensions: [], score: 0 };
+  } catch { return null; }
+}
 type Filters = { text: string; folder: string; format: string; channels: string; minDuration: string; maxDuration: string; minBrightness: string; maxBrightness: string; minLevel: string; maxLevel: string; minRate: string; maxRate: string };
 const initialFilters: Filters = { text: '', folder: '', format: '', channels: '', minDuration: '', maxDuration: '', minBrightness: '', maxBrightness: '', minLevel: '', maxLevel: '', minRate: '', maxRate: '' };
 const durationText = (duration: number) => duration < 1 ? `${Math.round(duration * 1000)} ms` : `${duration.toFixed(2)} s`;
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 const levelText = (value: number) => value > 0 && value < 0.01 ? '<1%' : percent(value);
 const sampleRateText = (value: number) => `${Number((value / 1000).toFixed(3))} kHz`;
+const mixDescription = (mix: SeedMix) => { const total = mix.parts.reduce((sum, part) => sum + Math.abs(part.weight), 0); return [...mix.parts].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).map(part => `${dimensionLabels[part.key]} ${part.weight < 0 ? '−' : '+'}${Math.round(Math.abs(part.weight) / total * 100)}%`).join(' · '); };
 const normalizedLibrary = (value: Library): Library => ({ ...emptyLibrary, ...value, roots: value.roots ?? (value.root ? [value.root] : []), samples: value.samples ?? [], errors: value.errors ?? [] });
 export default function App() {
   const [library, setLibrary] = useState<Library>(emptyLibrary);
   const [scan, setScan] = useState<ScanStatus>(emptyScan);
   const [learned, setLearned] = useState<LearnedStatus>(emptyLearned);
   const [filters, setFilters] = useState<Filters>(initialFilters);
-  const [colorMode, setColorMode] = useState<ColorMode>('brightness');
-  const [xAxis, setXAxis] = useState<Axis>(() => { const v = saved('x-axis', 'projection-x'); return v in axisLabels ? v as Axis : 'projection-x'; });
-  const [yAxis, setYAxis] = useState<Axis>(() => { const v = saved('y-axis', 'projection-y'); return v in axisLabels ? v as Axis : 'projection-y'; });
+  const [colorMode, setColorMode] = useState<ColorMode>(() => savedExampleGroups().length ? 'cluster' : 'brightness');
+  const [xAxis, setXAxis] = useState<Axis>(() => { const v = saved('x-axis', 'projection-x'); return v in axisLabels && (!v.startsWith('fitted-') || savedFitted()) ? v as Axis : 'projection-x'; });
+  const [yAxis, setYAxis] = useState<Axis>(() => { const v = saved('y-axis', 'projection-y'); return v in axisLabels && (!v.startsWith('fitted-') || savedFitted()) ? v as Axis : 'projection-y'; });
+  const [fitted, setFitted] = useState<FittedMap | null>(savedFitted);
   const [seed, setSeed] = useState(() => saved('seed', '1'));
-  const [centers, setCenters] = useState<string[]>([]);
+  const [exampleGroups, setExampleGroups] = useState<string[][]>(savedExampleGroups);
+  const centers = useMemo(() => exampleGroups.map(group => group[0]), [exampleGroups]);
+  const exampleIds = useMemo(() => exampleGroups.flat(), [exampleGroups]);
   const [expandedCenters, setExpandedCenters] = useState<string[]>([]);
   const [cutoff, setCutoff] = useState('75');
   const [clusters, setClusters] = useState<ClusterResult | null>(null);
@@ -63,6 +92,8 @@ export default function App() {
   const operation = useRef({ scan: false, learned: false });
   const selected = library.samples.find(sample => sample.id === selectedId);
   useEffect(() => { save('x-axis', xAxis); save('y-axis', yAxis); save('seed', seed); }, [xAxis, yAxis, seed]);
+  useEffect(() => { if (fitted) save('fitted-map', JSON.stringify({ ...fitted, x: fitted.x.parts, y: fitted.y.parts })); }, [fitted]);
+  useEffect(() => { save('example-groups', JSON.stringify(exampleGroups)); }, [exampleGroups]);
   const refreshLibrary = useCallback(async () => { const api = backend(); if (api) setLibrary(normalizedLibrary(await api.GetLibrary())); }, []);
   useEffect(() => {
     let live = true;
@@ -130,7 +161,7 @@ export default function App() {
   }, [colorMode, assignments, cutoff]);
   const mixedX = useMemo(() => seededMix(library.samples, seed, 'x'), [library.samples, seed]);
   const mixedY = useMemo(() => seededMix(library.samples, seed, 'y'), [library.samples, seed]);
-  const axisHasValue = (s: Sample, axis: Axis) => axis === 'projection-x' ? Number.isFinite(s.x) : axis === 'projection-y' ? Number.isFinite(s.y) : axis === 'seeded-x' ? mixedX.evaluate(s) !== null : axis === 'seeded-y' ? mixedY.evaluate(s) !== null : measure(s, axis) !== null;
+  const axisHasValue = (s: Sample, axis: Axis) => axis === 'projection-x' ? Number.isFinite(s.x) : axis === 'projection-y' ? Number.isFinite(s.y) : axis === 'seeded-x' ? mixedX.evaluate(s) !== null : axis === 'seeded-y' ? mixedY.evaluate(s) !== null : axis === 'fitted-x' ? fitted?.x.evaluate(s) != null : axis === 'fitted-y' ? fitted?.y.evaluate(s) != null : measure(s, axis) !== null;
   const unplotted = library.samples.filter(s => !axisHasValue(s, xAxis) || !axisHasValue(s, yAxis)).length;
   const catalogKey = library.samples.map(s => `${s.id}:${s.fingerprint ?? ''}`).sort().join('|');
   useEffect(() => {
@@ -140,9 +171,9 @@ export default function App() {
     const threshold = Number(cutoff);
     if (!api || !Number.isFinite(threshold) || threshold < 0 || threshold > 100) { setClusters(null); setClusterError('Choose a cutoff from 0 to 100%.'); return () => { live = false; }; }
     setClusters(null);
-    api.ClusterByCenters(centers, threshold / 100).then(result => { if (live) { setClusters(result); setClusterError(''); } }).catch(error => { if (live) { setClusters(null); setClusterError(String(error)); } });
+    api.ClusterByExampleGroups(exampleGroups, threshold / 100).then(result => { if (live) { setClusters(result); setClusterError(''); } }).catch(error => { if (live) { setClusters(null); setClusterError(String(error)); } });
     return () => { live = false; };
-  }, [centers, cutoff, catalogKey, learned.state]);
+  }, [exampleGroups, cutoff, catalogKey, learned.state]);
   const select = (sample: Sample) => { audioRequest.current++; currentSelection.current = sample.id; audio.current?.pause(); setLoadingAudio(false); setPlaying(false); setSelectedId(sample.id); };
   const importFolder = () => { if (!backend()) { setMessage('Open Sample Space as a desktop app to add folders.'); return; } setFolderQueueOpen(true); };
   const foldersStarted = () => { setFolderQueueOpen(false); setMessage(''); setScan(current => ({ ...current, running: true })); operation.current.scan = true; };
@@ -199,22 +230,41 @@ export default function App() {
     finally { if (audioRequest.current === request) setLoadingAudio(false); }
   };
   const addCenter = () => {
-    if (!selected || centers.includes(selected.id)) return;
-    setCenters(current => [...current, selected.id]);
+    if (!selected || exampleIds.includes(selected.id)) return;
+    setExampleGroups(current => [...current, [selected.id]]);
     setColorMode('cluster'); setPanel('pool');
   };
-  const clearCenters = () => { setCenters([]); setClusters(null); setColorMode('brightness'); };
+  const addExample = (groupIndex: number) => {
+    if (!selected || exampleIds.includes(selected.id)) return;
+    setExampleGroups(current => current.map((group, i) => i === groupIndex ? [...group, selected.id] : group));
+  };
+  const clearCenters = () => { setExampleGroups([]); setClusters(null); setColorMode('brightness'); };
   const removeCenter = (id: string) => {
     if (centers.length === 1 && centers[0] === id) { clearCenters(); return; }
-    setCenters(current => current.filter(item => item !== id));
+    setExampleGroups(current => current.filter(group => group[0] !== id));
+  };
+  const removeExample = (groupIndex: number, sampleId: string) => {
+    const group = exampleGroups[groupIndex];
+    if (group.length === 1) { removeCenter(group[0]); return; }
+    setExampleGroups(current => current.map((items, i) => i === groupIndex ? items.filter(id => id !== sampleId) : items));
   };
   const randomizeSeed = () => {
     const bytes = new Uint32Array(1);
     if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes); else bytes[0] = Date.now() >>> 0;
     setSeed(String(bytes[0])); setXAxis('seeded-x'); setYAxis('seeded-y');
   };
-  const axisOptions = (Object.keys(axisLabels) as Axis[]).map(axis => <option key={axis} value={axis}>{axisLabels[axis]}</option>);
-  const similarControl = similar !== null && <div className="similar-filter"><div><strong title={similarTo}>Similar to {similarTo}</strong><button className="text-button" onClick={clearSimilar}>Clear</button></div>{similar.length ? <label>Nearest {Math.min(similarLimit, similar.length)} <input type="range" min="1" max={similar.length} value={Math.min(similarLimit, similar.length)} onChange={e => { setSimilarLimit(Number(e.target.value)); setPage(100); }} aria-label="Number of nearest sounds"/></label> : <small>No similar sounds found</small>}</div>;
+  const signature = (groups: string[][]) => groups.map(group => [...group].sort().join(',')).sort().join('|');
+  const exampleFitGroups = centers.map(id => (clusters?.assignments ?? []).filter(a => a.centerId === id).map(a => a.sampleId));
+  const fitMap = (groups: string[][], source: string, kind: 'similar' | 'groups') => {
+    const result = fitGroupMix(library.samples, groups);
+    if (!result.ok) { setMessage(`Could not fit group mix: ${result.reason}`); return; }
+    setFitted({ ...result, source, kind, signature: signature(groups), previousX: xAxis.startsWith('fitted-') ? fitted?.previousX ?? 'projection-x' : xAxis, previousY: yAxis.startsWith('fitted-') ? fitted?.previousY ?? 'projection-y' : yAxis }); setXAxis('fitted-x'); setYAxis('fitted-y'); setMessage('');
+  };
+  const fitSimilar = () => fitMap([visible.map(sample => sample.id)], `Similar to ${similarTo}`, 'similar');
+  const fitExamples = () => fitMap(exampleFitGroups, 'Example groups', 'groups');
+  const fitStale = !!fitted && (fitted.kind === 'similar' ? !similar || signature([visible.map(sample => sample.id)]) !== fitted.signature : !clusters || signature(exampleFitGroups) !== fitted.signature);
+  const axisOptions = (Object.keys(axisLabels) as Axis[]).filter(axis => fitted || !axis.startsWith('fitted-')).map(axis => <option key={axis} value={axis}>{axisLabels[axis]}</option>);
+  const similarControl = similar !== null && <div className="similar-filter"><div><strong title={similarTo}>Similar to {similarTo}</strong><button className="text-button" onClick={clearSimilar}>Clear</button></div>{similar.length ? <><label>Nearest {Math.min(similarLimit, similar.length)} <input type="range" min="1" max={similar.length} value={Math.min(similarLimit, similar.length)} onChange={e => { setSimilarLimit(Number(e.target.value)); setPage(100); }} aria-label="Number of nearest sounds"/></label><button className="fit-map-button" onClick={fitSimilar} disabled={visible.length < 2}>Fit map to these sounds</button></> : <small>No similar sounds found</small>}</div>;
   return <main className="app">
     <header className="topbar">
       <div className="axis-control"><label htmlFor="axis-x">X</label><select id="axis-x" value={xAxis} onChange={e => setXAxis(e.target.value as Axis)}>{axisOptions}</select></div>
@@ -225,21 +275,24 @@ export default function App() {
     </header>
     <div className="workspace">
       <section className="map-stage" aria-label="Sound map">
-        <Map samples={library.samples} matchedSamples={visible} domainSamples={library.samples} selected={selectedId} onSelect={select} onAudition={audition} color={colorFor} radius={radiusFor} xAxis={xAxis} yAxis={yAxis} seed={seed} centers={centers}/>
+        <Map samples={library.samples} matchedSamples={visible} domainSamples={library.samples} selected={selectedId} onSelect={select} onAudition={audition} color={colorFor} radius={radiusFor} xAxis={xAxis} yAxis={yAxis} seed={seed} centers={exampleIds} fitted={fitted ?? undefined}/>
         <div className="map-info"><span title="Projection axes are approximate; measured axes reflect actual audio descriptors">{library.projection || 'MEASURED DESCRIPTORS'}{unplotted > 0 && ` · ${unplotted} not plotted: missing axis values`}{visible.length < library.samples.length && ' · Small, dim points are filtered out'}</span><div>{colorMode === 'cluster' ? <span>Nearest example · larger = more similar · gray = unassigned</span> : <><span>{dimensionLabels[colorMode]}</span><small>low</small><span className="spectrum"/><small>high</small>{missingColor && <small> · gray = unavailable</small>}</>}</div></div>
         <div className="seed-controls"><button className="mix-toggle" aria-expanded={mixOpen} onClick={() => setMixOpen(open => !open)}>✣ &nbsp;Random mix</button>{mixOpen && <><label>Seed <input aria-label="Random mix seed" value={seed} onChange={e => setSeed(e.target.value)} /></label><button onClick={() => { setXAxis('seeded-x'); setYAxis('seeded-y'); }}>Mix dimensions</button><button onClick={randomizeSeed} title="Generate a new seed and show its mix">New seed</button>{(xAxis.startsWith('seeded-') || yAxis.startsWith('seeded-')) && <small title="The same seed and library reproduce the same weighted combinations. Sounds missing a required measurement are not plotted.">X: {mixedX.parts.map(p => dimensionLabels[p.key]).join(', ') || 'not enough data'} · Y: {mixedY.parts.map(p => dimensionLabels[p.key]).join(', ') || 'not enough data'}</small>}</>}</div>
+        {fitted && (xAxis.startsWith('fitted-') || yAxis.startsWith('fitted-')) && <div className="fitted-map-info"><strong>{fitted.source}</strong><span>{fitted.samplesUsed} sounds · {fitted.groupsUsed} {fitted.groupsUsed === 1 ? 'group' : 'groups'}</span><small>{fitStale ? 'Selection changed since fitting. Refit to update this view.' : 'Approximate fit using measured dimensions available for all sounds.'}</small><small>X: {mixDescription(fitted.x)}</small><small>Y: {mixDescription(fitted.y)}</small><button onClick={() => { setXAxis(fitted.previousX); setYAxis(fitted.previousY); }}>Return to previous axes</button></div>}
       </section>
       <aside className="pool-panel" aria-label="Sample library">
         <label className="search"><input value={filters.text} onChange={e => update('text', e.target.value)} placeholder="Search sounds…" aria-label="Search name or path"/></label>
         <div className="pool-tabs"><button className={panel === 'folders' ? 'active' : ''} onClick={() => setPanel('folders')}>FOLDERS <span>{library.roots.length}</span></button><button className={panel === 'pool' ? 'active' : ''} onClick={() => setPanel('pool')}>POOL <span>{visible.length}</span></button><button className="tab-right" onClick={analyze} disabled={busy || library.samples.length < 3} title="Rebuild learned sound map">Re-analyze</button></div>
         <section className="center-panel" aria-label="Find sounds from examples">
           <div className="center-heading"><button className="center-toggle" aria-expanded={centersOpen} onClick={() => setCentersOpen(open => !open)}><span>Example groups <b>{centers.length}</b></span><span>{centersOpen ? "−" : "+"}</span></button></div>
-          {centersOpen && <><div className="center-actions"><button onClick={addCenter} disabled={!selected || centers.includes(selected.id) || busy}>+ Add selected sound</button>{centers.length > 0 && <button className="text-button" onClick={clearCenters}>Clear groups</button>}</div>{!selected && centers.length === 0 && <p>Select a sound to create a group of similar sounds.</p>}</>}
-          {centersOpen && centers.length > 0 && <><label>Minimum similarity <input type="number" min="0" max="100" value={cutoff} onChange={e => setCutoff(e.target.value)} aria-label="Minimum similarity percent"/> %</label><p>Groups use full audio embeddings. Colors can cross map boundaries; larger matched points are more similar. Gray is unassigned.</p>{clusterError && <p className="field-error" role="alert">{clusterError}</p>}{centers.map((id, index) => {
+          {centersOpen && <><div className="center-actions"><button onClick={addCenter} disabled={!selected || exampleIds.includes(selected.id) || busy}>+ New group from selected</button>{centers.length > 0 && <button className="text-button" onClick={clearCenters}>Clear groups</button>}</div>{!selected && centers.length === 0 && <p>Select a sound to create a group of similar sounds.</p>}</>}
+          {centersOpen && centers.length > 0 && <><label>Minimum similarity <input type="number" min="0" max="100" value={cutoff} onChange={e => setCutoff(e.target.value)} aria-label="Minimum similarity percent"/> %</label><p>Sounds join the group with the closest example in audio embedding space. Each example stays in its own group.</p><button className="fit-map-button" onClick={fitExamples} disabled={!clusters}>Fit map to example groups</button>{clusterError && <p className="field-error" role="alert">{clusterError}</p>}{centers.map((id, index) => {
             const center = library.samples.find(s => s.id === id);
-            const matches = (clusters?.assignments ?? []).filter(a => a.centerId === id && a.sampleId !== id);
+            const examples = exampleGroups[index];
+            const matches = (clusters?.assignments ?? []).filter(a => a.centerId === id && !examples.includes(a.sampleId));
             const expanded = expandedCenters.includes(id);
-            return <div className="center-group" key={id}><strong><i style={{background: clusterColor(index)}}/>{center?.name ?? id}</strong><button className="text-button" onClick={() => removeCenter(id)} aria-label={`Remove center ${center?.name ?? id}`}>Remove</button>{clusters && <small>{matches.length} matching sounds</small>}
+            return <div className="center-group" key={id}><strong><i style={{background: clusterColor(index)}}/>{center?.name ?? id}</strong><button className="text-button" onClick={() => removeCenter(id)} aria-label={`Remove group ${center?.name ?? id}`}>Remove</button>
+              <div className="group-examples"><small>EXAMPLES · {examples.length}</small>{examples.map(exampleId => { const example = library.samples.find(s => s.id === exampleId); return <div className="group-example" key={exampleId}><button className="example-name" title={example?.path} onClick={() => example && select(example)}>{example?.name ?? exampleId}</button><button className="text-button" onClick={() => removeExample(index, exampleId)} aria-label={`Remove example ${example?.name ?? exampleId}`}>×</button></div>; })}<button className="text-button add-example" onClick={() => addExample(index)} disabled={!selected || exampleIds.includes(selected.id) || busy}>+ Add selected to this group</button></div>{clusters && <small>{matches.length} matching sounds</small>}
               {(expanded ? matches : matches.slice(0, 8)).map(match => { const sample = library.samples.find(s => s.id === match.sampleId); return <button className="center-match" key={match.sampleId} onClick={() => sample && select(sample)}><span>{sample?.name ?? match.sampleId}</span><small>{(match.similarity * 100).toFixed(0)}% similarity</small></button>; })}
               {matches.length > 8 && <button className="text-button" aria-expanded={expanded} onClick={() => setExpandedCenters(current => expanded ? current.filter(item => item !== id) : [...current, id])}>{expanded ? 'Show fewer' : `Show all ${matches.length} matches`}</button>}
             </div>;
@@ -271,7 +324,7 @@ export default function App() {
       <div className={`transport ${selected ? 'has-selection' : 'is-empty'}`}>
         <div className="transport-sample"><span className="transport-label">SELECTED SOUND</span>{selected ? <><strong title={selected.name}>{selected.name}</strong><small title={selected.path}>{selected.path.split('/').slice(-2, -1)[0] || selected.path}</small><div className="transport-metrics" aria-label="Sound details"><span><b>{durationText(selected.duration)}</b> length</span><span title="Root mean square level"><b>{levelText(selected.rms)}</b> RMS</span><span><b>{percent(selected.brightness)}</b> brightness</span><span><b>{sampleRateText(selected.sampleRate)}</b> · {selected.channels === 1 ? 'mono' : `${selected.channels} ch`}</span></div></> : <><strong>Explore your sounds</strong><small>Select a point or a sound in the library to see its details.</small></>}</div>
         <Waveform sample={selected}/>
-        <div className="transport-controls"><div className="transport-buttons"><button className="play-button" onClick={toggleAudio} disabled={!selected || loadingAudio}>{loadingAudio ? 'Loading…' : playing ? 'Ⅱ  Pause' : '▶  Play'}</button><button onClick={findSimilar} disabled={!selected || similarBusy || busy}>{similarBusy ? 'Finding…' : 'Find similar'}</button><button className="center-shortcut" title="Add this sound as a group example" disabled={!selected || centers.includes(selected.id) || busy} onClick={() => { addCenter(); setCentersOpen(true); }}>+ Add group example</button></div></div>
+        <div className="transport-controls"><div className="transport-buttons"><button className="play-button" onClick={toggleAudio} disabled={!selected || loadingAudio}>{loadingAudio ? 'Loading…' : playing ? 'Ⅱ  Pause' : '▶  Play'}</button><button onClick={findSimilar} disabled={!selected || similarBusy || busy}>{similarBusy ? 'Finding…' : 'Find similar'}</button><button className="center-shortcut" title="Add this sound as a group example" disabled={!selected || exampleIds.includes(selected.id) || busy} onClick={() => { addCenter(); setCentersOpen(true); }}>+ New group</button></div></div>
       </div>
     </footer>
     <audio ref={audio} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)}/>

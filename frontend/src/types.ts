@@ -33,6 +33,7 @@ export interface Backend {
   GetLearnedStatus(): Promise<LearnedStatus>;
   FindSimilar(id: string, limit: number): Promise<SimilarityMatch[]>;
   ClusterByCenters(centerIDs: string[], minSimilarity: number): Promise<ClusterResult>;
+  ClusterByExampleGroups(groups: string[][], minSimilarity: number): Promise<ClusterResult>;
 }
 declare global { interface Window { go?: { main?: { App?: Backend } } } }
 export const backend = () => window.go?.main?.App;
