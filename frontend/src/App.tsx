@@ -116,6 +116,25 @@ export default function App() {
     } catch (error) { if (audioRequest.current === request) setMessage(`Could not play sample: ${String(error)}`); }
     finally { if (audioRequest.current === request) setLoadingAudio(false); }
   };
+  const audition = async (sample: Sample) => {
+    // Selection invalidates any older in-flight read before starting this one.
+    select(sample);
+    const request = ++audioRequest.current;
+    try {
+      const api = backend(); if (!api) throw new Error('Audio playback requires the desktop app.');
+      setLoadingAudio(true);
+      if (loadedAudioId.current !== sample.id) {
+        const source = await api.ReadAudio(sample.id);
+        if (audioRequest.current !== request || currentSelection.current !== sample.id || !audio.current) return;
+        audio.current.src = source; loadedAudioId.current = sample.id;
+      }
+      if (audioRequest.current === request && audio.current) {
+        audio.current.currentTime = 0;
+        await audio.current.play();
+      }
+    } catch (error) { if (audioRequest.current === request) setMessage(`Could not play sample: ${String(error)}`); }
+    finally { if (audioRequest.current === request) setLoadingAudio(false); }
+  };
   const axisOptions = (Object.keys(axisLabels) as Axis[]).map(axis => <option key={axis} value={axis}>{axisLabels[axis]}</option>);
   return <main className="app">
     <header className="topbar">
@@ -127,7 +146,7 @@ export default function App() {
     </header>
     <div className="workspace">
       <section className="map-stage" aria-label="Sound map">
-        <Map samples={visible} domainSamples={library.samples} selected={selectedId} onSelect={select} color={colorFor} xAxis={xAxis} yAxis={yAxis}/>
+        <Map samples={visible} domainSamples={library.samples} selected={selectedId} onSelect={select} onAudition={audition} color={colorFor} xAxis={xAxis} yAxis={yAxis}/>
         <div className="map-info"><span title="Map coordinates are an approximate projection when a projection axis is selected">{library.projection || 'MEASURED DESCRIPTORS'}</span><div><span>{colorMode === 'crossings' ? 'Zero crossings' : colorMode === 'level' ? 'RMS level' : colorMode[0].toUpperCase() + colorMode.slice(1)}</span><small>low</small><span className="spectrum"/><small>high</small></div></div>
       </section>
       <aside className="pool-panel" aria-label="Sample library">
