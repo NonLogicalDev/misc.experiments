@@ -5,6 +5,8 @@ import { dimensionLabels, dimensions, measure, seededMix } from './dimensions';
 import type { Dimension } from './dimensions';
 import { Waveform } from './Waveform';
 import { FolderQueue } from './FolderQueue';
+import { RangeFilter } from './RangeFilter';
+import { rangeMaximum, within } from './filterRange';
 import { backend, emptyLearned, emptyLibrary, emptyScan } from './types';
 import type { ClusterResult, FingerprintMatch, LearnedStatus, Library, Sample, ScanStatus, SimilarityMatch } from './types';
 
@@ -17,12 +19,6 @@ const initialFilters: Filters = { text: '', folder: '', format: '', channels: ''
 const durationText = (duration: number) => duration < 1 ? `${Math.round(duration * 1000)} ms` : `${duration.toFixed(2)} s`;
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 const normalizedLibrary = (value: Library): Library => ({ ...emptyLibrary, ...value, roots: value.roots ?? (value.root ? [value.root] : []), samples: value.samples ?? [], errors: value.errors ?? [] });
-const within = (value: number, minimum: string, maximum: string) => (minimum === '' || value >= Number(minimum)) && (maximum === '' || value <= Number(maximum));
-function boundsValid(minimum: string, maximum: string) { return minimum === '' || maximum === '' || Number(minimum) <= Number(maximum); }
-function Bounds({ label, unit, minValue, maxValue, onMin, onMax, max }: { label: string; unit: string; minValue: string; maxValue: string; onMin: (s: string) => void; onMax: (s: string) => void; max?: number }) {
-  const invalid = !boundsValid(minValue, maxValue);
-  return <div className="bounds"><span>{label} <small>{unit}</small></span><div><input type="number" min="0" max={max} value={minValue} placeholder="Min" aria-label={`${label} minimum ${unit}`} aria-invalid={invalid} onChange={e => onMin(e.target.value)}/><span>–</span><input type="number" min="0" max={max} value={maxValue} placeholder="Max" aria-label={`${label} maximum ${unit}`} aria-invalid={invalid} onChange={e => onMax(e.target.value)}/></div>{invalid && <small className="field-error">Minimum exceeds maximum</small>}</div>;
-}
 export default function App() {
   const [library, setLibrary] = useState<Library>(emptyLibrary);
   const [scan, setScan] = useState<ScanStatus>(emptyScan);
@@ -83,6 +79,12 @@ export default function App() {
   const update = (key: keyof Filters, value: string) => { setFilters(current => ({ ...current, [key]: value })); setPage(100); };
   const analysisRunning = learned.state === 'running' || learned.state === 'cancelling';
   const busy = scan.running || analysisRunning;
+  const rangeDomains = useMemo(() => ({
+    length: rangeMaximum(library.samples.map(sample => sample.duration), 0),
+    volume: rangeMaximum(library.samples.map(sample => sample.rms * 100), 100),
+    brightness: rangeMaximum(library.samples.map(sample => sample.brightness * 100), 100),
+    rate: rangeMaximum(library.samples.map(sample => sample.sampleRate), 0),
+  }), [library.samples]);
   const visible = useMemo(() => {
     const term = filters.text.trim().toLocaleLowerCase();
     return library.samples.filter(sample => {
@@ -237,19 +239,26 @@ export default function App() {
           {panel === 'folders' ? <div className="folders"><div className="folder-head"><span>YOUR FOLDERS</span><button onClick={importFolder} disabled={busy}>Add folders</button></div>{library.roots.length === 0 && <p>Add a sample folder to start exploring.</p>}{library.roots.map(root => <div className="library-row" key={root}><button className="folder-name" onClick={() => { update('folder', root); setPanel('pool'); }} title={root}><strong>{root.split('/').filter(Boolean).pop() || root}</strong><small>{root}</small></button><button className="remove-root" disabled={busy} aria-label={`Remove ${root} from library`} title="Remove from library; files are not deleted" onClick={() => void removeRoot(root)}>Remove</button></div>)}</div> : <><div className="sample-grid">{visible.slice(0, page).map(sample => <button key={sample.id} className={`sample-card ${selectedId === sample.id ? 'active' : ''}`} onClick={() => select(sample)} title={sample.path}><span className="card-color" style={{background: colorFor(sample)}}/><Waveform sample={sample} compact/><strong>{sample.name.replace(/\.[^.]+$/, '')}</strong><small>{durationText(sample.duration)} · {Math.round(sample.sampleRate / 1000)} kHz</small></button>)}</div>{visible.length > page && <button className="show-more" onClick={() => setPage(current => current + 100)}>Show more · {visible.length - page} remaining</button>}{visible.length === 0 && <div className="no-results">{library.samples.length ? 'No sounds match these filters.' : 'Add a folder to see your sounds.'}</div>}</>}
 
         </div>
-        <div className={`filter-drawer ${filtersOpen ? 'open' : ''}`}><button className="filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}><span>FILTERS</span><span>{filtersOpen ? '−' : '+'}</span></button>{filtersOpen && <div className="filter-body"><div className="section-heading"><span>REFINE SOUNDS</span><button className="text-button" onClick={() => { setFilters(initialFilters); setPage(100); }}>Reset</button></div>
+
+      </aside>
+    </div>
+    <footer className="transport-shell">
+      <div className="transport-filters" aria-label="Quick filters">
+        <RangeFilter label="Length" unit="seconds" maximum={rangeDomains.length} logarithmic minValue={filters.minDuration} maxValue={filters.maxDuration} onMin={v => update('minDuration', v)} onMax={v => update('maxDuration', v)}/>
+        <RangeFilter label="Volume (RMS)" unit="%" maximum={rangeDomains.volume} minValue={filters.minLevel} maxValue={filters.maxLevel} onMin={v => update('minLevel', v)} onMax={v => update('maxLevel', v)}/>
+        <div className={`filter-drawer ${filtersOpen ? 'open' : ''}`}><button className="filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}><span>MORE FILTERS</span><span>{filtersOpen ? '−' : '+'}</span></button>{filtersOpen && <div className="filter-body"><div className="section-heading"><span>REFINE SOUNDS</span><button className="text-button" onClick={() => { setFilters(initialFilters); setPage(100); }}>Reset</button></div>
           <label className="filter-select">Folder<select value={filters.folder} onChange={e => update('folder', e.target.value)}><option value="">All folders</option>{library.roots.map(root => <option key={root} value={root}>{root.split('/').filter(Boolean).pop()}</option>)}</select></label>
           <label className="filter-select">Format<select value={filters.format} onChange={e => update('format', e.target.value)}><option value="">All formats</option>{Array.from(new Set(library.samples.map(s => s.name.split('.').pop()?.toLowerCase()).filter((s): s is string => !!s))).sort().map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}</select></label>
           <label className="filter-select">Channels<select value={filters.channels} onChange={e => update('channels', e.target.value)}><option value="">Any</option><option value="mono">Mono</option><option value="multi">Multiple channels</option></select></label>
-          <Bounds label="Duration" unit="seconds" minValue={filters.minDuration} maxValue={filters.maxDuration} onMin={v => update('minDuration', v)} onMax={v => update('maxDuration', v)}/><Bounds label="Brightness" unit="%" max={100} minValue={filters.minBrightness} maxValue={filters.maxBrightness} onMin={v => update('minBrightness', v)} onMax={v => update('maxBrightness', v)}/><Bounds label="RMS level" unit="%" max={100} minValue={filters.minLevel} maxValue={filters.maxLevel} onMin={v => update('minLevel', v)} onMax={v => update('maxLevel', v)}/><Bounds label="Sample rate" unit="Hz" minValue={filters.minRate} maxValue={filters.maxRate} onMin={v => update('minRate', v)} onMax={v => update('maxRate', v)}/>
+          <RangeFilter label="Brightness" unit="%" maximum={rangeDomains.brightness} minValue={filters.minBrightness} maxValue={filters.maxBrightness} onMin={v => update('minBrightness', v)} onMax={v => update('maxBrightness', v)}/><RangeFilter label="Sample rate" unit="Hz" maximum={rangeDomains.rate} minValue={filters.minRate} maxValue={filters.maxRate} onMin={v => update('minRate', v)} onMax={v => update('maxRate', v)}/>
         </div>}</div>
-      </aside>
-    </div>
-    <footer className="transport">
+      </div>
+      <div className="transport">
       <div className="transport-controls"><span className="transport-label">SELECTED SOUND</span><div className="transport-buttons"><button className="play-button" onClick={toggleAudio} disabled={!selected || loadingAudio}>{loadingAudio ? 'Loading…' : playing ? 'Pause' : 'Play'}</button><button onClick={findSimilar} disabled={!selected || similarBusy || busy}>{similarBusy ? 'Finding…' : 'Find similar'}</button></div><small>{selected ? `${selected.sampleRate.toLocaleString()} Hz · ${selected.channels === 1 ? 'mono' : `${selected.channels} channels`}` : 'Choose a sound from the map or pool'}</small></div>
       <Waveform sample={selected}/>
       <div className="transport-metrics">{selected ? <><div><span>DURATION</span><b>{durationText(selected.duration)}</b></div><div><span>BRIGHTNESS</span><b>{percent(selected.brightness)}</b></div><div><span>RMS LEVEL</span><b>{percent(selected.rms)}</b></div><div><span>PEAK</span><b>{percent(selected.peak)}</b></div></> : <span>Sound character appears when selected</span>}</div>
       <div className="transport-sample">{selected ? <><strong title={selected.name}>{selected.name}</strong><small title={selected.path}>{selected.path}</small></> : <><strong>Sample Space</strong><small>Your sound library, mapped</small></>}</div>
+      </div>
     </footer>
     <audio ref={audio} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)}/>
     {folderQueueOpen && <FolderQueue onClose={() => setFolderQueueOpen(false)} onStart={foldersStarted}/>}
