@@ -24,3 +24,9 @@ The reference was inspected at `/Users/nonlogical/Pictures/Screenshots/Screensho
 The first full Chrome capture was inspected before the UI worker’s three interaction fixes. The fixture was refreshed after those fixes and the final populated state was captured again in the computer-use tool. The tool did not provide a path, so the required normalized comparison remains outstanding.
 
 Waveform follow-up: the temporary localhost fixture supplied the real `BD Clean Vinyl 07.wav` bytes as a data URI. Both its pool-card waveform and selected-sound waveform appeared in the Chrome screenshot and accessibility tree. No audio was played or uploaded. The saved screenshot and normalized side-by-side comparison remain unavailable.
+
+## Native-app check
+
+The redesigned macOS app opened with the existing 32-sample catalog and the CLAP/UMAP map. The native interface exposed real waveform previews for visible sounds. The app remains open; no playback was started. The normalized comparison artifact is still unavailable.
+
+final result: blocked
