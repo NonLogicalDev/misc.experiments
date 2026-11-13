@@ -61,15 +61,21 @@ export function Waveform({ sample, compact = false }: { sample?: Sample; compact
       const rect = element.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
       element.width = Math.max(1, Math.round(rect.width * ratio)); element.height = Math.max(1, Math.round(rect.height * ratio));
       const context = element.getContext('2d'); if (!context) return;
-      context.scale(ratio, ratio); context.fillStyle = compact ? '#aab3c1' : '#c3cddb';
+      context.scale(ratio, ratio); context.fillStyle = compact ? '#aab3c1' : '#a7c8e2';
       const width = rect.width / peaks.length, middle = rect.height / 2;
       // Previews show shape; measured level is displayed separately.
       const maximum = Math.max(...peaks, 0.000001);
-      peaks.forEach((peak, index) => { const height = Math.max(1, peak / maximum * (rect.height - 6)); context.fillRect(index * width, middle - height / 2, Math.max(1, width * .6), height); });
+      if (compact) peaks.forEach((peak, index) => { const height = Math.max(1, peak / maximum * (rect.height - 6)); context.fillRect(index * width, middle - height / 2, Math.max(1, width * .6), height); });
+      else {
+        context.beginPath();
+        peaks.forEach((peak, index) => { const y = middle - Math.max(.5, peak / maximum * (rect.height - 6) / 2); if (index === 0) context.moveTo(0, y); else context.lineTo((index + .5) * width, y); });
+        for (let index = peaks.length - 1; index >= 0; index--) context.lineTo((index + .5) * width, middle + Math.max(.5, peaks[index] / maximum * (rect.height - 6) / 2));
+        context.closePath(); context.fill();
+      }
     };
     const observer = new ResizeObserver(draw); observer.observe(element); draw(); return () => observer.disconnect();
   }, [peaks, compact]);
   return <div className={compact ? 'waveform compact-waveform' : 'waveform selected-waveform'} ref={box} aria-label={peaks && sample ? `Waveform for ${sample.name}` : undefined}>
-    {peaks ? <canvas ref={canvas} aria-label="Normalized waveform shape"/> : <span className="waveform-placeholder">{sample ? (previewTooLarge || failed ? 'No preview' : 'Loading…') : 'Waveform preview'}</span>}
+    {peaks ? <><canvas ref={canvas} aria-label="Normalized waveform shape"/>{!compact && <span className="waveform-caption">NORMALIZED SHAPE</span>}</> : <span className="waveform-placeholder">{sample ? (previewTooLarge || failed ? (compact ? 'No preview' : 'Waveform unavailable') : (compact ? 'Loading…' : 'Loading waveform…')) : 'Waveform preview'}</span>}
   </div>;
 }

@@ -19,6 +19,8 @@ type Filters = { text: string; folder: string; format: string; channels: string;
 const initialFilters: Filters = { text: '', folder: '', format: '', channels: '', minDuration: '', maxDuration: '', minBrightness: '', maxBrightness: '', minLevel: '', maxLevel: '', minRate: '', maxRate: '' };
 const durationText = (duration: number) => duration < 1 ? `${Math.round(duration * 1000)} ms` : `${duration.toFixed(2)} s`;
 const percent = (value: number) => `${Math.round(value * 100)}%`;
+const levelText = (value: number) => value > 0 && value < 0.01 ? '<1%' : percent(value);
+const sampleRateText = (value: number) => `${Number((value / 1000).toFixed(3))} kHz`;
 const normalizedLibrary = (value: Library): Library => ({ ...emptyLibrary, ...value, roots: value.roots ?? (value.root ? [value.root] : []), samples: value.samples ?? [], errors: value.errors ?? [] });
 export default function App() {
   const [library, setLibrary] = useState<Library>(emptyLibrary);
@@ -267,10 +269,9 @@ export default function App() {
         </div>}</div>
       </div>
       <div className={`transport ${selected ? 'has-selection' : 'is-empty'}`}>
-        <div className="transport-sample"><span className="transport-label">SELECTED SOUND</span>{selected ? <><strong title={selected.name}>{selected.name}</strong><small title={selected.path}>{selected.path}</small></> : <><strong>Explore your sounds</strong><small>Select a point or a sound in the library to see its details.</small></>}</div>
+        <div className="transport-sample"><span className="transport-label">SELECTED SOUND</span>{selected ? <><strong title={selected.name}>{selected.name}</strong><small title={selected.path}>{selected.path.split('/').slice(-2, -1)[0] || selected.path}</small><div className="transport-metrics" aria-label="Sound details"><span><b>{durationText(selected.duration)}</b> length</span><span title="Root mean square level"><b>{levelText(selected.rms)}</b> RMS</span><span><b>{percent(selected.brightness)}</b> brightness</span><span><b>{sampleRateText(selected.sampleRate)}</b> · {selected.channels === 1 ? 'mono' : `${selected.channels} ch`}</span></div></> : <><strong>Explore your sounds</strong><small>Select a point or a sound in the library to see its details.</small></>}</div>
         <Waveform sample={selected}/>
-        <div className="transport-metrics">{selected ? <><div><span>Length</span><b>{durationText(selected.duration)}</b></div><div><span>Volume</span><b>{percent(selected.rms)}</b></div><div><span>Brightness</span><b>{percent(selected.brightness)}</b></div><div><span>Format</span><b>{Math.round(selected.sampleRate / 1000)} kHz · {selected.channels === 1 ? 'mono' : `${selected.channels} ch`}</b></div></> : <span>Click to select · Shift + drag to audition</span>}</div>
-        <div className="transport-controls"><div className="transport-buttons"><button className="play-button" onClick={toggleAudio} disabled={!selected || loadingAudio}>{loadingAudio ? 'Loading…' : playing ? 'Ⅱ  Pause' : '▶  Play'}</button><button onClick={findSimilar} disabled={!selected || similarBusy || busy}>{similarBusy ? 'Finding…' : 'Find similar'}</button></div><button className="center-shortcut" disabled={!selected || centers.includes(selected.id) || busy} onClick={() => { addCenter(); setCentersOpen(true); }}>+ Add as group example</button></div>
+        <div className="transport-controls"><div className="transport-buttons"><button className="play-button" onClick={toggleAudio} disabled={!selected || loadingAudio}>{loadingAudio ? 'Loading…' : playing ? 'Ⅱ  Pause' : '▶  Play'}</button><button onClick={findSimilar} disabled={!selected || similarBusy || busy}>{similarBusy ? 'Finding…' : 'Find similar'}</button><button className="center-shortcut" title="Add this sound as a group example" disabled={!selected || centers.includes(selected.id) || busy} onClick={() => { addCenter(); setCentersOpen(true); }}>+ Add group example</button></div></div>
       </div>
     </footer>
     <audio ref={audio} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)}/>

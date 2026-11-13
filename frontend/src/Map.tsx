@@ -3,6 +3,7 @@ import type { PointerEvent, WheelEvent } from 'react';
 import type { Sample } from './types';
 import { axisLabels, measure, seededMix } from './dimensions';
 import type { Axis, Dimension } from './dimensions';
+import { nearestMapTarget } from './mapTarget';
 
 export { axisLabels } from './dimensions';
 export type { Axis } from './dimensions';
@@ -44,6 +45,14 @@ export function Map({ samples, matchedSamples, domainSamples, selected, onSelect
     if (x === null || y === null) return { x: NaN, y: NaN };
     return { x: (.055 + norm(x, domain.x) * .89) * size.width * view.zoom + view.x, y: (.075 + (1 - norm(y, domain.y)) * .84) * size.height * view.zoom + view.y };
   };
+  // Cache screen-space Voronoi sites for pointer movement. Recompute whenever
+  // zoom, pan, axes, size, or the matching set changes.
+  const targets = useMemo(() => [...samples.filter(sample => !matchedIds.has(sample.id)), ...matchedSamples].map(sample => {
+    const matched = matchedIds.has(sample.id);
+    const pointRadius = matched ? radius(sample) : Math.max(1, radius(sample) * .32);
+    const point = position(sample);
+    return { item: sample, ...point, matched, radius: point.x < -12 || point.y < -12 || point.x > size.width + 12 || point.y > size.height + 12 ? -1 : pointRadius + (sample.id === selected || centers.includes(sample.id) ? 5 : 0) };
+  }), [samples, matchedSamples, matchedIds, domain, mixes, size, view, xAxis, yAxis, radius, selected, centers]);
   useEffect(() => {
     const element = canvas.current; if (!element || !size.width || !size.height) return;
     const ratio = window.devicePixelRatio || 1; element.width = Math.round(size.width * ratio); element.height = Math.round(size.height * ratio);
@@ -70,11 +79,7 @@ export function Map({ samples, matchedSamples, domainSamples, selected, onSelect
   const hitAt = (clientX: number, clientY: number) => {
     if (!container.current) return undefined;
     const rect = container.current.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
-    let closest: Sample | undefined, distance = Infinity;
-    // Prefer matching points when hit targets overlap, but keep the smaller
-    // nonmatching points selectable and auditionable.
-    for (const sample of samples) { const point = position(sample), d = Math.hypot(point.x - x, point.y - y), matched = matchedIds.has(sample.id); const hitRadius = matched ? Math.max(radius(sample), 6) + 3 : Math.max(1, radius(sample) * .32) + 3; if (d <= hitRadius && (!closest || (matched && !matchedIds.has(closest.id)) || (matched === matchedIds.has(closest.id) && d < distance))) { closest = sample; distance = d; } }
-    return closest;
+    return nearestMapTarget(targets, x, y, size.width, size.height);
   };
   const auditionAt = (event: PointerEvent<HTMLDivElement>) => {
     const gesture = drag.current; if (!gesture || gesture.mode !== 'audition') return;
