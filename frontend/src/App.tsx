@@ -4,6 +4,7 @@ import type { Axis } from './Map';
 import { dimensionLabels, dimensions, measure, seededMix } from './dimensions';
 import type { Dimension } from './dimensions';
 import { Waveform } from './Waveform';
+import { FolderQueue } from './FolderQueue';
 import { backend, emptyLearned, emptyLibrary, emptyScan } from './types';
 import type { ClusterResult, FingerprintMatch, LearnedStatus, Library, Sample, ScanStatus, SimilarityMatch } from './types';
 
@@ -38,6 +39,7 @@ export default function App() {
   const [clusterError, setClusterError] = useState('');
   const [panel, setPanel] = useState<'pool' | 'folders'>('pool');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [folderQueueOpen, setFolderQueueOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [message, setMessage] = useState('');
   const [playing, setPlaying] = useState(false);
@@ -128,10 +130,8 @@ export default function App() {
     return () => { live = false; };
   }, [centers, cutoff, catalogKey, learned.state]);
   const select = (sample: Sample) => { audioRequest.current++; currentSelection.current = sample.id; audio.current?.pause(); setLoadingAudio(false); setPlaying(false); setSelectedId(sample.id); };
-  const importFolder = async () => {
-    const api = backend(); if (!api) { setMessage('Open Sample Space as a desktop app to add a folder.'); return; }
-    try { const path = await api.ChooseDirectory(); if (path) { setMessage(''); await api.StartScanDirectory(path); setScan(current => ({ ...current, running: true })); operation.current.scan = true; } } catch (error) { setMessage(`Could not add folder: ${String(error)}`); }
-  };
+  const importFolder = () => { if (!backend()) { setMessage('Open Sample Space as a desktop app to add folders.'); return; } setFolderQueueOpen(true); };
+  const foldersStarted = () => { setFolderQueueOpen(false); setMessage(''); setScan(current => ({ ...current, running: true })); operation.current.scan = true; };
   const rescan = async () => { try { const api = backend(); if (!api) throw new Error('Desktop backend unavailable'); setMessage(''); await api.StartRescan(); setScan(current => ({ ...current, running: true })); operation.current.scan = true; } catch (error) { setMessage(`Could not rescan folders: ${String(error)}`); } };
   const removeRoot = async (path: string) => { try { const api = backend(); if (!api) throw new Error('Desktop backend unavailable'); await api.RemoveRoot(path); await refreshLibrary(); if (filters.folder === path) update('folder', ''); } catch (error) { setMessage(`Could not remove folder: ${String(error)}`); } };
   const analyze = async () => { try { const api = backend(); if (!api) throw new Error('Desktop backend unavailable'); setMessage(''); await api.StartLearnedAnalysis(); setLearned({ ...emptyLearned, state: 'running', message: 'Starting analysis…' }); operation.current.learned = true; } catch (error) { setMessage(`Could not start learned analysis: ${String(error)}`); } };
@@ -204,7 +204,7 @@ export default function App() {
       <div className="axis-control"><label htmlFor="axis-y">Y</label><select id="axis-y" value={yAxis} onChange={e => setYAxis(e.target.value as Axis)}>{axisOptions}</select></div>
       <div className="axis-control color-control"><label htmlFor="color">COLOR</label><select id="color" value={colorMode} onChange={e => setColorMode(e.target.value as ColorMode)}>{dimensions.map(d => <option key={d} value={d}>{dimensionLabels[d]}</option>)}{centers.length > 0 && <option value="cluster">Nearest example</option>}</select></div>
       <div className="top-count"><strong>{visible.length.toLocaleString()}</strong><span> / {library.samples.length.toLocaleString()} samples</span></div>
-      <div className="top-actions"><button onClick={importFolder} disabled={busy}>Add folder</button><button onClick={rescan} disabled={busy || !library.roots.length}>Rescan</button><button onClick={findRecording} disabled={matching || busy || !library.samples.length}>{matching ? 'Matching…' : 'Match recording'}</button></div>
+      <div className="top-actions"><button onClick={importFolder} disabled={busy}>Add folders</button><button onClick={rescan} disabled={busy || !library.roots.length}>Rescan</button><button onClick={findRecording} disabled={matching || busy || !library.samples.length}>{matching ? 'Matching…' : 'Match recording'}</button></div>
     </header>
     <div className="workspace">
       <section className="map-stage" aria-label="Sound map">
@@ -234,7 +234,7 @@ export default function App() {
         <div className="pool-content" ref={poolContent}>
           {matches !== null && <div className="matches"><div className="section-heading" ref={resultHeading} tabIndex={-1}>RECORDING CANDIDATES <button className="text-button" onClick={() => setMatches(null)}>Clear</button></div>{matches.length === 0 ? <p>No candidates found.</p> : <><p>Votes are uncalibrated. Listen to verify.</p>{matches.map(match => <button key={`${match.sampleId}-${match.offsetSeconds}`} onClick={() => { const sample = library.samples.find(item => item.id === match.sampleId); if (sample) select(sample); }}><strong>{match.name}</strong><small>{match.votes} votes · {match.offsetSeconds.toFixed(1)}s offset</small></button>)}</>}</div>}
           {similar !== null && <div className="similar"><div className="section-heading" ref={resultHeading} tabIndex={-1}>SIMILAR TO {similarTo} <button className="text-button" onClick={() => setSimilar(null)}>Clear</button></div>{similar.length === 0 ? <p>No similar sounds found.</p> : similar.map(item => <button key={item.sampleId} onClick={() => { const sample = library.samples.find(s => s.id === item.sampleId); if (sample) select(sample); }}><span>{item.name}</span><small>{(item.score * 100).toFixed(0)}% similarity</small></button>)}</div>}
-          {panel === 'folders' ? <div className="folders"><div className="folder-head"><span>YOUR FOLDERS</span><button onClick={importFolder} disabled={busy}>Add folder</button></div>{library.roots.length === 0 && <p>Add a sample folder to start exploring.</p>}{library.roots.map(root => <div className="library-row" key={root}><button className="folder-name" onClick={() => { update('folder', root); setPanel('pool'); }} title={root}><strong>{root.split('/').filter(Boolean).pop() || root}</strong><small>{root}</small></button><button className="remove-root" disabled={busy} aria-label={`Remove ${root} from library`} title="Remove from library; files are not deleted" onClick={() => void removeRoot(root)}>Remove</button></div>)}</div> : <><div className="sample-grid">{visible.slice(0, page).map(sample => <button key={sample.id} className={`sample-card ${selectedId === sample.id ? 'active' : ''}`} onClick={() => select(sample)} title={sample.path}><span className="card-color" style={{background: colorFor(sample)}}/><Waveform sample={sample} compact/><strong>{sample.name.replace(/\.[^.]+$/, '')}</strong><small>{durationText(sample.duration)} · {Math.round(sample.sampleRate / 1000)} kHz</small></button>)}</div>{visible.length > page && <button className="show-more" onClick={() => setPage(current => current + 100)}>Show more · {visible.length - page} remaining</button>}{visible.length === 0 && <div className="no-results">{library.samples.length ? 'No sounds match these filters.' : 'Add a folder to see your sounds.'}</div>}</>}
+          {panel === 'folders' ? <div className="folders"><div className="folder-head"><span>YOUR FOLDERS</span><button onClick={importFolder} disabled={busy}>Add folders</button></div>{library.roots.length === 0 && <p>Add a sample folder to start exploring.</p>}{library.roots.map(root => <div className="library-row" key={root}><button className="folder-name" onClick={() => { update('folder', root); setPanel('pool'); }} title={root}><strong>{root.split('/').filter(Boolean).pop() || root}</strong><small>{root}</small></button><button className="remove-root" disabled={busy} aria-label={`Remove ${root} from library`} title="Remove from library; files are not deleted" onClick={() => void removeRoot(root)}>Remove</button></div>)}</div> : <><div className="sample-grid">{visible.slice(0, page).map(sample => <button key={sample.id} className={`sample-card ${selectedId === sample.id ? 'active' : ''}`} onClick={() => select(sample)} title={sample.path}><span className="card-color" style={{background: colorFor(sample)}}/><Waveform sample={sample} compact/><strong>{sample.name.replace(/\.[^.]+$/, '')}</strong><small>{durationText(sample.duration)} · {Math.round(sample.sampleRate / 1000)} kHz</small></button>)}</div>{visible.length > page && <button className="show-more" onClick={() => setPage(current => current + 100)}>Show more · {visible.length - page} remaining</button>}{visible.length === 0 && <div className="no-results">{library.samples.length ? 'No sounds match these filters.' : 'Add a folder to see your sounds.'}</div>}</>}
 
         </div>
         <div className={`filter-drawer ${filtersOpen ? 'open' : ''}`}><button className="filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}><span>FILTERS</span><span>{filtersOpen ? '−' : '+'}</span></button>{filtersOpen && <div className="filter-body"><div className="section-heading"><span>REFINE SOUNDS</span><button className="text-button" onClick={() => { setFilters(initialFilters); setPage(100); }}>Reset</button></div>
@@ -252,6 +252,7 @@ export default function App() {
       <div className="transport-sample">{selected ? <><strong title={selected.name}>{selected.name}</strong><small title={selected.path}>{selected.path}</small></> : <><strong>Sample Space</strong><small>Your sound library, mapped</small></>}</div>
     </footer>
     <audio ref={audio} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)}/>
+    {folderQueueOpen && <FolderQueue onClose={() => setFolderQueueOpen(false)} onStart={foldersStarted}/>}
     {(message || library.errors.length > 0) && <div className="notice" role="status"><span>{message || `${library.errors.length} file(s) could not be analyzed: ${library.errors.slice(0, 2).join('; ')}`}</span><button aria-label="Dismiss notice" onClick={() => { setMessage(''); setLibrary(current => ({...current, errors: []})); }}>×</button></div>}
   </main>;
 }

@@ -22,6 +22,7 @@ export interface Backend {
   ChooseAudio(): Promise<string>;
   MatchAudio(path: string): Promise<FingerprintMatch[]>;
   StartScanDirectory(path: string): Promise<void>;
+  StartScanDirectories(paths: string[]): Promise<void>;
   GetScanStatus(): Promise<ScanStatus>;
   StartRescan(): Promise<void>;
   RemoveRoot(path: string): Promise<void>;

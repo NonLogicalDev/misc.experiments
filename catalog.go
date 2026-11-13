@@ -1,15 +1,12 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"sample-space/fingerprint"
 )
 
 const baselineProjection = "PCA of standardized audio descriptors (baseline)"
@@ -22,109 +19,6 @@ type ScanStatus struct {
 	Error   string `json:"error"`
 }
 
-type storedSample struct {
-	Sample           Sample                 `json:"sample"`
-	Features         []float64              `json:"features"`
-	Embedding        []float64              `json:"embedding,omitempty"`
-	EmbeddingVersion string                 `json:"embeddingVersion,omitempty"`
-	Landmarks        []fingerprint.Landmark `json:"landmarks,omitempty"`
-	LandmarkVersion  string                 `json:"landmarkVersion,omitempty"`
-}
-type storedLibrary struct {
-	Version int            `json:"version"`
-	Library Library        `json:"library"`
-	Samples []storedSample `json:"samples"`
-}
-
-func defaultStorePath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "Sample Space", "catalog.json")
-}
-func newAppWithStore(path string) *App {
-	a := &App{storePath: path, library: Library{Roots: []string{}, Samples: []Sample{}, Errors: []string{}, Projection: baselineProjection}}
-	if path == "" {
-		a.storeLoadError = "cannot find a directory for the library catalog"
-		a.library.Errors = append(a.library.Errors, a.storeLoadError)
-		return a
-	}
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return a
-	}
-	if err != nil {
-		a.storeLoadError = fmt.Sprintf("could not read catalog: %v", err)
-		a.library.Errors = append(a.library.Errors, a.storeLoadError)
-		return a
-	}
-	var disk storedLibrary
-	if err := json.Unmarshal(b, &disk); err != nil || disk.Version != 1 {
-		a.storeLoadError = "could not load catalog: invalid or unsupported format"
-		a.library.Errors = append(a.library.Errors, a.storeLoadError)
-		return a
-	}
-	a.library = disk.Library
-	a.library.Samples = make([]Sample, 0, len(disk.Samples))
-	for _, entry := range disk.Samples {
-		s := entry.Sample
-		s.features, s.embedding, s.embeddingVersion = entry.Features, entry.Embedding, entry.EmbeddingVersion
-		s.landmarks, s.landmarkVersion = entry.Landmarks, entry.LandmarkVersion
-		a.library.Samples = append(a.library.Samples, s)
-	}
-	if a.library.Roots == nil {
-		a.library.Roots = []string{}
-	}
-	if a.library.Errors == nil {
-		a.library.Errors = []string{}
-	}
-	a.rebuildLandmarkIndexLocked()
-	return a
-}
-
-// saveLibraryLocked writes a replacement in the same directory before renaming it.
-// The caller holds a.mu; a crash cannot leave a partially-written catalog.
-func (a *App) saveLibraryLocked() error {
-	if a.storeLoadError != "" {
-		return fmt.Errorf("%s; existing catalog was preserved", a.storeLoadError)
-	}
-	if a.storePath == "" {
-		return fmt.Errorf("catalog location is unavailable")
-	}
-	disk := storedLibrary{Version: 1, Library: cloneLibrary(a.library), Samples: make([]storedSample, 0, len(a.library.Samples))}
-	disk.Library.Samples = nil
-	for _, s := range a.library.Samples {
-		disk.Samples = append(disk.Samples, storedSample{s, s.features, s.embedding, s.embeddingVersion, s.landmarks, s.landmarkVersion})
-	}
-	b, err := json.Marshal(disk)
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(a.storePath)
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".catalog-*.tmp")
-	if err != nil {
-		return err
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if err = f.Chmod(0600); err == nil {
-		_, err = f.Write(b)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(name, a.storePath)
-}
 func cloneLibrary(lib Library) Library {
 	lib.Roots = append([]string{}, lib.Roots...)
 	lib.Errors = append([]string{}, lib.Errors...)
@@ -171,14 +65,27 @@ func validateRoot(root string) (string, error) {
 	return filepath.Clean(abs), nil
 }
 func (a *App) StartScanDirectory(root string) error {
-	abs, err := validateRoot(root)
-	if err != nil {
+	return a.StartScanDirectories([]string{root})
+}
+
+// StartScanDirectories validates the whole batch before starting a single scan
+// and learned-analysis job. An invalid root leaves the catalog untouched.
+func (a *App) StartScanDirectories(roots []string) error {
+	if len(roots) == 0 {
+		return fmt.Errorf("choose at least one folder")
+	}
+	abs := make([]string, 0, len(roots))
+	for _, root := range roots {
+		path, err := validateRoot(root)
+		if err != nil {
+			return err
+		}
+		abs = append(abs, path)
+	}
+	if err := a.reserveScan(); err != nil {
 		return err
 	}
-	if err = a.reserveScan(); err != nil {
-		return err
-	}
-	go a.runScan(abs)
+	go a.runScanWithMode(abs, false)
 	return nil
 }
 func (a *App) StartRescan() error {
@@ -206,15 +113,19 @@ func (a *App) ScanDirectory(root string) (Library, error) {
 	return a.GetLibrary(), nil
 }
 func (a *App) runScan(addRoot string) {
-	a.runScanWithMode(addRoot, false)
+	var roots []string
+	if addRoot != "" {
+		roots = []string{addRoot}
+	}
+	a.runScanWithMode(roots, false)
 }
 
 // A descriptor-only upgrade does not need to rerun the learned model or move
 // the user's existing map. New, changed or removed audio still requires it.
-func (a *App) runCharacterMigration() { a.runScanWithMode("", true) }
+func (a *App) runCharacterMigration() { a.runScanWithMode(nil, true) }
 
-func (a *App) runScanWithMode(addRoot string, migration bool) {
-	changed, err := a.scanRoots(addRoot)
+func (a *App) runScanWithMode(addRoots []string, migration bool) {
+	changed, err := a.scanRoots(addRoots)
 	a.mu.Lock()
 	a.scan.Running = false
 	a.scan.Current = ""
@@ -227,12 +138,12 @@ func (a *App) runScanWithMode(addRoot string, migration bool) {
 		_ = a.StartLearnedAnalysis()
 	}
 }
-func (a *App) scanRoots(addRoot string) (bool, error) {
+func (a *App) scanRoots(addRoots []string) (bool, error) {
 	a.mu.RLock()
 	old := cloneLibrary(a.library)
 	a.mu.RUnlock()
 	roots := append([]string{}, old.Roots...)
-	if addRoot != "" {
+	for _, addRoot := range addRoots {
 		found := false
 		for _, r := range roots {
 			if r == addRoot {
@@ -283,6 +194,36 @@ func (a *App) scanRoots(addRoot string) (bool, error) {
 	a.scan.Total = len(paths)
 	a.mu.Unlock()
 	samples := make([]Sample, 0, len(paths))
+	// Spool new landmarks per file, not for the entire library in RAM. The
+	// temporary files stay private and live until the SQLite transaction ends.
+	spoolDir := ""
+	defer func() {
+		if spoolDir != "" {
+			_ = os.RemoveAll(spoolDir)
+		}
+	}()
+	spool := func(s *Sample) error {
+		if s.landmarks == nil {
+			return nil
+		}
+		s.landmarkCount = len(s.landmarks)
+		if s.landmarkCount > 0 {
+			if spoolDir == "" {
+				var err error
+				spoolDir, err = os.MkdirTemp("", "sample-space-landmarks-")
+				if err != nil {
+					return err
+				}
+			}
+			path, err := spoolLandmarks(spoolDir, s.landmarks)
+			if err != nil {
+				return err
+			}
+			s.landmarkSpool = path
+		}
+		s.landmarks = nil
+		return nil
+	}
 	changed := len(roots) != len(old.Roots)
 	for _, path := range paths {
 		a.mu.Lock()
@@ -307,6 +248,9 @@ func (a *App) scanRoots(addRoot string) (bool, error) {
 					prior.Character = character
 				}
 			}
+			if err := spool(&prior); err != nil {
+				return false, fmt.Errorf("spool landmarks: %w", err)
+			}
 			samples = append(samples, prior)
 		} else {
 			s, err := analyzeFile(path)
@@ -316,6 +260,9 @@ func (a *App) scanRoots(addRoot string) (bool, error) {
 					samples = append(samples, prior)
 				}
 			} else {
+				if err := spool(&s); err != nil {
+					return false, fmt.Errorf("spool landmarks: %w", err)
+				}
 				samples = append(samples, s)
 				changed = true
 			}
@@ -354,11 +301,12 @@ func (a *App) scanRoots(addRoot string) (bool, error) {
 	defer a.mu.Unlock()
 	previousLibrary := a.library
 	a.library = lib
-	a.rebuildLandmarkIndexLocked()
 	if err := a.saveLibraryLocked(); err != nil {
 		a.library = previousLibrary
-		a.rebuildLandmarkIndexLocked()
 		return false, fmt.Errorf("saving library: %w", err)
+	}
+	for i := range a.library.Samples {
+		a.library.Samples[i].landmarkSpool = ""
 	}
 	return changed, nil
 }
@@ -418,10 +366,8 @@ func (a *App) removeRootLocked(root string) (Library, error) {
 	}
 	project(a.library.Samples)
 	a.library.Projection = baselineProjection
-	a.rebuildLandmarkIndexLocked()
 	if err := a.saveLibraryLocked(); err != nil {
 		a.library = previousLibrary
-		a.rebuildLandmarkIndexLocked()
 		return cloneLibrary(a.library), err
 	}
 	return cloneLibrary(a.library), nil

@@ -40,6 +40,8 @@ type Sample struct {
 	embeddingVersion  string
 	landmarks         []fingerprint.Landmark
 	landmarkVersion   string
+	landmarkCount     int
+	landmarkSpool     string
 }
 
 type Library struct {
@@ -55,12 +57,12 @@ type App struct {
 	mu             sync.RWMutex
 	library        Library
 	storePath      string
+	storeRevision  int64
 	storeLoadError string
 	scan           ScanStatus
 	learnedMu      sync.Mutex
 	learnedState   LearnedStatus
 	learnedCancel  context.CancelFunc
-	landmarkIndex  map[uint64][]landmarkRef
 	autoLearn      bool
 }
 
@@ -189,5 +191,5 @@ func (a *App) MatchAudio(path string) ([]FingerprintMatch, error) {
 	if len(query) == 0 {
 		return nil, fmt.Errorf("excerpt has no usable fingerprint landmarks")
 	}
-	return a.matchLandmarks(query), nil
+	return a.matchLandmarks(query)
 }

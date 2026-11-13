@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import io
 from unittest import mock
 
 from sample_space_analysis.__main__ import embed_file, load_request, main, project, read_audio, verify_fingerprint
@@ -92,6 +93,45 @@ class ContractTest(unittest.TestCase):
             with mock.patch("sample_space_analysis.__main__.MAX_DECODED_BYTES", 40000):
                 with self.assertRaisesRegex(ValueError, "resampled audio exceeds"):
                     embed_file(path, None, None, np, None, None, sf)
+
+    def test_exact_duplicates_reuse_inference_and_emit_separate_checkpoints(self):
+        from transformers import ClapModel, ClapProcessor
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            a, b = folder / "a.wav", folder / "b.wav"
+            a.write_bytes(b"identical source bytes")
+            b.write_bytes(a.read_bytes())
+            fingerprint = hashlib.sha256(a.read_bytes()).hexdigest()
+            request = folder / "input.json"
+            request.write_text(json.dumps({"samples": [
+                {"id": "a", "path": str(a), "fingerprint": fingerprint},
+                {"id": "b", "path": str(b), "fingerprint": fingerprint},
+            ]}), encoding="utf-8")
+            output = folder / "output.json"
+            stderr = io.StringIO()
+            vector = [1.0] + [0.0] * 511
+            with mock.patch.object(ClapModel, "from_pretrained", return_value=mock.Mock()), \
+                 mock.patch.object(ClapProcessor, "from_pretrained", return_value=mock.Mock()), \
+                 mock.patch("sample_space_analysis.__main__.embed_file", return_value=(vector, 1)) as infer, \
+                 mock.patch("sys.stderr", stderr):
+                self.assertEqual(main(["--input", str(request), "--output", str(output), "--model", directory]), 0)
+            self.assertEqual(infer.call_count, 1)
+            result = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual([item["windows"] for item in result["samples"]], [1, 0])
+            self.assertEqual(result["samples"][0]["embedding"], result["samples"][1]["embedding"])
+            self.assertEqual(stderr.getvalue().count("SAMPLE_SPACE_EMBEDDING "), 2)
+            # A cached twin later in the manifest is also reusable before its
+            # position in the iteration; the model need not be loaded at all.
+            request.write_text(json.dumps({"samples": [
+                {"id": "a", "path": str(a), "fingerprint": fingerprint},
+                {"id": "b", "path": str(b), "fingerprint": fingerprint, "embedding": vector},
+            ]}), encoding="utf-8")
+            with mock.patch.object(ClapModel, "from_pretrained") as load_model, \
+                 mock.patch("sample_space_analysis.__main__.embed_file") as infer, \
+                 mock.patch("sys.stderr", io.StringIO()):
+                self.assertEqual(main(["--input", str(request), "--output", str(output), "--model", directory]), 0)
+            infer.assert_not_called()
+            load_model.assert_not_called()
 
 
 if __name__ == "__main__":

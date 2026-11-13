@@ -20,6 +20,10 @@ import (
 // Bump whenever preprocessing or embedding generation changes, to invalidate caches.
 const learnedPipelineRevision = "sample-space-clap-preprocessing-v2"
 
+// A small batch limits lost work on cancellation without a transaction for
+// every sound. The model remains loaded in the sidecar between batches.
+const learnedCheckpointBatchSize = 16
+
 // LearnedStatus describes a local analysis job. Completed counts files attempted, not successes.
 type LearnedStatus struct {
 	State     string   `json:"state"`
@@ -273,16 +277,43 @@ func (a *App) runLearnedAnalysis(ctx context.Context, samples []Sample) {
 		return
 	}
 	var tail []string
+	var pending []learnedSample
+	var checkpointErr error
 	scanner := bufio.NewScanner(stderr)
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	for scanner.Scan() {
 		line := scanner.Text()
-		if strings.HasPrefix(line, "SAMPLE_SPACE_PROGRESS ") {
+		if strings.HasPrefix(line, "SAMPLE_SPACE_EMBEDDING ") {
+			var entry learnedSample
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "SAMPLE_SPACE_EMBEDDING ")), &entry); err != nil {
+				checkpointErr = fmt.Errorf("invalid incremental analysis output: %w", err)
+			} else {
+				pending = append(pending, entry)
+				if len(pending) >= learnedCheckpointBatchSize {
+					checkpointErr = a.saveLearnedBatch(ctx, pending, key)
+					pending = nil
+				}
+			}
+			if checkpointErr != nil {
+				_ = cmd.Cancel()
+				break
+			}
+		} else if strings.HasPrefix(line, "SAMPLE_SPACE_PROGRESS ") {
 			var p struct {
 				Completed int `json:"completed"`
 				Total     int `json:"total"`
 			}
 			if json.Unmarshal([]byte(strings.TrimPrefix(line, "SAMPLE_SPACE_PROGRESS ")), &p) == nil {
+				// The sidecar reports the last file before it starts the UMAP fit.
+				// Persist the tail so a failed fit does not discard those vectors.
+				if p.Completed == p.Total && len(pending) > 0 {
+					checkpointErr = a.saveLearnedBatch(ctx, pending, key)
+					pending = nil
+					if checkpointErr != nil {
+						_ = cmd.Cancel()
+						break
+					}
+				}
 				s := a.GetLearnedStatus()
 				s.Completed = p.Completed
 				s.Message = "Analyzing local audio"
@@ -297,6 +328,10 @@ func (a *App) runLearnedAnalysis(ctx context.Context, samples []Sample) {
 	}
 	scanErr := scanner.Err()
 	waitErr := cmd.Wait()
+	if checkpointErr != nil {
+		fail(checkpointErr)
+		return
+	}
 	if scanErr != nil {
 		fail(scanErr)
 		return
@@ -304,6 +339,14 @@ func (a *App) runLearnedAnalysis(ctx context.Context, samples []Sample) {
 	if waitErr != nil {
 		fail(fmt.Errorf("local analysis failed: %s", strings.Join(tail, "\n")))
 		return
+	}
+	// Flush a short final batch only after the sidecar has completed. Earlier
+	// batches remain durable if cancellation or the later UMAP fit fails.
+	if len(pending) > 0 {
+		if err := a.saveLearnedBatch(ctx, pending, key); err != nil {
+			fail(err)
+			return
+		}
 	}
 	data, err := os.ReadFile(output)
 	if err != nil {
@@ -321,6 +364,71 @@ func (a *App) runLearnedAnalysis(ctx context.Context, samples []Sample) {
 		return
 	}
 	_ = warnings
+}
+
+// saveLearnedBatch checkpoints newly computed vectors without modifying the
+// current map. Validate against the current file content before every write.
+// The catalog save is transactional; on failure the in-memory batch is rolled back.
+func (a *App) saveLearnedBatch(ctx context.Context, batch []learnedSample, key string) error {
+	if key == "" {
+		return fmt.Errorf("missing model version")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	byID := make(map[string]int, len(a.library.Samples))
+	for i := range a.library.Samples {
+		byID[a.library.Samples[i].ID] = i
+	}
+	seen := make(map[string]bool, len(batch))
+	for _, v := range batch {
+		i, ok := byID[v.ID]
+		if !ok || seen[v.ID] || v.Fingerprint == "" || v.Fingerprint != a.library.Samples[i].Fingerprint {
+			return fmt.Errorf("incremental analysis no longer matches the library")
+		}
+		seen[v.ID] = true
+		if len(v.Embedding) != 512 {
+			return fmt.Errorf("invalid CLAP embedding size")
+		}
+		norm := 0.0
+		for _, value := range v.Embedding {
+			if math.IsNaN(value) || math.IsInf(value, 0) {
+				return fmt.Errorf("invalid CLAP embedding")
+			}
+			norm += value * value
+		}
+		if norm == 0 {
+			return fmt.Errorf("zero CLAP embedding")
+		}
+		f, err := os.Open(a.library.Samples[i].Path)
+		if err != nil {
+			return fmt.Errorf("sample unavailable: %s", a.library.Samples[i].Name)
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, &contextReader{ctx: ctx, reader: f})
+		closeErr := f.Close()
+		if err != nil || closeErr != nil || hex.EncodeToString(h.Sum(nil)) != v.Fingerprint {
+			return fmt.Errorf("sample changed since analysis: %s", a.library.Samples[i].Name)
+		}
+	}
+	old := make([]Sample, len(batch))
+	updated := make([]Sample, len(batch))
+	for j, v := range batch {
+		i := byID[v.ID]
+		old[j] = a.library.Samples[i]
+		a.library.Samples[i].embedding = append([]float64(nil), v.Embedding...)
+		a.library.Samples[i].embeddingVersion = key
+		updated[j] = a.library.Samples[i]
+	}
+	if err := a.saveEmbeddingsLocked(updated); err != nil {
+		for j, v := range batch {
+			a.library.Samples[byID[v.ID]] = old[j]
+		}
+		return fmt.Errorf("save incremental analysis: %w", err)
+	}
+	return nil
 }
 
 // FindSimilar compares full CLAP vectors, rather than distances distorted by the 2D map.
@@ -486,9 +594,6 @@ func (a *App) applyLearnedOutputForJob(ctx context.Context, result learnedOutput
 	}
 	if len(warnings) == 0 && len(result.Samples) >= 3 {
 		a.library.Projection = "CLAP embeddings projected with UMAP"
-	} else {
-		project(a.library.Samples)
-		a.library.Projection = baselineProjection
 	}
 	if err := a.saveLibraryLocked(); err != nil {
 		a.library.Samples = original

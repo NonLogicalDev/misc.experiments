@@ -89,7 +89,8 @@ func TestCharacterMigrationPreservesLearnedData(t *testing.T) {
 	a.library.Samples[0].X = .23
 	a.library.Samples[0].Y = .71
 	a.library.Projection = "learned"
-	beforeLandmarks := len(a.library.Samples[0].landmarks)
+	beforeLandmarks := a.library.Samples[0].landmarkCount
+	beforeBlob := testLandmarkBlob(t, store, a.library.Samples[0].ID)
 	if err := a.saveLibraryLocked(); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func TestCharacterMigrationPreservesLearnedData(t *testing.T) {
 	if sample.Character == nil || sample.Character.Version != soundCharacterVersion || sample.Character.PitchHz == nil {
 		t.Fatalf("missing migrated measurements: %+v", sample.Character)
 	}
-	if sample.embeddingVersion != "model" || len(sample.embedding) != 2 || len(sample.landmarks) != beforeLandmarks || sample.X != .23 || sample.Y != .71 || got.Projection != "learned" {
+	if sample.embeddingVersion != "model" || len(sample.embedding) != 2 || sample.landmarkCount != beforeLandmarks || !bytes.Equal(testLandmarkBlob(t, store, sample.ID), beforeBlob) || sample.X != .23 || sample.Y != .71 || got.Projection != "learned" {
 		t.Fatalf("migration changed saved analysis: %+v", sample)
 	}
 	after, err := os.ReadFile(path)

@@ -60,7 +60,7 @@ func TestCatalogPersistsRootsAndIncrementalChanges(t *testing.T) {
 	a.mu.Unlock()
 	reopened := newAppWithStore(store)
 	persisted := reopened.GetLibrary()
-	if len(persisted.Roots) != 2 || len(persisted.Samples) != 2 || persisted.Samples[0].embeddingVersion != "test-model" || len(persisted.Samples[0].landmarks) == 0 {
+	if len(persisted.Roots) != 2 || len(persisted.Samples) != 2 || persisted.Samples[0].embeddingVersion != "test-model" || persisted.Samples[0].landmarkCount == 0 || persisted.Samples[0].landmarks != nil {
 		t.Fatalf("catalog did not restore vectors or fingerprints: %+v", persisted)
 	}
 	if _, err := reopened.ScanDirectory(root1); err != nil {

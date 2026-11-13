@@ -178,6 +178,15 @@ def main(argv=None):
         torch.manual_seed(SEED)
         # Loading the model is unnecessary when every unchanged file already has a vector.
         processor = model = None
+        # The parent only supplies cached embeddings for the same model and
+        # preprocessing version. Reuse them for byte-identical files, while
+        # still checking each path's SHA-256 and emitting its own checkpoint.
+        reusable = {}
+        for item in samples:
+            if item.get("fingerprint") and "embedding" in item:
+                cached = np.asarray(item["embedding"], dtype=np.float32)
+                if cached.shape == (512,) and np.isfinite(cached).all() and np.linalg.norm(cached) > 0:
+                    reusable.setdefault(item["fingerprint"], (cached / np.linalg.norm(cached)).tolist())
         output = {"schema_version": 1, "provenance": {
             "model_path": str(model_dir), "model_revision": local_revision(model_dir),
             "model_type": "CLAP", "transformers_version": transformers.__version__,
@@ -196,15 +205,28 @@ def main(argv=None):
                         raise ValueError("invalid cached embedding")
                     vector = (vector / np.linalg.norm(vector)).tolist()
                     windows = 0
+                elif item.get("fingerprint") in reusable:
+                    vector = reusable[item["fingerprint"]]
+                    windows = 0
                 else:
                     if model is None:
                         processor = ClapProcessor.from_pretrained(str(model_dir), local_files_only=True)
                         model = ClapModel.from_pretrained(str(model_dir), local_files_only=True).eval()
                     vector, windows = embed_file(item["path"], processor, model, np, torch, librosa, sf)
+                    if item.get("fingerprint"):
+                        reusable[item["fingerprint"]] = vector
                 result = {"id": item["id"], "embedding": vector, "windows": windows, "x": None, "y": None}
                 if "fingerprint" in item:
                     result["fingerprint"] = item["fingerprint"]
                 output["samples"].append(result)
+                # A completed new vector can be checkpointed before the later
+                # UMAP fit. The parent verifies the file hash again before it
+                # accepts this record. Cached vectors need no second write.
+                if "embedding" not in item and item.get("fingerprint"):
+                    print("SAMPLE_SPACE_EMBEDDING " + json.dumps({
+                        "id": item["id"], "fingerprint": item["fingerprint"],
+                        "embedding": vector,
+                    }, allow_nan=False, separators=(",", ":")), file=sys.stderr, flush=True)
             except (OSError, ValueError, RuntimeError) as exc:
                 output["errors"].append({"id": item["id"], "error": str(exc)})
             print("SAMPLE_SPACE_PROGRESS " + json.dumps({"completed": index + 1, "total": len(samples)}), file=sys.stderr, flush=True)

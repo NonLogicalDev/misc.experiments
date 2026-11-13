@@ -20,9 +20,13 @@ Wails installs the frontend dependencies and builds the frontend. Learned analys
 
 ## Browse a library
 
-Choose **Add folder** to scan a folder recursively. Add more folders as needed. The app saves folder paths, measured features, embeddings and fingerprint landmarks in the local catalog. On macOS the default catalog is `~/Library/Application Support/Sample Space/catalog.json`; it contains file paths and derived data, not copies of the source audio. Removing a folder from the library does not delete its files.
+Choose **Add folder** to scan a folder recursively. Add more folders as needed. The app saves folder paths, measured features, embeddings and fingerprint landmarks in a local SQLite database at `~/Library/Application Support/Sample Space/catalog.sqlite` on macOS. It contains file paths and derived data, not copies of the source audio. Removing a folder from the library does not delete its files.
+
+When upgrading from the former `catalog.json`, the app creates and checks a complete SQLite database before installing it. The original JSON file remains untouched as a recovery snapshot. Once you use the SQLite version, that JSON snapshot does not include subsequent changes: keep the SQLite file and its contents for normal backups. If migration fails, the app reports the error and preserves the JSON. Close the app before copying a catalog backup. The app uses the pure-Go `modernc.org/sqlite` driver (BSD 3-Clause); it does not require a separately installed SQLite server.
 
 Use **Rescan** after adding, changing or removing files. The scan reuses records when file size and modification time are unchanged. It reports unsupported or unreadable files, and processes changed files again. Renaming or moving a source file requires a rescan. A damaged or unreadable catalog is preserved and blocks operations that would overwrite it.
+
+The current app loads sample metadata and learned vectors into memory. Fingerprint landmarks stay in SQLite and matching reads one sample's landmarks at a time, so matching time grows with the library size without loading the whole landmark index. Large libraries still need sufficient RAM. The learned map is rebuilt when the library changes, which can take substantial time and memory. Analysis can be cancelled; embeddings already checkpointed are reused on retry. The old map remains until a complete new projection is ready.
 
 The scanner recognizes WAV, WAVE, AIFF, AIF, FLAC, MP3, M4A and OGG files. Source files and decoded audio are subject to size limits; files that cannot be decoded within those limits are reported. FFmpeg is used where the built-in WAV decoder cannot read a file. Scan and analysis run in the background and show status in the app.
 
