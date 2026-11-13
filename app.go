@@ -59,6 +59,8 @@ type App struct {
 	storePath      string
 	storeRevision  int64
 	storeLoadError string
+	deferStoreLoad bool
+	ready          chan struct{}
 	scan           ScanStatus
 	learnedMu      sync.Mutex
 	learnedState   LearnedStatus
@@ -67,15 +69,36 @@ type App struct {
 }
 
 func NewApp() *App {
-	a := newAppWithStore(defaultStorePath())
-	a.autoLearn = true
-	return a
+	// Wails invokes constructors while generating bindings. Only determine the
+	// path here; opening or migrating the user's catalog belongs to OnStartup.
+	return &App{storePath: defaultStorePath(), deferStoreLoad: true, autoLearn: true, ready: make(chan struct{}),
+		library: Library{Roots: []string{}, Samples: []Sample{}, Errors: []string{}, Projection: baselineProjection}}
+}
+
+// A nil channel denotes an already-loaded test/store instance. The live app's
+// immutable channel closes only after catalog loading and migration reservation.
+func (a *App) awaitReady() {
+	if a.ready != nil {
+		<-a.ready
+	}
 }
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	if a.deferStoreLoad {
+		loaded := newAppWithStore(a.storePath)
+		a.mu.Lock()
+		a.library = loaded.library
+		a.storeRevision = loaded.storeRevision
+		a.storeLoadError = loaded.storeLoadError
+		a.deferStoreLoad = false
+		a.mu.Unlock()
+	}
 	// Existing catalogs acquire new descriptors in the background without
 	// invalidating their learned vectors or fingerprint index.
-	for _, sample := range a.library.Samples {
+	a.mu.RLock()
+	snapshot := append([]Sample(nil), a.library.Samples...)
+	a.mu.RUnlock()
+	for _, sample := range snapshot {
 		if sample.Character == nil || sample.Character.Version != soundCharacterVersion {
 			if a.reserveScan() == nil {
 				go a.runCharacterMigration()
@@ -83,11 +106,16 @@ func (a *App) startup(ctx context.Context) {
 			break
 		}
 	}
+	if a.ready != nil {
+		close(a.ready)
+	}
 }
 func (a *App) ChooseDirectory() (string, error) {
+	a.awaitReady()
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose a sample folder"})
 }
 func (a *App) GetLibrary() Library {
+	a.awaitReady()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return cloneLibrary(a.library)
@@ -95,6 +123,7 @@ func (a *App) GetLibrary() Library {
 
 // ReadAudio accepts only IDs returned by the current scan, never an arbitrary path.
 func (a *App) ReadAudio(id string) (string, error) {
+	a.awaitReady()
 	a.mu.RLock()
 	path := ""
 	for _, s := range a.library.Samples {
@@ -161,11 +190,13 @@ type FingerprintMatch struct {
 }
 
 func (a *App) ChooseAudio() (string, error) {
+	a.awaitReady()
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose an audio excerpt", Filters: []runtime.FileFilter{{DisplayName: "Audio", Pattern: "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.ogg"}}})
 }
 
 // MatchAudio compares a chosen excerpt against the current library. It never queries an external catalog.
 func (a *App) MatchAudio(path string) ([]FingerprintMatch, error) {
+	a.awaitReady()
 	read := func(path string) ([]fingerprint.Landmark, error) {
 		info, err := os.Stat(path)
 		if err != nil {

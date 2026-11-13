@@ -32,7 +32,12 @@ func supportedAudio(path string) bool {
 	}
 	return false
 }
-func (a *App) GetScanStatus() ScanStatus { a.mu.RLock(); defer a.mu.RUnlock(); return a.scan }
+func (a *App) GetScanStatus() ScanStatus {
+	a.awaitReady()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.scan
+}
 func (a *App) reserveScan() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -71,6 +76,7 @@ func (a *App) StartScanDirectory(root string) error {
 // StartScanDirectories validates the whole batch before starting a single scan
 // and learned-analysis job. An invalid root leaves the catalog untouched.
 func (a *App) StartScanDirectories(roots []string) error {
+	a.awaitReady()
 	if len(roots) == 0 {
 		return fmt.Errorf("choose at least one folder")
 	}
@@ -89,6 +95,7 @@ func (a *App) StartScanDirectories(roots []string) error {
 	return nil
 }
 func (a *App) StartRescan() error {
+	a.awaitReady()
 	if err := a.reserveScan(); err != nil {
 		return err
 	}
@@ -98,6 +105,7 @@ func (a *App) StartRescan() error {
 
 // ScanDirectory provides the original synchronous API and adds the chosen folder.
 func (a *App) ScanDirectory(root string) (Library, error) {
+	a.awaitReady()
 	abs, err := validateRoot(root)
 	if err != nil {
 		return Library{}, err
@@ -311,6 +319,7 @@ func (a *App) scanRoots(addRoots []string) (bool, error) {
 	return changed, nil
 }
 func (a *App) RemoveRoot(root string) (Library, error) {
+	a.awaitReady()
 	a.mu.Lock()
 	a.learnedMu.Lock()
 	lib, err := a.removeRootLocked(root)

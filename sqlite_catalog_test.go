@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"testing"
+	"time"
 
 	"sample-space/fingerprint"
 )
@@ -310,5 +312,91 @@ func BenchmarkSQLiteEmbeddingCheckpoint(b *testing.B) {
 		if err := a.saveEmbeddingsLocked(batch); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestNewAppDefersCatalogMigrationUntilRuntimeStartup(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "Library", "Application Support", "Sample Space")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(dir, "catalog.json")
+	raw := []byte(`{"version":1,"library":{"roots":["/pack"],"projection":"saved"},"samples":[]}`)
+	if err := os.WriteFile(legacy, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp()
+	if _, err := os.Stat(filepath.Join(dir, "catalog.sqlite")); !os.IsNotExist(err) {
+		t.Fatalf("constructor touched catalog: %v", err)
+	}
+	if a.storeLoadError != "" || len(a.library.Roots) != 0 {
+		t.Fatal("constructor read catalog")
+	}
+	a.startup(context.Background())
+	if a.storeLoadError != "" || len(a.library.Roots) != 1 || a.library.Projection != "saved" {
+		t.Fatalf("runtime load failed: %+v %s", a.library, a.storeLoadError)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "catalog.sqlite")); err != nil {
+		t.Fatalf("runtime migration missing: %v", err)
+	}
+	after, err := os.ReadFile(legacy)
+	if err != nil || !bytes.Equal(raw, after) {
+		t.Fatal("legacy source changed")
+	}
+}
+
+func TestBoundCallsWaitForRuntimeCatalogInitialization(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "Library", "Application Support", "Sample Space")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(dir, "catalog.json")
+	raw := []byte(`{"version":1,"library":{"roots":["/saved"],"projection":"saved"},"samples":[]}`)
+	if err := os.WriteFile(legacy, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp()
+	library := make(chan Library, 1)
+	status := make(chan ScanStatus, 1)
+	mutation := make(chan error, 1)
+	go func() { library <- a.GetLibrary() }()
+	go func() { status <- a.GetScanStatus() }()
+	go func() { mutation <- a.StartScanDirectories([]string{filepath.Join(home, "missing")}) }()
+	// Wait for calls to reach the gate. No method may expose an empty library,
+	// status or mutation result before runtime startup publishes the loaded state.
+	select {
+	case <-library:
+		t.Fatal("library returned before startup")
+	case <-status:
+		t.Fatal("status returned before startup")
+	case <-mutation:
+		t.Fatal("mutation returned before startup")
+	case <-time.After(40 * time.Millisecond):
+	}
+	a.startup(context.Background())
+	select {
+	case got := <-library:
+		if got.Projection != "saved" || len(got.Roots) != 1 || got.Roots[0] != "/saved" {
+			t.Fatalf("wrong loaded library: %+v", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("library remained blocked")
+	}
+	select {
+	case <-status:
+	case <-time.After(3 * time.Second):
+		t.Fatal("status remained blocked")
+	}
+	select {
+	case err := <-mutation:
+		if err == nil {
+			t.Fatal("invalid folder was accepted")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("mutation remained blocked")
 	}
 }

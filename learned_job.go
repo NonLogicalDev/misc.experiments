@@ -47,6 +47,7 @@ type jobEntry struct {
 }
 
 func (a *App) GetLearnedStatus() LearnedStatus {
+	a.awaitReady()
 	a.learnedMu.Lock()
 	defer a.learnedMu.Unlock()
 	s := a.learnedState
@@ -67,6 +68,7 @@ func (a *App) setLearnedStatus(s LearnedStatus) {
 
 // CancelAnalysis requests cancellation and leaves the job busy until its child exits.
 func (a *App) CancelAnalysis() error {
+	a.awaitReady()
 	a.learnedMu.Lock()
 	defer a.learnedMu.Unlock()
 	if a.learnedState.State == "cancelling" {
@@ -83,6 +85,7 @@ func (a *App) CancelAnalysis() error {
 
 // StartLearnedAnalysis starts a local job; it never sends sample audio to a service.
 func (a *App) StartLearnedAnalysis() error {
+	a.awaitReady()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.scan.Running {
@@ -433,6 +436,7 @@ func (a *App) saveLearnedBatch(ctx context.Context, batch []learnedSample, key s
 
 // FindSimilar compares full CLAP vectors, rather than distances distorted by the 2D map.
 func (a *App) FindSimilar(id string, limit int) ([]SimilarityMatch, error) {
+	a.awaitReady()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	var source *Sample

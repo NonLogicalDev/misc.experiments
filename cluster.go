@@ -57,6 +57,7 @@ func clusterUnitVector(v []float64) ([]float64, bool) {
 // The selected exemplars always belong to themselves, including equal vectors.
 // This is nearest-exemplar assignment, not moving-centroid K-means.
 func (a *App) ClusterByCenters(centerIDs []string, minSimilarity float64) (ClusterResult, error) {
+	a.awaitReady()
 	empty := ClusterResult{Centers: []ClusterCenter{}, Assignments: []ClusterAssignment{}, Unassigned: []UnassignedSample{}}
 	if len(centerIDs) == 0 {
 		return empty, fmt.Errorf("choose at least one center")

@@ -39,6 +39,7 @@ type learnedOutput struct {
 
 // ExportAnalysisManifest lets the user run the optional sidecar explicitly.
 func (a *App) ExportAnalysisManifest() error {
+	a.awaitReady()
 	lib := a.GetLibrary()
 	if len(lib.Samples) == 0 {
 		return fmt.Errorf("scan a library first")
@@ -58,11 +59,13 @@ func (a *App) ExportAnalysisManifest() error {
 	return os.WriteFile(path, b, 0600)
 }
 func (a *App) ChooseAnalysis() (string, error) {
+	a.awaitReady()
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose learned analysis output", Filters: []runtime.FileFilter{{DisplayName: "JSON", Pattern: "*.json"}}})
 }
 
 // ImportAnalysis atomically replaces positions only when every scanned file matches the output.
 func (a *App) ImportAnalysis(path string) (Library, error) {
+	a.awaitReady()
 	stat, err := os.Stat(path)
 	if err != nil {
 		return Library{}, err
