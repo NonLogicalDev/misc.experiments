@@ -1,4 +1,4 @@
-# crypto-tools
+# degen-crypto
 
 Cryptographic tools for deterministic key and certificate generation, designed for infrastructure automation.
 
@@ -11,12 +11,14 @@ Cryptographic tools for deterministic key and certificate generation, designed f
 
 ## Installation
 
-From this project directory, use uv to install the command:
+The Go implementation requires Go 1.26 or newer. From this project directory:
 
-```bash
-uv tool install .
+```sh
+go install ./cmd/degen-crypto
 degen-crypto --help
 ```
+
+The Nix package in `default.nix` accepts a Nixpkgs `pkgs` argument and runs the Go test suite. Infrastructure continues to use its existing Python provider until the Go source is pinned and its deployment integration is verified.
 
 ## Usage
 
@@ -30,23 +32,21 @@ Run `degen-crypto --help` to see available commands.
 - `derive-x509` - Generate deterministic X.509 keys and certificates
 - `bundle-ca` - Bundle CA certificate and private key into JSON format
 - `bundle-ssh-ca` - Bundle SSH CA private and public keys into JSON format
+- `derive-pgp-key` - Generate a PGP key for a specific identity and purpose
+- `derive-pgp-identity` - Generate a PGP identity and optional subkeys
+
+PGP identity bundles generated with `--with-subkeys` include bound signing, authentication, and encryption subkeys. For an encryption-purpose Ed25519 or ECDSA key, the bundle retains the legacy primary key and includes a bound Curve25519 ECDH encryption subkey. This corrects the legacy output, which did not provide usable encryption subkeys; the encryption subkey fingerprint therefore differs.
 
 ## Development
 
-### Setup
-
-```bash
-# From projects/tool.degen-crypto
-# Install with development dependencies
-uv sync --extra dev
+```sh
+go test ./...
+go test -race ./...
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -o degen-crypto.wasm ./cmd/degen-crypto
 ```
 
-### Testing
-
-```bash
-uv run pytest
-```
+The WASI command is a compilation check; it does not establish support for every runtime or interactive input mode. Compatibility tests use synthetic fixtures, including the established v0 SSH key derivation. The optional cross-provider tests require `DEGEN_PYTHON` and `DEGEN_LEGACY_DIR` to identify an existing legacy Python environment and source tree; they do not use production secrets.
 
 ## License
 
-MIT
+MIT. The compatibility implementation includes portions derived from PyCryptodome; see `LICENSES/PyCryptodome.txt`.
