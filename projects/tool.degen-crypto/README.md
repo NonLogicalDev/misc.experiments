@@ -18,7 +18,7 @@ go install ./cmd/degen-crypto
 degen-crypto --help
 ```
 
-The Nix package in `default.nix` accepts a Nixpkgs `pkgs` argument and runs the Go test suite. Infrastructure continues to use its existing Python provider until the Go source is pinned and its deployment integration is verified.
+The Nix package in `default.nix` accepts a Nixpkgs `pkgs` argument and runs the Go test suite. See the [command guide](GUIDE.md) for seed inputs, examples, and output handling.
 
 ## Usage
 
