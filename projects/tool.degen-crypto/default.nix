@@ -7,7 +7,7 @@ pkgs.buildGoModule {
     root = ./.;
     fileset = pkgs.lib.fileset.unions [ ./go.mod ./go.sum ./cmd ./internal ./LICENSES ];
   };
-  vendorHash = "sha256-fRpzoYhZ63WDXW4QS+Y5dpM1mamN0YmXerV10qDPctY=";
+  vendorHash = "sha256-5r0aSHa0n3P0sAyKy4GBI0CNCplv3p9lnsJw6bvx2nk=";
   subPackages = [ "cmd/degen-crypto" ];
   checkPhase = ''
     runHook preCheck
