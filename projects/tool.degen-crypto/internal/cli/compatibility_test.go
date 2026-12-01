@@ -86,6 +86,11 @@ func TestPasswordCommandAgainstLegacyProvider(t *testing.T) {
 	if err := json.Unmarshal(newOutput, &current); err != nil {
 		t.Fatal(err)
 	}
+	if result, ok := current.(map[string]any)["result"].(map[string]any); ok {
+		if hashes, ok := result["hashes"].(map[string]any); ok {
+			delete(hashes, "nt_hash")
+		}
+	}
 	if !reflect.DeepEqual(previous, current) {
 		t.Fatal("password result or metadata differs from legacy provider")
 	}

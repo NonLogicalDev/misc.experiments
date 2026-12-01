@@ -88,7 +88,7 @@ func TestPasswordCommandMatchesLegacyQuietEnvelope(t *testing.T) {
 	if err := json.Unmarshal(out, &value); err != nil {
 		t.Fatal(err)
 	}
-	if len(value.Result.Hashes) != 8 || value.Metadata["deterministic"] != true || value.Metadata["seed_used"] != true {
+	if len(value.Result.Hashes) != 9 || value.Metadata["deterministic"] != true || value.Metadata["seed_used"] != true {
 		t.Fatal("unexpected password result")
 	}
 	if strings.Contains(stderr, "synthetic password") {

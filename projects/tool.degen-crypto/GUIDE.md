@@ -25,7 +25,7 @@ umask 077
 printf '%s' 'example password' | degen-crypto derive-passwd-set --seed @seed.txt --pretty > password-hashes.json
 ```
 
-Without piped input, the command prompts twice on a terminal. It reads the password from stdin before reading the seed, so do not use `--seed -` when stdin supplies the password. Use a seed file, environment variable, or separate descriptor instead. The result includes multiple password hash formats under `.result.hashes`.
+Without piped input, the command prompts twice on a terminal. It reads the password from stdin before reading the seed, so do not use `--seed -` when stdin supplies the password. Use a seed file, environment variable, or separate descriptor instead. The result includes an `nt_hash` for Samba and multiple password hash formats under `.result.hashes`.
 
 ## PGP keys
 

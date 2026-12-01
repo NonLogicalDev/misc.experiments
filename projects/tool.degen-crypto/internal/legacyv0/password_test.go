@@ -77,3 +77,18 @@ func TestPasswordHashesUnicodePythonV0(t *testing.T) {
 		}
 	}
 }
+
+func TestNTHash(t *testing.T) {
+	for _, tc := range []struct{ password, want string }{
+		{"password", "8846F7EAEE8FB117AD06BDD830B7586C"},
+		{"päss🔒", "2C0C59E37B6DE78DD5FB85E2C6696F70"},
+	} {
+		hashes, err := PasswordHashes(tc.password, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hashes["nt_hash"] != tc.want {
+			t.Errorf("nt_hash = %q, want %q", hashes["nt_hash"], tc.want)
+		}
+	}
+}

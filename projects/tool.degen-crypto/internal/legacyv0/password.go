@@ -5,12 +5,16 @@ import (
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf16"
 
 	unixcrypt "github.com/nathanaelle/password/v2"
 	"golang.org/x/crypto/argon2"
+	"golang.org/x/crypto/md4"
 )
 
 // PasswordHashes preserves the legacy password-set formats. A nil seed selects
@@ -50,7 +54,15 @@ func PasswordHashes(password string, seed *string) (map[string]string, error) {
 		encoded = strings.NewReplacer("+", ".", "/", ".").Replace(encoded)
 		return encoded[:size], nil
 	}
-	result := map[string]string{"bcrypt": bcrypt}
+	// NT hashes are required by Samba; they are MD4 over UTF-16LE password bytes.
+	units := utf16.Encode([]rune(password))
+	utf16le := make([]byte, 2*len(units))
+	for i, unit := range units {
+		binary.LittleEndian.PutUint16(utf16le[2*i:], unit)
+	}
+	nt := md4.New()
+	_, _ = nt.Write(utf16le)
+	result := map[string]string{"bcrypt": bcrypt, "nt_hash": strings.ToUpper(hex.EncodeToString(nt.Sum(nil)))}
 	for _, entry := range []struct {
 		name   string
 		size   int
