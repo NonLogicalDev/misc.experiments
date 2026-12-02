@@ -37,6 +37,7 @@
   } from "./lib/model";
   import type { ArchivePage, ArchiveRecord, TagRecord } from "./lib/types";
 
+  let menuOpen = $state(false);
   let archives = $state<ArchiveRecord[]>([]);
   let tags = $state<TagRecord[]>([]);
   let activeArchive = $state<ArchiveRecord | null>(null);
@@ -45,6 +46,8 @@
   let indexedPages = $state<IndexedPage[]>([]);
   let loading = $state(true);
   let uploading = $state(false);
+  let uploadProgress = $state<number | null>(null);
+  let uploadMessage = $state("");
   let detailsLoading = $state(false);
   let tagsSaving = $state(false);
   let pagesLoading = $state(false);
@@ -211,10 +214,14 @@
   }
 
   async function addFile(file: File) {
+    if (uploading) return;
     uploading = true;
+    uploadProgress = 0;
+    uploadMessage = "";
     error = "";
     try {
-      const archive = await uploadArchive(file);
+      const archive = await uploadArchive(file, (percent) => (uploadProgress = percent));
+      uploadMessage = `Uploaded ${file.name}`;
       archives = [archive, ...archives.filter((item) => item.id !== archive.id)];
       pagesLoadedFor = "";
       await refreshTagMetadata();
@@ -348,6 +355,7 @@
   }
 
   function setView(nextView: LibraryView) {
+    menuOpen = false;
     view = nextView;
     const nextUrl = nextView === "dashboard" ? "/" : `/#${nextView}`;
     history.pushState({}, "", nextUrl);
@@ -531,7 +539,11 @@
   <ReplayView {activeArchive} {loading} {error} {replayUrl} {replayTs} {goHome} />
 {:else}
   <main class="app-shell">
+    {#if menuOpen}
+      <button class="sidebar-backdrop" type="button" aria-label="Close navigation" onclick={() => (menuOpen = false)}></button>
+    {/if}
     <Sidebar
+      bind:menuOpen
       {view}
       {tags}
       {uploading}
@@ -548,6 +560,8 @@
 
     <section class="content-shell">
       <header class="command-bar">
+        <button class="mobile-menu-button" type="button" aria-label="Open navigation" aria-expanded={menuOpen} onclick={() => (menuOpen = true)}>☰</button>
+        <span class="mobile-brand">Web Museum</span>
         <label class="search-box">
           <span>Search</span>
           <input bind:value={search} type="search" placeholder={view === "pages" ? "Search pages" : "Search archives"} />
@@ -561,11 +575,24 @@
           {/if}
           <a class="secondary-button" href="/dev-ca.pem" download="web-library-dev-ca.pem">Download CA</a>
           <label class="primary-button">
-            <input type="file" accept=".wacz,application/wacz,application/zip" onchange={chooseFile} />
+            <input type="file" accept=".wacz,application/wacz,application/zip" disabled={uploading} onchange={chooseFile} />
             {uploading ? "Uploading..." : "+ Upload"}
           </label>
         </div>
       </header>
+
+      {#if uploading}
+        <section class="upload-progress" aria-label="Archive upload progress">
+          <div role="status">{uploadProgress === 100 ? "Processing archive…" : uploadProgress === null ? "Uploading archive…" : `Uploading archive · ${uploadProgress}%`}</div>
+          {#if uploadProgress === null}
+            <progress aria-label="Uploading archive"></progress>
+          {:else}
+            <progress aria-label="Uploading archive" value={uploadProgress} max="100"></progress>
+          {/if}
+        </section>
+      {:else if uploadMessage}
+        <div class="upload-success" role="status">{uploadMessage}</div>
+      {/if}
 
       <FilterBuilder
         bind:filterOpen

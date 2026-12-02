@@ -21,11 +21,8 @@
 </script>
 
 <article class="archive-card">
-  <button class="preview-strip" type="button" onclick={() => openArchive(archive)}>
-    <span class="preview-host">{hostname(archive.original_url)}</span>
-    <span class="preview-title">{archive.title}</span>
-  </button>
   <div class="archive-body">
+    <span class="archive-domain">{hostname(archive.original_url)}</span>
     <button class="archive-open" type="button" onclick={() => openArchive(archive)}>
       <span class="archive-title">{archive.title}</span>
       <span class="archive-url">{archive.original_url ?? archive.source_filename}</span>

@@ -1,0 +1,30 @@
+services:
+  web-museum:
+    image: ghcr.io/nonlogicaldev/web-museum:0.1.2
+    restart: unless-stopped
+    environment:
+      WEB_LIBRARY_HTTP: "true"
+      WEB_LIBRARY_BIND: 0.0.0.0:8080
+      WEB_LIBRARY_DATA_DIR: /data
+    volumes:
+      - /srv/docker/data/web-museum:/data
+    networks:
+      - traefik
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.web-museum.rule: Host(`web-museum.nldev.win`)
+      traefik.http.routers.web-museum.entrypoints: websecure
+      traefik.http.routers.web-museum.tls: "true"
+      traefik.http.routers.web-museum.tls.certresolver: letsencrypt_prod
+      traefik.http.routers.web-museum.middlewares: local-management@file
+      traefik.http.services.web-museum.loadbalancer.server.port: "8080"
+      infra-ray.svc-web-museum.domain: web-museum.nldev.win
+      infra-ray.svc-web-museum.port: "443"
+      infra-ray.svc-web-museum.ttl: 10s
+      infra-ray.svc-web-museum.kv_app_name: Web Museum
+      infra-ray.svc-web-museum.kv_app_description: Browse and replay archived websites
+      infra-ray.svc-web-museum.kv_app_icon_fa: fas fa-landmark
+
+networks:
+  traefik:
+    external: true

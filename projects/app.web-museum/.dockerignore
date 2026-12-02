@@ -1,0 +1,7 @@
+.git
+data
+target
+.server.log
+.server.pid
+frontend/node_modules
+frontend/dist

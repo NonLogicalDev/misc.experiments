@@ -30,17 +30,14 @@
 
 <section class="stats-grid" aria-label="Library stats">
   <article class="stat-card">
-    <span class="stat-icon">A</span>
     <span>Archives</span>
     <strong>{archivesLength}</strong>
   </article>
   <article class="stat-card">
-    <span class="stat-icon">P</span>
     <span>Pages</span>
     <strong>{totalPages}</strong>
   </article>
   <article class="stat-card">
-    <span class="stat-icon">T</span>
     <span>Tags</span>
     <strong>{tagsLength}</strong>
   </article>
@@ -80,14 +77,3 @@
     {/each}
   </section>
 {/if}
-
-<section class="section-title pinned-title">
-  <div>
-    <h2>Pinned</h2>
-    <p>Your pinned snapshots</p>
-  </div>
-</section>
-<section class="pinned-panel">
-  <strong>Pin Your Favorite Snapshots Here</strong>
-  <span>No pinned snapshots yet.</span>
-</section>

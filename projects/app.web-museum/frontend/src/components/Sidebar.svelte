@@ -2,7 +2,10 @@
   import { ALL_TAGS, type LibraryView } from "../lib/model";
   import type { TagRecord } from "../lib/types";
 
+  let tagsOpen = $state(false);
+
   let {
+    menuOpen = $bindable(false),
     view,
     tags,
     uploading,
@@ -16,6 +19,7 @@
     createTagFromInput,
     removeTag
   }: {
+    menuOpen: boolean;
     view: LibraryView;
     tags: TagRecord[];
     uploading: boolean;
@@ -31,23 +35,21 @@
   } = $props();
 </script>
 
-<aside class="sidebar">
+<aside class:open={menuOpen} class="sidebar">
   <div class="brand">
-    <span class="brand-mark">W</span>
-    <span>Web Library</span>
+    <span class="brand-mark" aria-hidden="true">WM</span>
+    <span>Web Museum</span>
+    <button class="sidebar-close" type="button" aria-label="Close navigation" onclick={() => (menuOpen = false)}>×</button>
   </div>
 
   <nav class="nav-grid" aria-label="Library navigation">
     <button class:active={view === "dashboard"} class="nav-card" type="button" onclick={() => setView("dashboard")}>
-      <span class="nav-icon">D</span>
       <span class="nav-label">Dashboard</span>
     </button>
     <button class:active={view === "archives"} class="nav-card" type="button" onclick={() => setView("archives")}>
-      <span class="nav-icon">A</span>
       <span class="nav-label">Archives</span>
     </button>
     <button class:active={view === "pages"} class="nav-card" type="button" onclick={() => setView("pages")}>
-      <span class="nav-icon">#</span>
       <span class="nav-label">Pages</span>
     </button>
   </nav>
@@ -66,11 +68,12 @@
     </button>
   </section>
 
-  <section class="sidebar-section">
-    <div class="section-heading">
-      <span>Tags</span>
-      <span>{tags.length}</span>
-    </div>
+  <section class="sidebar-section tags-section">
+    <button class="tag-toggle" type="button" aria-expanded={tagsOpen} onclick={() => (tagsOpen = !tagsOpen)}>
+      <span>Tags</span><span>{tags.length}</span><span aria-hidden="true">{tagsOpen ? "−" : "+"}</span>
+    </button>
+    <div class:open={tagsOpen} class="tag-content">
+      <div class="section-heading"><span>Tags</span><span>{tags.length}</span></div>
     <form class="quick-create" onsubmit={createTagFromInput}>
       <input bind:value={newTagName} type="text" placeholder="New tag" />
       <button type="submit">+</button>
@@ -100,5 +103,6 @@
         </div>
       {/each}
     {/if}
+    </div>
   </section>
 </aside>

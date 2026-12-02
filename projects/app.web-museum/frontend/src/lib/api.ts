@@ -50,15 +50,27 @@ export async function deleteTag(id: string): Promise<void> {
   }
 }
 
-export async function uploadArchive(file: File): Promise<ArchiveRecord> {
-  const body = new FormData();
-  body.append("file", file);
-
-  const response = await fetch("/api/archives", {
-    method: "POST",
-    body
+export function uploadArchive(file: File, onProgress: (percent: number | null) => void): Promise<ArchiveRecord> {
+  return new Promise((resolve, reject) => {
+    const body = new FormData();
+    body.append("file", file);
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/archives");
+    request.responseType = "json";
+    request.upload.onprogress = (event) => {
+      onProgress(event.lengthComputable ? Math.min(100, Math.round(event.loaded * 100 / event.total)) : null);
+    };
+    request.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
+    request.onabort = () => reject(new Error("Upload was cancelled."));
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300 && request.response) {
+        resolve(request.response as ArchiveRecord);
+      } else {
+        reject(new Error(request.response?.error ?? `Request failed with ${request.status}`));
+      }
+    };
+    request.send(body);
   });
-  return readJson(response);
 }
 
 export async function deleteArchive(id: string): Promise<void> {

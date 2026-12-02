@@ -44,7 +44,7 @@
         replayBase="/replay-web-page/"
         url={replayUrl}
         ts={replayTs}
-        embed="replay-with-info"
+        embed="replayonly"
       ></replay-web-page>
     </section>
   {/if}
