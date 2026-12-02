@@ -1,0 +1,6 @@
+/target/
+/data/
+/.server.log
+/.server.pid
+/frontend/node_modules/
+/frontend/dist/.vite/

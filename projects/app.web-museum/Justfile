@@ -1,0 +1,40 @@
+set shell := ["bash", "-cu"]
+
+default:
+    just --list
+
+fmt:
+    cargo fmt
+
+check:
+    cargo check
+    npm run check --prefix frontend
+
+test:
+    cargo test
+
+clippy:
+    cargo clippy --all-targets -- -D warnings
+
+build:
+    cargo build
+
+build-ui:
+    npm install --prefix frontend
+    npm run build --prefix frontend
+
+build-all: build-ui build
+
+release: build-ui
+    cargo build --release
+
+run data_dir="./data" bind="0.0.0.0:8443" tls_hosts="devpod-1.test":
+    cargo run -- --data-dir {{data_dir}} --bind {{bind}} --tls-host {{tls_hosts}}
+
+run-http data_dir="./data" bind="0.0.0.0:8080":
+    cargo run -- --http --data-dir {{data_dir}} --bind {{bind}}
+
+run-release data_dir="./data" bind="0.0.0.0:8443" tls_hosts="devpod-1.test":
+    cargo run --release -- --data-dir {{data_dir}} --bind {{bind}} --tls-host {{tls_hosts}}
+
+ci: fmt check test clippy
