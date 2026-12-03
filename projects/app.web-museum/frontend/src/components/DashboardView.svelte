@@ -50,7 +50,7 @@
 {:else if archivesLength === 0}
   <section class="empty-panel">
     <h2>No snapshots yet</h2>
-    <p>Upload a WACZ file to start building the local replay library.</p>
+    <p>Upload a WACZ, WARC, or HTML file to start building your library.</p>
   </section>
 {:else if recentArchives.length === 0}
   <section class="empty-panel">

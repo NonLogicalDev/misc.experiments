@@ -55,12 +55,12 @@
             <td class="primary-table-cell">
               <button class="table-title" type="button" onclick={() => openIndexedPage(entry)}>
                 <strong>{pageLabel(entry.page)}</strong>
-                <span>{entry.page.url}</span>
+                <span>{entry.page.url || "Local file"}</span>
               </button>
             </td>
             <td class="table-muted">{entry.archive.title}</td>
             <td>{hostname(entry.page.url)}</td>
-            <td class="table-muted">{urlPath(entry.page.url) || "/"}</td>
+            <td class="table-muted">{entry.page.url ? (urlPath(entry.page.url) || "/") : "—"}</td>
             <td>{entry.page.page_type}</td>
             <td>{formatDate(entry.page.captured_at ?? entry.archive.captured_at ?? entry.archive.created_at)}</td>
             <td class="table-muted">{entry.archive.tags.length > 0 ? tagNames(entry) : "No tags"}</td>

@@ -42,7 +42,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .nav-card:hover, .nav-card.active { color:var(--museum-text); background:var(--museum-selected); border-color:transparent; box-shadow:none; }
 .nav-card.active { font-weight:700; }
 .sidebar-section { gap: 8px; }
-.tags-section { padding-top: 16px; border-top: 1px solid var(--museum-line); }
+.tags-section, .collections-section { padding-top: 16px; border-top: 1px solid var(--museum-line); }
+.tags-section { margin-top: 14px; }
+.collection-filter-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; border-radius:7px; }
+.collection-filter-row.active { background:var(--museum-selected); }
+.collection-filter-row:hover { background:var(--museum-surface-raised); }
+.collection-filter-row .filter-row { min-width:0; }
+.collection-filter-row .filter-row span:nth-child(2) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.collection-actions { display:flex; opacity:0; }
+.collection-filter-row:hover .collection-actions, .collection-filter-row:focus-within .collection-actions { opacity:1; }
+.collection-actions button { display:grid; place-items:center; width:30px; height:32px; padding:0; border:0; border-radius:6px; color:var(--museum-muted); background:transparent; }
+.collection-actions button:hover { color:var(--museum-text); background:var(--museum-surface-raised); }
+.collection-actions button.danger:hover { color:var(--museum-danger); }
+.collection-rename { grid-template-columns:minmax(0,1fr) 38px 38px !important; }
+.collection-error { margin:0 9px; color:var(--museum-danger); font-size:.75rem; line-height:1.4; }
+@media (hover:none) { .collection-actions { opacity:1; } }
 .sidebar-section-heading { display:flex; align-items:center; justify-content:space-between; padding:0 3px 0 9px; min-height:32px; color:var(--museum-muted); font-size:.75rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
 .section-count { margin-left:4px; color:var(--museum-muted); font-size:.72rem; letter-spacing:0; }
 .control-icon, .sidebar-close, .tag-create-toggle { display:inline-flex; align-items:center; justify-content:center; flex:none; width:38px; height:38px; padding:0; border:1px solid transparent; border-radius:7px; color:var(--museum-muted); background:transparent; cursor:pointer; }
@@ -171,6 +185,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width:1000px) {
  .app-shell { grid-template-columns:1fr; }
  .sidebar:not(.open) { display:none; }
+ .sidebar > .sidebar-section.collections-section { display:grid; }
  .sidebar.open { position:fixed; z-index:50; inset:0 auto 0 0; display:flex; flex-direction:column; width:min(320px,88vw); height:100dvh; padding:calc(16px + env(safe-area-inset-top,0px)) 14px 20px calc(14px + env(safe-area-inset-left,0px)); overflow-y:auto; border-right:1px solid var(--museum-line); }
  .sidebar-backdrop { position:fixed; z-index:45; inset:0; display:block; width:100%; border:0; background:#0009; }
  .sidebar-close { display:inline-flex; margin-left:auto; }

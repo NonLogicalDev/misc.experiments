@@ -5,26 +5,10 @@ use std::{
     path::Path,
 };
 
+use crate::archive::{ArchivePage, InspectedArchive};
 use anyhow::{bail, Context};
 use serde_json::Value;
 use zip::{result::ZipError, ZipArchive};
-
-#[derive(Debug, Default)]
-pub struct InspectedWacz {
-    pub title: Option<String>,
-    pub original_url: Option<String>,
-    pub captured_at: Option<String>,
-    pub page_count: u64,
-    pub pages: Vec<WaczPage>,
-}
-
-#[derive(Debug, Clone)]
-pub struct WaczPage {
-    pub url: String,
-    pub title: Option<String>,
-    pub captured_at: Option<String>,
-    pub page_type: String,
-}
 
 #[derive(Debug, Default)]
 struct PageSummary {
@@ -32,10 +16,10 @@ struct PageSummary {
     url: Option<String>,
     captured_at: Option<String>,
     count: u64,
-    pages: Vec<WaczPage>,
+    pages: Vec<ArchivePage>,
 }
 
-pub fn inspect_wacz(path: &Path) -> anyhow::Result<InspectedWacz> {
+pub fn inspect_wacz(path: &Path) -> anyhow::Result<InspectedArchive> {
     let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("WACZ file is not a readable ZIP archive")?;
 
@@ -70,7 +54,7 @@ pub fn inspect_wacz(path: &Path) -> anyhow::Result<InspectedWacz> {
             .or_else(|| captured_at.clone());
     }
 
-    Ok(InspectedWacz {
+    Ok(InspectedArchive {
         title,
         original_url: pages.url,
         captured_at,
@@ -147,7 +131,7 @@ fn inspect_pages<R: Read + Seek>(zip: &mut ZipArchive<R>) -> anyhow::Result<Page
             summary.captured_at = captured_at.clone();
         }
 
-        summary.pages.push(WaczPage {
+        summary.pages.push(ArchivePage {
             url,
             title,
             captured_at,
@@ -161,7 +145,7 @@ fn inspect_pages<R: Read + Seek>(zip: &mut ZipArchive<R>) -> anyhow::Result<Page
 
 fn add_route_pages<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
-    pages: &mut Vec<WaczPage>,
+    pages: &mut Vec<ArchivePage>,
 ) -> anyhow::Result<()> {
     let mut member = match zip.by_name("indexes/index.cdx") {
         Ok(member) => member,
@@ -204,7 +188,7 @@ fn add_route_pages<R: Read + Seek>(
         }
 
         seen.insert(url.clone());
-        pages.push(WaczPage {
+        pages.push(ArchivePage {
             title: known_titles
                 .get(&url)
                 .cloned()
@@ -259,7 +243,7 @@ fn normalize_timestamp(value: &str) -> Option<String> {
     Some(trimmed.to_owned())
 }
 
-fn title_from_url(url: &str) -> Option<String> {
+pub(crate) fn title_from_url(url: &str) -> Option<String> {
     let without_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
     let path = without_scheme
         .split_once('/')

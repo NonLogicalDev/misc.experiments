@@ -1,6 +1,6 @@
 services:
   web-museum:
-    image: ghcr.io/nonlogicaldev/web-museum:0.1.7
+    image: ghcr.io/nonlogicaldev/web-museum:0.1.8
     restart: unless-stopped
     environment:
       WEB_LIBRARY_HTTP: "true"
@@ -27,7 +27,7 @@ services:
       infra-ray.svc-web-museum.kv_app_icon_fa: fas fa-landmark
 
   thumbnails:
-    image: ghcr.io/nonlogicaldev/web-museum-thumbnail-worker:0.1.1
+    image: ghcr.io/nonlogicaldev/web-museum-thumbnail-worker:0.1.2
     restart: unless-stopped
     environment:
       WEB_LIBRARY_THUMBNAIL_APP_HOST: web-museum

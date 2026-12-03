@@ -17,6 +17,15 @@
     replayTs: string | undefined;
     goHome: () => void;
   } = $props();
+
+  let replaySource = $derived.by(() => {
+    if (!activeArchive) return "";
+    const base = `/api/archives/${encodeURIComponent(activeArchive.id)}`;
+    if (activeArchive.format === "warc" || activeArchive.format === "warc.gz") {
+      return `${base}/replay.${activeArchive.format}`;
+    }
+    return `${base}/file`;
+  });
 </script>
 
 <main class="replay-shell">
@@ -40,13 +49,23 @@
     <section class="notice">Loading archive...</section>
   {:else}
     <section class="replay-frame">
-      <replay-web-page
-        source={`/api/archives/${activeArchive.id}/file`}
-        replayBase="/replay-web-page/"
-        url={replayUrl}
-        ts={replayTs}
-        embed="replayonly"
-      ></replay-web-page>
+      {#if activeArchive.format === "html"}
+        <iframe
+          class="single-page-replay"
+          title={`Archived page: ${activeArchive.title}`}
+          src={`/api/archives/${encodeURIComponent(activeArchive.id)}/content`}
+          sandbox=""
+          referrerpolicy="no-referrer"
+        ></iframe>
+      {:else}
+        <replay-web-page
+          source={replaySource}
+          replayBase="/replay-web-page/"
+          url={replayUrl}
+          ts={replayTs}
+          embed="replayonly"
+        ></replay-web-page>
+      {/if}
     </section>
   {/if}
 </main>

@@ -10,13 +10,16 @@
   import Sidebar from "./components/Sidebar.svelte";
   import {
     createTag,
+    createCollection,
+    deleteCollection,
     deleteArchive,
     deleteTag,
     getArchive,
     listArchivePages,
     listArchives,
+    listCollections,
     listTags,
-    updateArchiveTags,
+    renameCollection,
     uploadArchive
   } from "./lib/api";
   import {
@@ -28,6 +31,7 @@
   } from "./lib/filter";
   import { replayTimestamp } from "./lib/format";
   import {
+    ALL_COLLECTIONS,
     ALL_TAGS,
     defaultOperatorForField,
     isFilterRuleActive,
@@ -37,13 +41,16 @@
     type PresentationMode,
     type Route
   } from "./lib/model";
-  import type { ArchivePage, ArchiveRecord, TagRecord } from "./lib/types";
+  import type { ArchivePage, ArchiveRecord, CollectionRecord, TagRecord } from "./lib/types";
 
   let menuOpen = $state(false);
   let archives = $state<ArchiveRecord[]>([]);
   let tags = $state<TagRecord[]>([]);
+  let collections = $state<CollectionRecord[]>([]);
+  let collectionError = $state("");
   let activeArchive = $state<ArchiveRecord | null>(null);
   let detailsArchive = $state<ArchiveRecord | null>(null);
+  let detailsReturnFocus = $state<HTMLElement | null>(null);
   let detailsPages = $state<ArchivePage[]>([]);
   let indexedPages = $state<IndexedPage[]>([]);
   let loading = $state(true);
@@ -51,7 +58,6 @@
   let uploadProgress = $state<number | null>(null);
   let uploadMessage = $state("");
   let detailsLoading = $state(false);
-  let tagsSaving = $state(false);
   let pagesLoading = $state(false);
   let dragging = $state(false);
   let error = $state("");
@@ -81,6 +87,10 @@
     requestAnimationFrame(() => menuTrigger?.focus());
   }
   function handleSearchKeys(event: KeyboardEvent) {
+    if (detailsArchive) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") event.preventDefault();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); showSearch(); }
     else if (event.key === "Escape" && searchOpen) { event.preventDefault(); closeSearch(); }
     else if (event.key === "Escape" && menuOpen) { event.preventDefault(); closeMenu(); }
@@ -105,9 +115,7 @@
   let filterRules = $state<FilterRule[]>([]);
   let newTagName = $state("");
   let selectedTagId = $state(ALL_TAGS);
-  let detailsTagIds = $state<string[]>([]);
-  let detailsAdHocTagNames = $state<string[]>([]);
-  let detailsNewTagName = $state("");
+  let selectedCollectionId = $state(ALL_COLLECTIONS);
   let pagesLoadedFor = $state("");
   let archivePresentationMode = $state<PresentationMode>(localStorage.getItem("museum.archiveView") === "table" ? "table" : "cards");
   let theme = $state<"light" | "dark">(localStorage.getItem("museum.theme") === "light" ? "light" : "dark");
@@ -133,7 +141,9 @@
   let filterContext: FilterContext = $derived({
     search,
     selectedTagId,
+    selectedCollectionId,
     tags,
+    collections,
     filterRules,
     indexedPages
   });
@@ -146,7 +156,7 @@
   );
   let searchResults = $derived(
     view === "pages"
-      ? filteredPages.slice(0, 8).map((entry) => ({ kind: "page" as const, title: entry.page.title || entry.page.url, detail: entry.page.url, entry }))
+      ? filteredPages.slice(0, 8).map((entry) => ({ kind: "page" as const, title: entry.page.title || entry.page.url || entry.archive.title, detail: entry.page.url || entry.archive.source_filename, entry }))
       : filteredArchives.slice(0, 8).map((archive) => ({ kind: "archive" as const, title: archive.title, detail: archive.original_url || archive.source_filename, archive }))
   );
   function openSearchResult(index: number) {
@@ -164,12 +174,12 @@
     view === "dashboard"
       ? "A brief overview of your library"
       : view === "archives"
-        ? "All uploaded WACZ snapshots"
+        ? "All uploaded archives"
         : "Standalone routes found inside archives"
   );
-  let filterLabel = $derived(activeFilterLabel(search, selectedTagId, tags, filterRules));
+  let filterLabel = $derived(activeFilterLabel(search, selectedTagId, tags, filterRules, selectedCollectionId, collections));
   let activeFilterCount = $derived(
-    filterRules.filter(isFilterRuleActive).length + (search.trim() ? 1 : 0) + (selectedTagId === ALL_TAGS ? 0 : 1)
+    filterRules.filter(isFilterRuleActive).length + (search.trim() ? 1 : 0) + (selectedTagId === ALL_TAGS ? 0 : 1) + (selectedCollectionId === ALL_COLLECTIONS ? 0 : 1)
   );
   let currentPresentationMode = $derived(
     view === "pages" ? pagePresentationMode : archivePresentationMode
@@ -217,9 +227,10 @@
   async function refreshArchives() {
     loading = true;
     try {
-      const [archiveRows, tagRows] = await Promise.all([listArchives(), listTags()]);
+      const [archiveRows, tagRows, collectionRows] = await Promise.all([listArchives(), listTags(), listCollections()]);
       archives = archiveRows;
       tags = tagRows;
+      collections = collectionRows;
       pagesLoadedFor = "";
     } catch (err) {
       error = errorMessage(err);
@@ -228,9 +239,10 @@
     }
   }
 
-  async function refreshTagMetadata() {
-    const tagRows = await listTags();
+  async function refreshTaxonomyMetadata() {
+    const [tagRows, collectionRows] = await Promise.all([listTags(), listCollections()]);
     tags = tagRows;
+    collections = collectionRows;
   }
 
   async function refreshCurrentView() {
@@ -291,7 +303,7 @@
       uploadMessage = `Uploaded ${file.name}`;
       archives = [archive, ...archives.filter((item) => item.id !== archive.id)];
       pagesLoadedFor = "";
-      await refreshTagMetadata();
+      await refreshTaxonomyMetadata();
       if (view === "pages") {
         void loadIndexedPages(true);
       }
@@ -303,7 +315,7 @@
   }
 
   async function removeArchive(archive: ArchiveRecord) {
-    const confirmed = window.confirm(`Delete ${archive.title}? The WACZ file will be removed from disk.`);
+    const confirmed = window.confirm(`Delete ${archive.title}? The archive file will be removed from disk.`);
     if (!confirmed) {
       return;
     }
@@ -316,7 +328,7 @@
       if (detailsArchive?.id === archive.id) {
         closeDetails();
       }
-      await refreshTagMetadata();
+      await refreshTaxonomyMetadata();
     } catch (err) {
       error = errorMessage(err);
     }
@@ -358,7 +370,6 @@
           tags: entry.archive.tags.filter((item) => item.id !== tag.id)
         }
       }));
-      detailsTagIds = detailsTagIds.filter((id) => id !== tag.id);
       if (selectedTagId === tag.id) {
         selectedTagId = ALL_TAGS;
       }
@@ -367,11 +378,69 @@
     }
   }
 
+  async function createCollectionFromInput(rawName: string): Promise<boolean> {
+    const name = rawName.trim();
+    if (!name) {
+      collectionError = "Enter a collection name.";
+      return false;
+    }
+    try {
+      collectionError = "";
+      const collection = await createCollection(name);
+      collections = upsertById(collections, collection).sort(byName);
+      return true;
+    } catch (err) {
+      collectionError = errorMessage(err);
+      return false;
+    }
+  }
+
+  async function renameCollectionInSidebar(collection: CollectionRecord, rawName: string): Promise<boolean> {
+    const name = rawName.trim();
+    if (!name) {
+      collectionError = "Enter a collection name.";
+      return false;
+    }
+    try {
+      collectionError = "";
+      const updated = await renameCollection(collection.id, name);
+      collections = upsertById(collections, updated).sort(byName);
+      const rename = (archive: ArchiveRecord): ArchiveRecord => ({
+        ...archive,
+        collections: archive.collections.map((item) => item.id === updated.id ? { id: updated.id, name: updated.name } : item)
+      });
+      archives = archives.map(rename);
+      indexedPages = indexedPages.map((entry) => ({ ...entry, archive: rename(entry.archive) }));
+      if (detailsArchive) detailsArchive = rename(detailsArchive);
+      return true;
+    } catch (err) {
+      collectionError = errorMessage(err);
+      return false;
+    }
+  }
+
+  async function removeCollection(collection: CollectionRecord) {
+    if (!window.confirm(`Delete collection ${collection.name}? Its archives will stay in your library.`)) return;
+    try {
+      collectionError = "";
+      await deleteCollection(collection.id);
+      collections = collections.filter((item) => item.id !== collection.id);
+      const unassign = (archive: ArchiveRecord): ArchiveRecord => ({
+        ...archive,
+        collections: archive.collections.filter((item) => item.id !== collection.id)
+      });
+      archives = archives.map(unassign);
+      indexedPages = indexedPages.map((entry) => ({ ...entry, archive: unassign(entry.archive) }));
+      if (detailsArchive) detailsArchive = unassign(detailsArchive);
+      if (selectedCollectionId === collection.id) selectedCollectionId = ALL_COLLECTIONS;
+    } catch (err) {
+      collectionError = errorMessage(err);
+    }
+  }
+
   async function openDetails(archive: ArchiveRecord) {
+    detailsReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     detailsArchive = archive;
-    detailsTagIds = archive.tags.map((tag) => tag.id);
-    detailsAdHocTagNames = [];
-    detailsNewTagName = "";
     detailsPages = [];
     detailsLoading = true;
     error = "";
@@ -385,27 +454,6 @@
     }
   }
 
-  async function saveArchiveTags() {
-    if (!detailsArchive) {
-      return;
-    }
-
-    tagsSaving = true;
-    error = "";
-    try {
-      const updated = await updateArchiveTags(detailsArchive.id, {
-        tag_ids: detailsTagIds,
-        tag_names: detailsAdHocTagNames
-      });
-      applyArchiveUpdate(updated);
-      await refreshTagMetadata();
-    } catch (err) {
-      error = errorMessage(err);
-    } finally {
-      tagsSaving = false;
-    }
-  }
-
   function allowDrop(event: DragEvent) {
     event.preventDefault();
     dragging = true;
@@ -414,11 +462,7 @@
   function closeDetails() {
     detailsArchive = null;
     detailsPages = [];
-    detailsTagIds = [];
-    detailsAdHocTagNames = [];
-    detailsNewTagName = "";
     detailsLoading = false;
-    tagsSaving = false;
   }
 
   function setView(nextView: LibraryView) {
@@ -436,6 +480,11 @@
     setView("archives");
   }
 
+  function setCollectionFilter(collectionId: string) {
+    selectedCollectionId = collectionId;
+    setView("archives");
+  }
+
   function setPresentationMode(mode: PresentationMode) {
     if (view === "pages") {
       pagePresentationMode = mode;
@@ -448,6 +497,7 @@
   function clearFilters() {
     search = "";
     selectedTagId = ALL_TAGS;
+    selectedCollectionId = ALL_COLLECTIONS;
     filterRules = [];
     filterOpen = false;
   }
@@ -518,34 +568,6 @@
     void handleRoute();
   }
 
-  function toggleDetailsTag(tagId: string) {
-    detailsTagIds = detailsTagIds.includes(tagId)
-      ? detailsTagIds.filter((id) => id !== tagId)
-      : [...detailsTagIds, tagId];
-  }
-
-  function addDetailsAdHocTag(event: SubmitEvent) {
-    event.preventDefault();
-    const name = detailsNewTagName.trim();
-    if (!name) {
-      return;
-    }
-
-    const existingTag = tags.find((tag) => tag.name.toLowerCase() === name.toLowerCase());
-    if (existingTag) {
-      if (!detailsTagIds.includes(existingTag.id)) {
-        detailsTagIds = [...detailsTagIds, existingTag.id];
-      }
-    } else if (!detailsAdHocTagNames.some((tagName) => tagName.toLowerCase() === name.toLowerCase())) {
-      detailsAdHocTagNames = [...detailsAdHocTagNames, name];
-    }
-    detailsNewTagName = "";
-  }
-
-  function removeDetailsAdHocTag(name: string) {
-    detailsAdHocTagNames = detailsAdHocTagNames.filter((tagName) => tagName !== name);
-  }
-
   function applyArchiveUpdate(updated: ArchiveRecord) {
     archives = archives.map((archive) => (archive.id === updated.id ? updated : archive));
     indexedPages = indexedPages.map((entry) =>
@@ -553,9 +575,15 @@
     );
     if (detailsArchive?.id === updated.id) {
       detailsArchive = updated;
-      detailsTagIds = updated.tags.map((tag) => tag.id);
-      detailsAdHocTagNames = [];
-      detailsNewTagName = "";
+    }
+  }
+
+  async function onMetadataSaved(updated: ArchiveRecord) {
+    applyArchiveUpdate(updated);
+    try {
+      await refreshTaxonomyMetadata();
+    } catch (err) {
+      error = errorMessage(err);
     }
   }
 
@@ -614,22 +642,30 @@
     {/if}
     <Sidebar
       {menuOpen}
+      backgroundInert={!!detailsArchive}
       {view}
       {tags}
+      {collections}
+      {collectionError}
       {uploading}
       bind:dragging
       bind:newTagName
       {selectedTagId}
+      {selectedCollectionId}
       {setView}
       {setTagFilter}
+      {setCollectionFilter}
       {allowDrop}
       {dropFile}
       {createTagFromInput}
       {removeTag}
+      {createCollectionFromInput}
+      {renameCollectionInSidebar}
+      {removeCollection}
       {closeMenu}
     />
 
-    <section class="content-shell" inert={menuOpen}>
+    <section class="content-shell" inert={menuOpen || !!detailsArchive}>
       <header class="command-bar">
         <button bind:this={menuTrigger} class="mobile-menu-button control-icon" type="button" aria-label="Open navigation" aria-expanded={menuOpen} onclick={openMenu}><Menu size={19} aria-hidden="true" /></button>
         <span class="mobile-brand"><span class="wordmark-slashes" aria-hidden="true">//</span> Web Museum</span>
@@ -638,7 +674,7 @@
           <button class="theme-toggle control-icon" type="button" aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} title={theme === "dark" ? "Light theme" : "Dark theme"} onclick={toggleTheme}>{#if theme === "dark"}<Sun size={18} aria-hidden="true" />{:else}<Moon size={18} aria-hidden="true" />{/if}</button>
           <a class="secondary-button" href="/dev-ca.pem" download="web-library-dev-ca.pem">Download CA</a>
           <label class="primary-button">
-            <input type="file" accept=".wacz,application/wacz,application/zip" disabled={uploading} onchange={chooseFile} />
+            <input type="file" aria-label="Upload WACZ, WARC, or HTML archive" accept=".wacz,.warc,.warc.gz,.html,.htm,application/wacz,application/warc,application/zip,application/gzip,text/html" disabled={uploading} onchange={chooseFile} />
             <Upload size={16} aria-hidden="true" /><span>{uploading ? "Uploading..." : "Upload"}</span>
           </label>
         </div>
@@ -772,19 +808,14 @@
     {#if detailsArchive}
       <DetailsPanel
         archive={detailsArchive}
+        returnFocus={detailsReturnFocus}
         pages={detailsPages}
         {tags}
+        {collections}
         loading={detailsLoading}
-        {tagsSaving}
-        tagIds={detailsTagIds}
-        adHocTagNames={detailsAdHocTagNames}
-        bind:newTagName={detailsNewTagName}
         {closeDetails}
         openArchive={openDetailsArchive}
-        saveTags={saveArchiveTags}
-        addAdHocTag={addDetailsAdHocTag}
-        toggleTag={toggleDetailsTag}
-        removeAdHocTag={removeDetailsAdHocTag}
+        {onMetadataSaved}
       />
     {/if}
   </main>

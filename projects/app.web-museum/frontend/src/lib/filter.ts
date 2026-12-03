@@ -1,17 +1,19 @@
 import { pageLabel, parseTimestamp, urlHostname, urlPath } from "./format";
-import { ALL_TAGS, filterKind, isFilterRuleActive, type FilterField, type FilterRule, type IndexedPage } from "./model";
-import type { ArchiveRecord, TagRecord } from "./types";
+import { ALL_COLLECTIONS, ALL_TAGS, filterKind, isFilterRuleActive, type FilterField, type FilterRule, type IndexedPage } from "./model";
+import type { ArchiveRecord, CollectionRecord, TagRecord } from "./types";
 
 export type FilterContext = {
   search: string;
   selectedTagId: string;
+  selectedCollectionId: string;
   tags: TagRecord[];
+  collections: CollectionRecord[];
   filterRules: FilterRule[];
   indexedPages: IndexedPage[];
 };
 
 export function archiveMatchesCurrentFilters(archive: ArchiveRecord, context: FilterContext) {
-  if (!archiveVisible(archive, context.selectedTagId)) {
+  if (!archiveVisible(archive, context.selectedTagId, context.selectedCollectionId)) {
     return false;
   }
   if (archiveMatchesSearchAndRules(archive, context)) {
@@ -21,7 +23,7 @@ export function archiveMatchesCurrentFilters(archive: ArchiveRecord, context: Fi
 }
 
 export function pageEntryMatchesCurrentFilters(entry: IndexedPage, context: FilterContext) {
-  return archiveVisible(entry.archive, context.selectedTagId) && pageMatchesSearchAndRules(entry, context);
+  return archiveVisible(entry.archive, context.selectedTagId, context.selectedCollectionId) && pageMatchesSearchAndRules(entry, context);
 }
 
 export function matchingPagesForArchive(archive: ArchiveRecord, context: FilterContext) {
@@ -33,7 +35,7 @@ export function matchingPagesForArchive(archive: ArchiveRecord, context: FilterC
     .slice(0, 5);
 }
 
-export function activeFilterLabel(search: string, selectedTagId: string, tags: TagRecord[], filterRules: FilterRule[]) {
+export function activeFilterLabel(search: string, selectedTagId: string, tags: TagRecord[], filterRules: FilterRule[], selectedCollectionId: string, collections: CollectionRecord[]) {
   const parts = [];
   if (search.trim()) {
     parts.push("search");
@@ -44,6 +46,10 @@ export function activeFilterLabel(search: string, selectedTagId: string, tags: T
       parts.push(`#${tag.name}`);
     }
   }
+  if (selectedCollectionId !== ALL_COLLECTIONS) {
+    const collection = collections.find((item) => item.id === selectedCollectionId);
+    if (collection) parts.push(collection.name);
+  }
   const activeRules = filterRules.filter(isFilterRuleActive);
   if (activeRules.length > 0) {
     parts.push(`${activeRules.length} ${activeRules.length === 1 ? "rule" : "rules"}`);
@@ -51,8 +57,9 @@ export function activeFilterLabel(search: string, selectedTagId: string, tags: T
   return parts.length > 0 ? parts.join(" - ") : "";
 }
 
-function archiveVisible(archive: ArchiveRecord, selectedTagId: string) {
-  return selectedTagId === ALL_TAGS || archive.tags.some((tag) => tag.id === selectedTagId);
+function archiveVisible(archive: ArchiveRecord, selectedTagId: string, selectedCollectionId: string) {
+  return (selectedTagId === ALL_TAGS || archive.tags.some((tag) => tag.id === selectedTagId)) &&
+    (selectedCollectionId === ALL_COLLECTIONS || (archive.collections ?? []).some((collection) => collection.id === selectedCollectionId));
 }
 
 function archiveMatchesSearchAndRules(archive: ArchiveRecord, context: FilterContext) {
@@ -86,6 +93,8 @@ function archiveMatchesSearch(archive: ArchiveRecord, term: string) {
     archive.title,
     archive.original_url,
     archive.source_filename,
+    archive.summary,
+    ...(archive.collections ?? []).map((collection) => collection.name),
     ...archive.tags.map((tag) => tag.name)
   ]
     .filter(Boolean)
@@ -105,6 +114,8 @@ function pageMatchesSearch(entry: IndexedPage, term: string) {
     entry.archive.title,
     entry.archive.original_url,
     entry.archive.source_filename,
+    entry.archive.summary,
+    ...(entry.archive.collections ?? []).map((collection) => collection.name),
     ...entry.archive.tags.map((tag) => tag.name)
   ]
     .filter(Boolean)

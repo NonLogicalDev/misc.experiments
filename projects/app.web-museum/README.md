@@ -1,14 +1,15 @@
-# Web Library POC
+# Web Museum
 
-A single-binary Rust proof of concept for storing WACZ files on disk, indexing their first recorded page in SQLite, and replaying them through an embedded web UI.
+A Rust application for storing and browsing web archives. It supports WACZ, WARC (`.warc` and `.warc.gz`), and self-contained HTML, including ordinary and compressed SingleFile exports.
 
 ## Current Shape
 
 - Rust/Axum HTTPS server.
 - SQLite metadata database at `<data-dir>/library.sqlite3`.
-- WACZ files stored at `<data-dir>/archives/<archive-id>.wacz`.
-- Multipart upload API with WACZ metadata extraction from `datapackage.json` and `pages/pages.jsonl`.
-- Byte-range WACZ serving at `/api/archives/:id/file`, which ReplayWeb.page needs for efficient archive reads.
+- Archives stored without modifying their bytes under `<data-dir>/archives/`, with format inferred from the saved extension. Existing WACZ databases need no migration.
+- Multipart upload API indexes WACZ metadata, WARC HTML responses and revisits, and HTML titles and SingleFile source metadata.
+- The archive details editor stores an optional Markdown summary, a display-title override, tags, and membership in any number of collections. Reindexing preserves user metadata and the original captured title.
+- Byte-range archive downloads at `/api/archives/:id/file`; extension-bearing WARC replay routes allow ReplayWeb.page to detect both WARC variants.
 - Svelte frontend source under `frontend/src`.
 - Embedded `frontend/dist` assets so the Rust binary can serve the app without a separate frontend server.
 
@@ -83,6 +84,10 @@ just run
 
 The ReplayWeb.page runtime is currently vendored into `frontend/public/replay-web-page` and copied into `frontend/dist/replay-web-page` for embedding. See `THIRD_PARTY.md`.
 
+HTML is displayed in a sandbox with scripts disabled and external subresources blocked by Content Security Policy. This preserves embedded content in ordinary SingleFile pages while preventing saved scripts from accessing the app. Compressed SingleFile ZIP/HTML pages are read directly from their ZIP entries, so their self-extracting scripts do not need to run; individual embedded ZIP resources are limited to 64 MiB. Pages that depend on JavaScript or resources missing from the capture may not render fully. The original file is available unchanged through Download.
+
+WARC files are scanned for HTML page records during import. ReplayWeb.page also indexes a WARC on first replay, which can take longer and use more browser storage than WACZ.
+
 ## Useful Commands
 
 ```sh
@@ -103,6 +108,6 @@ The app is designed for a simple container later:
 
 ## Archive thumbnails
 
-The optional thumbnail worker in `thumbnail-worker/` replays the first recorded page of each archive in headless Chromium and stores generated PNG files in the shared `thumbnails` directory. It backfills existing archives, processes one at a time, and retries failed captures after 15 minutes. Files are keyed by the archive's SHA-256; the app serves them at `/api/archives/<id>/thumbnail` once ready, and returns 404 while unavailable. Archives without a page URL are skipped.
+The optional thumbnail worker in `thumbnail-worker/` renders the first recorded page of each archive in headless Chromium and stores generated PNG files in the shared `thumbnails` directory. It backfills existing archives, processes one at a time, and retries failed captures after 15 minutes. Files are keyed by the archive's SHA-256; the app serves them at `/api/archives/<id>/thumbnail` once ready, and returns 404 while unavailable. HTML archives can be rendered without a source URL; WARC and WACZ archives need a recorded page URL for a thumbnail.
 
 `deploy/compose.yaml` gives the worker its own internal network and shares only the thumbnail directory with it. Its browser uses a local proxy that permits read-only access to the selected archive and replay assets. Thumbnail rendering is derived from the archive and may be incomplete when the original capture lacks resources. The worker does not need direct internet access. The example binds the main app to HTTP inside its private network; standalone HTTPS deployments must configure a suitable internal HTTP listener to use the worker.

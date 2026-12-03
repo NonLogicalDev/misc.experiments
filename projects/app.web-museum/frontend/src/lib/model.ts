@@ -24,6 +24,7 @@ export type FilterRule = {
 };
 
 export const ALL_TAGS = "all";
+export const ALL_COLLECTIONS = "all";
 
 export const filterFields: { value: FilterField; label: string; kind: FilterKind }[] = [
   { value: "name", label: "Name", kind: "text" },

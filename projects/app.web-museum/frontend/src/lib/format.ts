@@ -96,7 +96,7 @@ export function urlPath(value: string | null | undefined) {
 }
 
 export function pageLabel(page: ArchivePage) {
-  return page.title?.trim() || titleFromUrl(page.url);
+  return page.title?.trim() || titleFromUrl(page.url) || "Untitled page";
 }
 
 export function titleFromUrl(value: string) {

@@ -6,9 +6,18 @@ use axum::{
 use include_dir::{include_dir, Dir};
 
 static DIST: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/frontend/dist");
+const REPLAY_BOOTSTRAP: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><script src=\"/replay-web-page/ui.js\"></script></head><body><replay-app-main></replay-app-main></body></html>";
 
 pub async fn serve(uri: Uri) -> Response {
     let request_path = uri.path().trim_start_matches('/');
+    if matches!(
+        request_path,
+        "replay-web-page" | "replay-web-page/" | "replay-web-page/index.html"
+    ) {
+        // Before the replay service worker takes control, its scope needs the
+        // real replay bootstrap rather than the museum's SPA fallback.
+        return asset_response("index.html", REPLAY_BOOTSTRAP.as_bytes());
+    }
     let asset_path = if request_path.is_empty() {
         "index.html"
     } else {
@@ -52,4 +61,18 @@ fn asset_response(path: &str, bytes: &'static [u8]) -> Response {
     }
 
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{body::to_bytes, http::Uri};
+
+    #[tokio::test]
+    async fn cold_replay_scope_serves_the_replay_bootstrap() {
+        let response = super::serve(Uri::from_static("/replay-web-page/")).await;
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("<replay-app-main>"));
+        assert!(!body.contains("id=\"app\""));
+    }
 }

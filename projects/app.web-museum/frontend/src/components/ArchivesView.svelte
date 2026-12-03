@@ -43,7 +43,7 @@
 {:else if archivesLength === 0}
   <section class="empty-panel">
     <h2>No archives yet</h2>
-    <p>Upload a WACZ file to start.</p>
+    <p>Upload a WACZ, WARC, or HTML file to start.</p>
   </section>
 {:else if filteredArchives.length === 0}
   <section class="empty-panel">

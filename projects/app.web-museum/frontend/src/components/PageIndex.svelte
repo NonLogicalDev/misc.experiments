@@ -36,7 +36,7 @@
 <section class="section-title">
   <div>
     <h2>Page Index</h2>
-    <p>Routes and entry points discovered in WACZ indexes</p>
+    <p>Pages and entry points in your archives</p>
   </div>
   <span>{filteredPages.length} pages</span>
 </section>
@@ -46,7 +46,7 @@
 {:else if archivesLength === 0}
   <section class="empty-panel">
     <h2>No pages yet</h2>
-    <p>Upload a WACZ file to index its recorded pages.</p>
+    <p>Upload an archive to index its recorded pages.</p>
   </section>
 {:else if indexedPagesLength === 0}
   <section class="empty-panel">
@@ -76,7 +76,7 @@
               </div>
               <div class="page-index-main">
                 <strong>{pageLabel(entry.page)}</strong>
-                <span>{entry.page.url}</span>
+                <span>{entry.page.url || "Local file"}</span>
                 <small>{entry.archive.title} &middot; {hostname(entry.page.url)} &middot; {formatDate(entry.page.captured_at ?? entry.archive.captured_at ?? entry.archive.created_at)}</small>
               </div>
               <div class="page-index-actions">

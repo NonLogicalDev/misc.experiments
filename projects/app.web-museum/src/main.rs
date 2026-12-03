@@ -1,3 +1,4 @@
+mod archive;
 mod config;
 mod db;
 mod routes;
@@ -89,7 +90,8 @@ async fn reindex_archives(state: &AppState) -> anyhow::Result<()> {
     for archive in archives {
         let path = state.archive_dir.join(&archive.file_name);
         let archive_id = archive.id.clone();
-        let inspected = tokio::task::spawn_blocking(move || wacz::inspect_wacz(&path))
+        let format = archive.format;
+        let inspected = tokio::task::spawn_blocking(move || crate::archive::inspect(&path, format))
             .await
             .map_err(anyhow::Error::from)?;
 
@@ -99,7 +101,7 @@ async fn reindex_archives(state: &AppState) -> anyhow::Result<()> {
                 tracing::warn!(
                     archive_id = %archive_id,
                     error = ?err,
-                    "failed to reindex WACZ archive"
+                    "failed to reindex archive"
                 );
                 continue;
             }
@@ -109,7 +111,14 @@ async fn reindex_archives(state: &AppState) -> anyhow::Result<()> {
             .title
             .clone()
             .filter(|title| !title.trim().is_empty())
-            .unwrap_or_else(|| archive.title.clone());
+            // `archive.title` can be a user override. Reindex must preserve the
+            // captured title beneath it when a format has no title metadata.
+            .unwrap_or_else(|| {
+                archive
+                    .original_title
+                    .clone()
+                    .unwrap_or_else(|| archive.title.clone())
+            });
         let original_url = inspected
             .original_url
             .as_deref()
@@ -154,5 +163,68 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => {},
         _ = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{reindex_archives, AppState};
+    use crate::{
+        archive::ArchiveFormat,
+        db::{ArchiveMetadataUpdate, ArchiveRecord, Database},
+    };
+
+    #[tokio::test]
+    async fn reindex_does_not_replace_captured_title_with_user_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState {
+            db: Database::open(&dir.path().join("library.db")).unwrap(),
+            archive_dir: dir.path().to_owned(),
+            thumbnail_dir: dir.path().to_owned(),
+            dev_ca_path: None,
+            max_upload_bytes: 1000,
+        };
+        std::fs::write(
+            dir.path().join("sample.html"),
+            "<!doctype html><body>Saved</body>",
+        )
+        .unwrap();
+        let archive = ArchiveRecord {
+            id: "archive-1".into(),
+            title: "Captured title".into(),
+            original_title: None,
+            original_url: None,
+            captured_at: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            source_filename: "sample.html".into(),
+            file_name: "sample.html".into(),
+            format: ArchiveFormat::Html,
+            size_bytes: 30,
+            sha256: "a".repeat(64),
+            page_count: 1,
+            tags: vec![],
+            collections: vec![],
+            summary: String::new(),
+        };
+        state.db.insert_archive(&archive).unwrap();
+        state
+            .db
+            .update_archive_metadata(
+                &archive.id,
+                &ArchiveMetadataUpdate {
+                    title: Some("My title"),
+                    summary: "",
+                    tag_ids: &[],
+                    tag_names: &[],
+                    collection_ids: &[],
+                    collection_names: &[],
+                    created_at: "2026-01-01T00:00:00Z",
+                },
+            )
+            .unwrap();
+        reindex_archives(&state).await.unwrap();
+        let reread = state.db.get_archive(&archive.id).unwrap().unwrap();
+        assert_eq!(reread.title, "My title");
+        assert_eq!(reread.original_title.as_deref(), Some("Captured title"));
     }
 }

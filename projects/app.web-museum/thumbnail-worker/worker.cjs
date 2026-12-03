@@ -25,19 +25,15 @@ function proxyServer() {
       url.pathname === `/archives/${currentArchiveId}` ||
       url.pathname === `/api/archives/${currentArchiveId}` ||
       url.pathname === `/api/archives/${currentArchiveId}/file` ||
+      url.pathname === `/api/archives/${currentArchiveId}/content` ||
+      url.pathname.startsWith(`/api/archives/${currentArchiveId}/content/`) ||
+      url.pathname === `/api/archives/${currentArchiveId}/replay.warc` ||
+      url.pathname === `/api/archives/${currentArchiveId}/replay.warc.gz` ||
       url.pathname.startsWith('/assets/') || url.pathname.startsWith('/replay-web-page/')
     );
     if (url.origin !== origin || req.method !== 'GET' || !allowedPath) {
       if (process.env.WEB_LIBRARY_THUMBNAIL_DEBUG) console.error(`blocked ${req.method} ${url.origin}${url.pathname}`);
       res.writeHead(403).end(); return;
-    }
-    // The host's SPA fallback serves its main app at this directory if replay's
-    // service worker hasn't intercepted the frame navigation. Serve the same
-    // minimal replay shell that ReplayWeb.page's serveIndex mode generates.
-    if (url.pathname === '/replay-web-page/' || url.pathname === '/replay-web-page/index.html') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end('<!doctype html><html><head><script src="./ui.js"></script></head><body><replay-app-main></replay-app-main></body></html>');
-      return;
     }
     const upstream = http.request({ hostname: upstreamHost, port, path: url.pathname + url.search,
       method: 'GET', headers: { ...req.headers, host: `127.0.0.1:${port}` } }, response => {
@@ -63,6 +59,16 @@ async function capture(proxy, archive, dir) {
     if (process.env.WEB_LIBRARY_THUMBNAIL_DEBUG) {
       page.on('console', message => console.error(`browser ${message.type()}: ${message.text()}`));
       page.on('requestfailed', request => console.error(`browser request failed: ${request.url()} ${request.failure()?.errorText}`));
+    }
+    const temp = path.join(dir, `${archive.sha256}.${process.pid}.tmp`);
+    if (archive.format === 'html') {
+      await page.goto(`${origin}/api/archives/${encodeURIComponent(archive.id)}/content`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      await page.waitForTimeout(3_000);
+      try {
+        await page.screenshot({ path: temp, type: 'png', timeout: 20_000 });
+        await fs.rename(temp, path.join(dir, `${archive.sha256}.png`));
+      } finally { await fs.rm(temp, { force: true }); }
+      return;
     }
     await page.goto(`${origin}/archives/${encodeURIComponent(archive.id)}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
     // The iframe can load the SPA fallback before its replay service worker is
@@ -94,7 +100,6 @@ async function capture(proxy, archive, dir) {
       await page.waitForTimeout(250);
     }
     await page.waitForTimeout(5_000);
-    const temp = path.join(dir, `${archive.sha256}.${process.pid}.tmp`);
     try {
       await replay.screenshot({ path: temp, type: 'png', timeout: 20_000 });
       await fs.rename(temp, path.join(dir, `${archive.sha256}.png`));
@@ -117,7 +122,7 @@ async function main() {
         const response = await fetch(`http://${upstreamHost}:${port}/api/archives`);
         if (!response.ok) throw new Error(`archive listing returned ${response.status}`);
         for (const archive of await response.json()) {
-          if (!/^[0-9a-f]{64}$/.test(archive.sha256) || !archive.original_url) continue;
+          if (!/^[0-9a-f]{64}$/.test(archive.sha256) || (archive.format !== 'html' && !archive.original_url)) continue;
           const file = path.join(dir, `${archive.sha256}.png`);
           if (await fs.stat(file).catch(() => null)) continue;
           if ((retryTimes.get(archive.sha256) || 0) > Date.now()) continue;

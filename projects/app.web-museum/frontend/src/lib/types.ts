@@ -1,6 +1,8 @@
 export type ArchiveRecord = {
   id: string;
+  format: "wacz" | "warc" | "warc.gz" | "html";
   title: string;
+  original_title: string | null;
   original_url: string | null;
   captured_at: string | null;
   created_at: string;
@@ -10,6 +12,8 @@ export type ArchiveRecord = {
   sha256: string;
   page_count: number;
   tags: TagSummary[];
+  summary: string;
+  collections: CollectionSummary[];
 };
 
 export type ArchivePage = {
@@ -30,4 +34,13 @@ export type TagRecord = {
 export type TagSummary = {
   id: string;
   name: string;
+};
+
+export type CollectionSummary = {
+  id: string;
+  name: string;
+};
+
+export type CollectionRecord = CollectionSummary & {
+  archive_count: number;
 };
