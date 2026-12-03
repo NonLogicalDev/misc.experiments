@@ -258,12 +258,13 @@
   textarea { resize:vertical; min-height:128px; line-height:1.5; }
   fieldset { border:0; padding:0; margin:0; display:grid; gap:8px; min-width:0; }
   legend { padding:0; margin-bottom:8px; }
-  .choices,.display-chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .choices,.display-chips { display:flex; gap:6px; flex-wrap:wrap; min-width:0; max-width:100%; }
   .choices:empty { display:none; }
-  .choices label,.pending,.display-chips span { display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:4px 9px; border:1px solid var(--museum-line); border-radius:6px; color:var(--museum-muted); background:transparent; font-size:.8rem; }
+  .choices label,.pending,.display-chips span { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; min-height:30px; padding:4px 9px; border:1px solid var(--museum-line); border-radius:6px; color:var(--museum-muted); background:transparent; font-size:.8rem; overflow-wrap:anywhere; }
+  .choices label span { min-width:0; overflow-wrap:anywhere; }
   .choices label { cursor:pointer; }
   .choices label.selected,.pending { color:var(--museum-text); background:var(--museum-selected); }
-  .choices label input { margin:0; accent-color:var(--museum-action); }
+  .choices label input { flex:none; margin:0; accent-color:var(--museum-action); }
   .add-row { display:flex; align-items:stretch; gap:8px; }
   .add-row input { padding:7px 10px; }
   .add-row button { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }

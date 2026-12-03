@@ -1,6 +1,6 @@
 services:
   web-museum:
-    image: ghcr.io/nonlogicaldev/web-museum:0.1.8
+    image: ghcr.io/nonlogicaldev/web-museum:0.1.9
     restart: unless-stopped
     environment:
       WEB_LIBRARY_HTTP: "true"

@@ -719,7 +719,7 @@
           <span>{viewSubtitle}{filterLabel ? ` · Filtered by ${filterLabel}` : ""}</span>
         </div>
         <div class="page-heading-actions">
-          <button class:active={filterOpen} class="filter-trigger secondary-button" type="button" aria-expanded={filterOpen} onclick={() => (filterOpen = !filterOpen)}>
+          <button class:active={filterOpen} class="filter-trigger secondary-button" type="button" aria-label={activeFilterCount ? `Filter, ${activeFilterCount} active` : "Filter"} aria-expanded={filterOpen} onclick={() => (filterOpen = !filterOpen)}>
             <SlidersHorizontal size={16} aria-hidden="true" /><span>Filter</span>{#if activeFilterCount > 0}<span class="filter-count">{activeFilterCount}</span>{/if}
           </button>
             <div class="view-toggle" aria-label="Presentation mode">

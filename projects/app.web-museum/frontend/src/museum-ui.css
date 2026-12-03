@@ -132,8 +132,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .archive-url { max-width:100%; color:var(--museum-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .archive-format, .tag-pill { display:inline-flex; align-items:center; min-height:20px; padding:1px 7px !important; border:1px solid var(--museum-line); border-radius:5px; color:var(--museum-muted); background:var(--museum-surface); font-size:.65rem; font-weight:650; }
 .archive-format { color:var(--museum-text); background:var(--museum-selected); }
-.archive-card-tags { display:inline-flex; flex-wrap:wrap; gap:5px; }
-.archive-card-tags:empty { display:none; }
+.archive-footer > .archive-card-tags { display:inline-flex; flex-wrap:wrap; gap:5px; min-width:0; max-width:100%; overflow:visible; white-space:normal; }
+.archive-card-tags .tag-pill { height:auto; min-width:0; max-width:100%; line-height:1.25; overflow-wrap:anywhere; }
+.archive-footer > .archive-card-tags:empty { display:none; }
 .archive-more, .archive-list .archive-more { position:relative; flex:none; inset:auto; margin-top:-5px; }
 .archive-more summary { display:grid; place-items:center; width:32px; height:32px; padding:0; border-radius:6px; color:var(--museum-muted); list-style:none; cursor:pointer; }
 .archive-more summary::-webkit-details-marker { display:none; }
