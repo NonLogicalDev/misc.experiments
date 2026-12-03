@@ -43,6 +43,10 @@ impl Config {
         self.data_dir.join("archives")
     }
 
+    pub fn thumbnail_dir(&self) -> PathBuf {
+        self.data_dir.join("thumbnails")
+    }
+
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join("library.sqlite3")
     }
@@ -78,6 +82,9 @@ impl Config {
     pub fn ensure_dirs(&self) -> anyhow::Result<()> {
         std::fs::create_dir_all(self.archive_dir())
             .with_context(|| format!("create {}", self.archive_dir().display()))?;
+
+        std::fs::create_dir_all(self.thumbnail_dir())
+            .with_context(|| format!("create {}", self.thumbnail_dir().display()))?;
 
         if !self.http {
             if let Some(parent) = self.resolved_tls_cert_path().parent() {

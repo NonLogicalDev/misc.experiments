@@ -3,7 +3,6 @@
   import type { IndexedPage, PresentationMode } from "../lib/model";
   import type { ArchivePage, ArchiveRecord } from "../lib/types";
   import ArchiveCard from "./ArchiveCard.svelte";
-  import ArchiveTable from "./ArchiveTable.svelte";
 
   let {
     loading,
@@ -32,10 +31,9 @@
   );
 </script>
 
-<section class="section-title">
+<section class="section-title archives-count">
   <div>
-    <h2>All Archives</h2>
-    <p>Every uploaded WACZ snapshot</p>
+    <h2>Archives</h2>
   </div>
   <span>{filteredArchives.length} archives</span>
 </section>
@@ -52,15 +50,6 @@
     <h2>No matches</h2>
     <p>Try a shorter search term or clear filters.</p>
   </section>
-{:else if presentationMode === "table"}
-  <ArchiveTable
-    archives={filteredArchives}
-    {matchingPagesForArchive}
-    {openArchive}
-    {openIndexedPage}
-    {openDetails}
-    {removeArchive}
-  />
 {:else}
   <div class="chronology-stack">
     {#each archiveGroups as group}
@@ -69,7 +58,7 @@
           <h3>{group.label}</h3>
           <span>{group.items.length}</span>
         </header>
-        <div class="archive-grid">
+        <div class:archive-list={presentationMode === "table"} class="archive-grid">
           {#each group.items as archive}
             <ArchiveCard
               {archive}

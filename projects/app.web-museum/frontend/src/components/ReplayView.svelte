@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowLeft, Download } from "@lucide/svelte";
   import type { ArchiveRecord } from "../lib/types";
 
   let {
@@ -20,7 +21,7 @@
 
 <main class="replay-shell">
   <header class="replay-bar">
-    <button class="icon-button" type="button" title="Back to library" onclick={goHome}>&larr;</button>
+    <button class="icon-button" type="button" aria-label="Back to library" title="Back to library" onclick={goHome}><ArrowLeft size={17} aria-hidden="true" /></button>
     <div class="replay-title">
       <strong>{activeArchive?.title ?? "Archive"}</strong>
       <span>{replayUrl ?? activeArchive?.source_filename ?? ""}</span>
@@ -28,7 +29,7 @@
     <div class="top-actions">
       <a class="secondary-button" href="/dev-ca.pem" download="web-library-dev-ca.pem">Download CA</a>
       {#if activeArchive}
-        <a class="secondary-button" href={`/api/archives/${activeArchive.id}/file`} download={activeArchive.source_filename}>Download</a>
+        <a class="secondary-button" href={`/api/archives/${activeArchive.id}/file`} download={activeArchive.source_filename}><Download size={15} aria-hidden="true" /> Download</a>
       {/if}
     </div>
   </header>

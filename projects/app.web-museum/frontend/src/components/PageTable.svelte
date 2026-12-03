@@ -26,7 +26,9 @@
   }
 </script>
 
-<section class="table-shell" aria-label="Pages table">
+<p class="table-scroll-hint">Scroll horizontally to see all columns</p>
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (The scroll region must be keyboard-focusable.) -->
+<section class="table-shell" aria-label="Pages table, scroll horizontally for more columns" tabindex="0">
   <table class="data-table">
     <thead>
       <tr>

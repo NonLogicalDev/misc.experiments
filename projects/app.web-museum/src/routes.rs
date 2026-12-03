@@ -38,6 +38,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/archives/:id/pages", get(list_archive_pages))
         .route("/api/archives/:id/file", get(serve_wacz).head(serve_wacz))
+        .route("/api/archives/:id/thumbnail", get(serve_thumbnail))
         .route("/api/tags", get(list_tags).post(create_tag))
         .route(
             "/api/tags/:id",
@@ -51,6 +52,36 @@ pub fn router(state: AppState) -> Router {
 
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse { ok: true })
+}
+
+async fn serve_thumbnail(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let record = state
+        .db
+        .get_archive(&id)?
+        .ok_or_else(|| ApiError::not_found("archive not found"))?;
+    if record.sha256.len() != 64 || !record.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ApiError::not_found("thumbnail not available"));
+    }
+    let path = state.thumbnail_dir.join(format!("{}.png", record.sha256));
+    let body = fs::read(path).await.map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            ApiError::not_found("thumbnail not ready")
+        } else {
+            ApiError::from(err)
+        }
+    })?;
+    let mut response = Response::new(Body::from(body));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=3600"),
+    );
+    Ok(response)
 }
 
 async fn list_archives(
@@ -558,5 +589,65 @@ mod tests {
     fn parse_range_rejects_unsatisfiable_ranges() {
         let header = HeaderValue::from_static("bytes=120-130");
         assert!(parse_range(Some(&header), 100).is_err());
+    }
+
+    #[tokio::test]
+    async fn thumbnail_requires_a_known_archive_and_a_generated_file() {
+        use crate::{
+            db::{ArchiveRecord, Database},
+            AppState,
+        };
+        use axum::{
+            extract::{Path, State},
+            http::StatusCode,
+        };
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+        let db = Database::open(&dir.path().join("library.db")).unwrap();
+        let sha = "a".repeat(64);
+        db.insert_archive(&ArchiveRecord {
+            id: "archive-1".to_owned(),
+            title: "Example".to_owned(),
+            original_url: Some("https://example.test".to_owned()),
+            captured_at: None,
+            created_at: "2026-12-02T00:00:00Z".to_owned(),
+            source_filename: "example.wacz".to_owned(),
+            file_name: "example.wacz".to_owned(),
+            size_bytes: 1,
+            sha256: sha.clone(),
+            page_count: 1,
+            tags: Vec::new(),
+        })
+        .unwrap();
+        let state = AppState {
+            db,
+            archive_dir: dir.path().to_owned(),
+            thumbnail_dir: dir.path().to_owned(),
+            dev_ca_path: None,
+            max_upload_bytes: 100,
+        };
+        assert_eq!(
+            super::serve_thumbnail(State(state.clone()), Path("missing".into()))
+                .await
+                .err()
+                .unwrap()
+                .status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            super::serve_thumbnail(State(state.clone()), Path("archive-1".into()))
+                .await
+                .err()
+                .unwrap()
+                .status,
+            StatusCode::NOT_FOUND
+        );
+        std::fs::write(dir.path().join(format!("{sha}.png")), b"image").unwrap();
+        let response = super::serve_thumbnail(State(state), Path("archive-1".into()))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers().get("content-type").unwrap(), "image/png");
     }
 }

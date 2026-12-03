@@ -7,3 +7,5 @@ const app = mount(App, {
 });
 
 export default app;
+
+import "./museum-ui.css";

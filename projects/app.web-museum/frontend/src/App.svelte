@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { Grid2X2, List, Menu, Moon, RotateCw, Search, SlidersHorizontal, Sun, Upload, X } from "@lucide/svelte";
   import ArchivesView from "./components/ArchivesView.svelte";
   import DashboardView from "./components/DashboardView.svelte";
   import DetailsPanel from "./components/DetailsPanel.svelte";
@@ -29,6 +30,7 @@
   import {
     ALL_TAGS,
     defaultOperatorForField,
+    isFilterRuleActive,
     type FilterRule,
     type IndexedPage,
     type LibraryView,
@@ -54,6 +56,51 @@
   let dragging = $state(false);
   let error = $state("");
   let search = $state("");
+  let searchOpen = $state(false);
+  let searchInput = $state<HTMLInputElement | undefined>(undefined);
+  let searchTrigger = $state<HTMLButtonElement | undefined>(undefined);
+  let menuTrigger = $state<HTMLButtonElement | undefined>(undefined);
+  let searchSelection = $state(0);
+  function showSearch() {
+    if (menuOpen) closeMenu();
+    searchOpen = true;
+    searchSelection = 0;
+    requestAnimationFrame(() => searchInput?.focus());
+  }
+  function closeSearch() {
+    searchOpen = false;
+    requestAnimationFrame(() => searchTrigger?.focus());
+  }
+  function openMenu() {
+    menuOpen = true;
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".sidebar-close")?.focus());
+  }
+  function closeMenu() {
+    if (!menuOpen) return;
+    menuOpen = false;
+    requestAnimationFrame(() => menuTrigger?.focus());
+  }
+  function handleSearchKeys(event: KeyboardEvent) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); showSearch(); }
+    else if (event.key === "Escape" && searchOpen) { event.preventDefault(); closeSearch(); }
+    else if (event.key === "Escape" && menuOpen) { event.preventDefault(); closeMenu(); }
+    else if (searchOpen && (event.key === "ArrowDown" || event.key === "ArrowUp") && searchResults.length) {
+      event.preventDefault();
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      searchSelection = (searchSelection + offset + searchResults.length) % searchResults.length;
+      document.getElementById(`search-result-${searchSelection}`)?.scrollIntoView({ block: "nearest" });
+    } else if (searchOpen && event.key === "Enter" && document.activeElement === searchInput && searchResults.length) {
+      event.preventDefault();
+      openSearchResult(searchSelection);
+    } else if ((menuOpen || searchOpen) && event.key === "Tab") {
+      const container = searchOpen ? ".search-dialog" : ".sidebar";
+      const items = Array.from(document.querySelectorAll<HTMLElement>(`${container} button:not([disabled]), ${container} input:not([disabled])`)).filter((item) => item.getClientRects().length);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
+  }
   let filterOpen = $state(false);
   let filterRules = $state<FilterRule[]>([]);
   let newTagName = $state("");
@@ -62,7 +109,14 @@
   let detailsAdHocTagNames = $state<string[]>([]);
   let detailsNewTagName = $state("");
   let pagesLoadedFor = $state("");
-  let archivePresentationMode = $state<PresentationMode>("cards");
+  let archivePresentationMode = $state<PresentationMode>(localStorage.getItem("museum.archiveView") === "table" ? "table" : "cards");
+  let theme = $state<"light" | "dark">(localStorage.getItem("museum.theme") === "light" ? "light" : "dark");
+
+  function toggleTheme() {
+    theme = theme === "dark" ? "light" : "dark";
+    localStorage.setItem("museum.theme", theme);
+    document.documentElement.dataset.theme = theme;
+  }
   let pagePresentationMode = $state<PresentationMode>("cards");
   let view = $state<LibraryView>(parseView(window.location.hash));
   let route = $state<Route>(parseRoute(window.location.pathname, window.location.search));
@@ -90,6 +144,18 @@
   let filteredPages = $derived(
     indexedPages.filter((entry) => pageEntryMatchesCurrentFilters(entry, filterContext))
   );
+  let searchResults = $derived(
+    view === "pages"
+      ? filteredPages.slice(0, 8).map((entry) => ({ kind: "page" as const, title: entry.page.title || entry.page.url, detail: entry.page.url, entry }))
+      : filteredArchives.slice(0, 8).map((archive) => ({ kind: "archive" as const, title: archive.title, detail: archive.original_url || archive.source_filename, archive }))
+  );
+  function openSearchResult(index: number) {
+    const result = searchResults[index];
+    if (!result) return;
+    searchOpen = false;
+    if (result.kind === "archive") openArchive(result.archive);
+    else openIndexedPage(result.entry);
+  }
   let totalPages = $derived(archives.reduce((sum, archive) => sum + archive.page_count, 0));
   let viewTitle = $derived(
     view === "dashboard" ? "Dashboard" : view === "archives" ? "Archives" : "Pages"
@@ -103,13 +169,14 @@
   );
   let filterLabel = $derived(activeFilterLabel(search, selectedTagId, tags, filterRules));
   let activeFilterCount = $derived(
-    filterRules.length + (search.trim() ? 1 : 0) + (selectedTagId === ALL_TAGS ? 0 : 1)
+    filterRules.filter(isFilterRuleActive).length + (search.trim() ? 1 : 0) + (selectedTagId === ALL_TAGS ? 0 : 1)
   );
   let currentPresentationMode = $derived(
     view === "pages" ? pagePresentationMode : archivePresentationMode
   );
 
   onMount(() => {
+    document.documentElement.dataset.theme = theme;
     window.addEventListener("popstate", handleRoute);
     window.addEventListener("hashchange", handleViewChange);
     handleRoute();
@@ -355,7 +422,7 @@
   }
 
   function setView(nextView: LibraryView) {
-    menuOpen = false;
+    closeMenu();
     view = nextView;
     const nextUrl = nextView === "dashboard" ? "/" : `/#${nextView}`;
     history.pushState({}, "", nextUrl);
@@ -375,6 +442,7 @@
       return;
     }
     archivePresentationMode = mode;
+    localStorage.setItem("museum.archiveView", mode);
   }
 
   function clearFilters() {
@@ -535,15 +603,17 @@
 
 </script>
 
+<svelte:window onkeydown={handleSearchKeys} />
+
 {#if isReplay}
   <ReplayView {activeArchive} {loading} {error} {replayUrl} {replayTs} {goHome} />
 {:else}
   <main class="app-shell">
     {#if menuOpen}
-      <button class="sidebar-backdrop" type="button" aria-label="Close navigation" onclick={() => (menuOpen = false)}></button>
+      <button class="sidebar-backdrop" type="button" tabindex="-1" aria-label="Close navigation" onclick={closeMenu}></button>
     {/if}
     <Sidebar
-      bind:menuOpen
+      {menuOpen}
       {view}
       {tags}
       {uploading}
@@ -556,30 +626,42 @@
       {dropFile}
       {createTagFromInput}
       {removeTag}
+      {closeMenu}
     />
 
-    <section class="content-shell">
+    <section class="content-shell" inert={menuOpen}>
       <header class="command-bar">
-        <button class="mobile-menu-button" type="button" aria-label="Open navigation" aria-expanded={menuOpen} onclick={() => (menuOpen = true)}>☰</button>
-        <span class="mobile-brand">Web Museum</span>
-        <label class="search-box">
-          <span>Search</span>
-          <input bind:value={search} type="search" placeholder={view === "pages" ? "Search pages" : "Search archives"} />
-        </label>
+        <button bind:this={menuTrigger} class="mobile-menu-button control-icon" type="button" aria-label="Open navigation" aria-expanded={menuOpen} onclick={openMenu}><Menu size={19} aria-hidden="true" /></button>
+        <span class="mobile-brand"><span class="wordmark-slashes" aria-hidden="true">//</span> Web Museum</span>
+        <button bind:this={searchTrigger} class="search-launch" type="button" aria-label="Search library, shortcut Command or Control K" onclick={showSearch}><Search size={17} aria-hidden="true" /><span>{search || "Search your library"}</span><kbd>⌘ K</kbd></button>
         <div class="top-actions">
-          <button class:active={filterOpen} class="secondary-button" type="button" onclick={() => (filterOpen = !filterOpen)}>
-            Filter{activeFilterCount > 0 ? ` ${activeFilterCount}` : ""}
-          </button>
-          {#if activeFilterCount > 0}
-            <button class="secondary-button" type="button" onclick={clearFilters}>Clear Filters</button>
-          {/if}
+          <button class="theme-toggle control-icon" type="button" aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} title={theme === "dark" ? "Light theme" : "Dark theme"} onclick={toggleTheme}>{#if theme === "dark"}<Sun size={18} aria-hidden="true" />{:else}<Moon size={18} aria-hidden="true" />{/if}</button>
           <a class="secondary-button" href="/dev-ca.pem" download="web-library-dev-ca.pem">Download CA</a>
           <label class="primary-button">
             <input type="file" accept=".wacz,application/wacz,application/zip" disabled={uploading} onchange={chooseFile} />
-            {uploading ? "Uploading..." : "+ Upload"}
+            <Upload size={16} aria-hidden="true" /><span>{uploading ? "Uploading..." : "Upload"}</span>
           </label>
         </div>
       </header>
+
+      {#if searchOpen}
+        <div class="search-scrim" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeSearch(); }}>
+          <div class="search-dialog" role="dialog" aria-modal="true" aria-label="Search library">
+            <div class="search-dialog-row"><Search size={19} aria-hidden="true" /><label class="visually-hidden" for="museum-search">Search library</label><input id="museum-search" bind:this={searchInput} bind:value={search} oninput={() => (searchSelection = 0)} type="search" role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant={searchResults.length ? `search-result-${Math.min(searchSelection, searchResults.length - 1)}` : undefined} placeholder={view === "pages" ? "Search pages" : "Search archives"} /><button class="search-close control-icon" type="button" aria-label="Close search" onclick={closeSearch}><X size={17} aria-hidden="true" /></button></div>
+            <div class="search-results-heading">{search.trim() ? "Results" : "Recent"}<span>{searchResults.length}</span></div>
+            <div class="search-results" id="search-results" role="listbox" aria-label="Search results">
+              {#each searchResults as result, index}
+                <button id={`search-result-${index}`} class:active={index === searchSelection} type="button" role="option" aria-selected={index === searchSelection} onclick={() => openSearchResult(index)}>
+                  <span class="search-result-title">{result.title}</span><span class="search-result-detail">{result.detail}</span>
+                </button>
+              {:else}
+                <p class="search-empty">No results. Try another search.</p>
+              {/each}
+            </div>
+            <div class="search-hint">Use ↑ ↓ to navigate <span>↵ to open</span><span>Esc to close</span></div>
+          </div>
+        </div>
+      {/if}
 
       {#if uploading}
         <section class="upload-progress" aria-label="Archive upload progress">
@@ -594,6 +676,46 @@
         <div class="upload-success" role="status">{uploadMessage}</div>
       {/if}
 
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">{viewTitle}</p>
+          <h1>{view === "dashboard" ? "Snapshots" : viewTitle}</h1>
+          <span>{viewSubtitle}{filterLabel ? ` · Filtered by ${filterLabel}` : ""}</span>
+        </div>
+        <div class="page-heading-actions">
+          <button class:active={filterOpen} class="filter-trigger secondary-button" type="button" aria-expanded={filterOpen} onclick={() => (filterOpen = !filterOpen)}>
+            <SlidersHorizontal size={16} aria-hidden="true" /><span>Filter</span>{#if activeFilterCount > 0}<span class="filter-count">{activeFilterCount}</span>{/if}
+          </button>
+            <div class="view-toggle" aria-label="Presentation mode">
+              <button
+                class:active={currentPresentationMode === "cards"}
+                aria-pressed={currentPresentationMode === "cards"}
+                aria-label={view === "pages" ? "Rows view" : "Card view"}
+                title={view === "pages" ? "Rows view" : "Card view"}
+                type="button"
+                onclick={() => setPresentationMode("cards")}
+              >
+                <Grid2X2 size={16} aria-hidden="true" />
+              </button>
+              <button
+                class:active={currentPresentationMode === "table"}
+                aria-pressed={currentPresentationMode === "table"}
+                aria-label={view === "pages" ? "Table view" : "List view"}
+                title={view === "pages" ? "Table view" : "List view"}
+                type="button"
+                onclick={() => setPresentationMode("table")}
+              >
+                <List size={17} aria-hidden="true" />
+              </button>
+            </div>
+          <button class="control-icon refresh-button" type="button" title="Refresh" aria-label="Refresh library" onclick={refreshCurrentView}><RotateCw size={16} aria-hidden="true" /></button>
+        </div>
+      </div>
+
+      {#if activeFilterCount > 0}
+        <div class="active-filters"><span>Filtering by {filterLabel}</span><button type="button" onclick={clearFilters}>Clear all</button></div>
+      {/if}
+
       <FilterBuilder
         bind:filterOpen
         {filterRules}
@@ -602,35 +724,6 @@
         {removeFilterRule}
         {updateFilterRule}
       />
-
-      <div class="page-heading">
-        <div>
-          <p class="eyebrow">{viewTitle}</p>
-          <h1>{view === "dashboard" ? "Snapshots" : viewTitle}</h1>
-          <span>{viewSubtitle}{filterLabel ? ` · Filtered by ${filterLabel}` : ""}</span>
-        </div>
-        <div class="page-heading-actions">
-          {#if view !== "dashboard"}
-            <div class="view-toggle" aria-label="Presentation mode">
-              <button
-                class:active={currentPresentationMode === "cards"}
-                type="button"
-                onclick={() => setPresentationMode("cards")}
-              >
-                {view === "pages" ? "Rows" : "Cards"}
-              </button>
-              <button
-                class:active={currentPresentationMode === "table"}
-                type="button"
-                onclick={() => setPresentationMode("table")}
-              >
-                Table
-              </button>
-            </div>
-          {/if}
-          <button class="icon-button" type="button" title="Refresh" onclick={refreshCurrentView}>↻</button>
-        </div>
-      </div>
 
       {#if error}
         <section class="notice error">{error}</section>
@@ -643,6 +736,7 @@
           {totalPages}
           tagsLength={tags.length}
           {recentArchives}
+          presentationMode={archivePresentationMode}
           {matchingPagesForArchive}
           {openArchive}
           {openIndexedPage}

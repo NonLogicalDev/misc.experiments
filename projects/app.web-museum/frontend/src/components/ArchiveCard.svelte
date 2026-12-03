@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { formatDate, hostname, pageLabel, urlPath } from "../lib/format";
+  import { ArrowUpRight, Ellipsis, Info, Trash2 } from "@lucide/svelte";
+  import { formatBytes, formatDate, hostname, pageLabel, urlPath } from "../lib/format";
   import type { IndexedPage } from "../lib/model";
   import type { ArchivePage, ArchiveRecord } from "../lib/types";
+
+  let thumbnailUnavailable = $state(false);
 
   let {
     archive,
@@ -21,27 +24,30 @@
 </script>
 
 <article class="archive-card">
+  <div class="archive-date"><time datetime={archive.captured_at ?? archive.created_at ?? undefined}>{formatDate(archive.captured_at ?? archive.created_at)}</time><span aria-hidden="true"></span></div>
+  <button class="archive-preview" type="button" aria-label={`Open ${archive.title}`} onclick={() => openArchive(archive)}>
+    {#if thumbnailUnavailable}
+      <span class="thumbnail-unavailable">Preview unavailable</span>
+    {:else}
+      <img src={`/api/archives/${encodeURIComponent(archive.id)}/thumbnail`} alt="" loading="lazy" onerror={() => (thumbnailUnavailable = true)} />
+    {/if}
+  </button>
   <div class="archive-body">
-    <span class="archive-domain">{hostname(archive.original_url)}</span>
-    <button class="archive-open" type="button" onclick={() => openArchive(archive)}>
-      <span class="archive-title">{archive.title}</span>
-      <span class="archive-url">{archive.original_url ?? archive.source_filename}</span>
-    </button>
+    <div class="archive-title-row">
+      <button class="archive-open" type="button" onclick={() => openArchive(archive)}><span class="archive-title">{archive.title}</span></button>
+      <details class="archive-more"><summary aria-label={`Actions for ${archive.title}`}><Ellipsis size={18} aria-hidden="true" /></summary><footer class="archive-actions">
+        <button class="archive-action" type="button" aria-label={`Details for ${archive.title}`} onclick={() => openDetails(archive)}><Info size={15} aria-hidden="true" /> Details</button>
+        <button class="archive-action" type="button" aria-label={`Open ${archive.title}`} onclick={() => openArchive(archive)}><ArrowUpRight size={15} aria-hidden="true" /> Open archive</button>
+        <button class="archive-action danger" type="button" aria-label={`Delete ${archive.title}`} onclick={() => removeArchive(archive)}><Trash2 size={15} aria-hidden="true" /> Delete</button>
+      </footer></details>
+    </div>
     <div class="archive-footer">
-      <span class="archive-card-tags">
-        {#if archive.tags.length > 0}
-          {#each archive.tags.slice(0, 2) as tag}
-            <span class="tag-pill">{tag.name}</span>
-          {/each}
-          {#if archive.tags.length > 2}
-            <span class="tag-pill muted">+{archive.tags.length - 2}</span>
-          {/if}
-        {:else}
-          <span class="tag-pill muted">No tags</span>
-        {/if}
+      <span class="archive-url">{hostname(archive.original_url) || archive.source_filename}</span><span class="archive-format">WACZ</span><span class="archive-card-tags">
+        {#each archive.tags.slice(0, 2) as tag}<span class="tag-pill">{tag.name}</span>{/each}
+        {#if archive.tags.length > 2}<span class="tag-pill muted">+{archive.tags.length - 2}</span>{/if}
       </span>
-      <span>{archive.page_count} pages</span>
-      <span>{formatDate(archive.captured_at ?? archive.created_at)}</span>
+
+      <span>{formatBytes(archive.size_bytes)}</span>
     </div>
     {#if matchedPages.length > 0}
       <div class="matched-pages">
@@ -55,9 +61,4 @@
       </div>
     {/if}
   </div>
-  <footer class="archive-actions">
-    <button class="secondary-button" type="button" onclick={() => openDetails(archive)}>Details</button>
-    <button class="secondary-button" type="button" onclick={() => openArchive(archive)}>Open</button>
-    <button class="icon-button danger" type="button" title="Delete archive" onclick={() => removeArchive(archive)}>x</button>
-  </footer>
 </article>

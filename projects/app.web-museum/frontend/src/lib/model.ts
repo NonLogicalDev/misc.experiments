@@ -107,3 +107,10 @@ export function ruleNeedsValue(rule: FilterRule) {
 export function ruleNeedsSecondValue(rule: FilterRule) {
   return rule.operator === "between";
 }
+
+// An unfinished rule is an editor draft, not a constraint on the collection.
+export function isFilterRuleActive(rule: FilterRule) {
+  if (!ruleNeedsValue(rule)) return true;
+  if (!rule.value.trim()) return false;
+  return !ruleNeedsSecondValue(rule) || Boolean(rule.value2.trim());
+}

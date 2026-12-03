@@ -1,6 +1,6 @@
 services:
   web-museum:
-    image: ghcr.io/nonlogicaldev/web-museum:0.1.2
+    image: ghcr.io/nonlogicaldev/web-museum:0.1.7
     restart: unless-stopped
     environment:
       WEB_LIBRARY_HTTP: "true"
@@ -10,6 +10,7 @@ services:
       - /srv/docker/data/web-museum:/data
     networks:
       - traefik
+      - museum-capture
     labels:
       traefik.enable: "true"
       traefik.http.routers.web-museum.rule: Host(`web-museum.nldev.win`)
@@ -25,6 +26,30 @@ services:
       infra-ray.svc-web-museum.kv_app_description: Browse and replay archived websites
       infra-ray.svc-web-museum.kv_app_icon_fa: fas fa-landmark
 
+  thumbnails:
+    image: ghcr.io/nonlogicaldev/web-museum-thumbnail-worker:0.1.1
+    restart: unless-stopped
+    environment:
+      WEB_LIBRARY_THUMBNAIL_APP_HOST: web-museum
+      WEB_LIBRARY_DATA_DIR: /data
+    volumes:
+      - /srv/docker/data/web-museum/thumbnails:/data/thumbnails
+    networks:
+      - museum-capture
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+
 networks:
   traefik:
     external: true
+  museum-capture:
+    internal: true

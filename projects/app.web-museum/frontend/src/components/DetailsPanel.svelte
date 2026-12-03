@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Plus, X } from "@lucide/svelte";
   import { formatBytes, formatDate, pageLabel } from "../lib/format";
   import type { ArchivePage, ArchiveRecord, TagRecord } from "../lib/types";
 
@@ -43,7 +44,7 @@
       <h2>{archive.title}</h2>
       <span>{archive.original_url ?? archive.source_filename}</span>
     </div>
-    <button class="icon-button" type="button" title="Close" onclick={closeDetails}>x</button>
+    <button class="icon-button" type="button" aria-label="Close archive details" title="Close" onclick={closeDetails}><X size={17} aria-hidden="true" /></button>
   </header>
 
   <dl class="details-meta">
@@ -75,7 +76,7 @@
     </div>
     <form class="tag-adder" onsubmit={addAdHocTag}>
       <input bind:value={newTagName} type="text" placeholder="Add tag" />
-      <button type="submit">+</button>
+      <button type="submit" aria-label="Add tag"><Plus size={16} aria-hidden="true" /></button>
     </form>
     <div class="tag-picker">
       {#if tags.length === 0 && adHocTagNames.length === 0}
@@ -94,7 +95,7 @@
         {#each adHocTagNames as tagName}
           <button class="check-pill checked pending-tag" type="button" title="Remove pending tag" onclick={() => removeAdHocTag(tagName)}>
             <span>{tagName}</span>
-            <span aria-hidden="true">x</span>
+            <X size={13} aria-hidden="true" />
           </button>
         {/each}
       {/if}

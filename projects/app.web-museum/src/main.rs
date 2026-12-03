@@ -18,6 +18,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 pub struct AppState {
     pub db: Database,
     pub archive_dir: PathBuf,
+    pub thumbnail_dir: PathBuf,
     pub dev_ca_path: Option<PathBuf>,
     pub max_upload_bytes: u64,
 }
@@ -39,6 +40,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         db,
         archive_dir: config.archive_dir(),
+        thumbnail_dir: config.thumbnail_dir(),
         dev_ca_path: config
             .uses_generated_tls()
             .then(|| config.resolved_tls_ca_path()),

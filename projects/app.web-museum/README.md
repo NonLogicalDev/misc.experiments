@@ -100,3 +100,9 @@ The app is designed for a simple container later:
 - build Svelte assets;
 - compile one Rust release binary;
 - mount a host volume at the configured data directory.
+
+## Archive thumbnails
+
+The optional thumbnail worker in `thumbnail-worker/` replays the first recorded page of each archive in headless Chromium and stores generated PNG files in the shared `thumbnails` directory. It backfills existing archives, processes one at a time, and retries failed captures after 15 minutes. Files are keyed by the archive's SHA-256; the app serves them at `/api/archives/<id>/thumbnail` once ready, and returns 404 while unavailable. Archives without a page URL are skipped.
+
+`deploy/compose.yaml` gives the worker its own internal network and shares only the thumbnail directory with it. Its browser uses a local proxy that permits read-only access to the selected archive and replay assets. Thumbnail rendering is derived from the archive and may be incomplete when the original capture lacks resources. The worker does not need direct internet access. The example binds the main app to HTTP inside its private network; standalone HTTPS deployments must configure a suitable internal HTTP listener to use the worker.

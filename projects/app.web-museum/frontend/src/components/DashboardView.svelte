@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { IndexedPage } from "../lib/model";
+  import type { IndexedPage, PresentationMode } from "../lib/model";
   import type { ArchivePage, ArchiveRecord } from "../lib/types";
   import ArchiveCard from "./ArchiveCard.svelte";
 
@@ -9,6 +9,7 @@
     totalPages,
     tagsLength,
     recentArchives,
+    presentationMode,
     matchingPagesForArchive,
     openArchive,
     openIndexedPage,
@@ -20,6 +21,7 @@
     totalPages: number;
     tagsLength: number;
     recentArchives: ArchiveRecord[];
+    presentationMode: PresentationMode;
     matchingPagesForArchive: (archive: ArchiveRecord) => IndexedPage[];
     openArchive: (archive: ArchiveRecord, page?: ArchivePage) => void;
     openIndexedPage: (entry: IndexedPage) => void;
@@ -43,14 +45,6 @@
   </article>
 </section>
 
-<section class="section-title">
-  <div>
-    <h2>Recent</h2>
-    <p>Recently added archives</p>
-  </div>
-  <span>{recentArchives.length} shown</span>
-</section>
-
 {#if loading}
   <section class="notice">Loading snapshots...</section>
 {:else if archivesLength === 0}
@@ -64,7 +58,7 @@
     <p>Try a shorter search term or clear filters.</p>
   </section>
 {:else}
-  <section class="archive-grid">
+  <section class:archive-list={presentationMode === "table"} class="archive-grid">
     {#each recentArchives as archive}
       <ArchiveCard
         {archive}

@@ -1,5 +1,5 @@
 import { pageLabel, parseTimestamp, urlHostname, urlPath } from "./format";
-import { ALL_TAGS, filterKind, type FilterField, type FilterRule, type IndexedPage } from "./model";
+import { ALL_TAGS, filterKind, isFilterRuleActive, type FilterField, type FilterRule, type IndexedPage } from "./model";
 import type { ArchiveRecord, TagRecord } from "./types";
 
 export type FilterContext = {
@@ -44,8 +44,9 @@ export function activeFilterLabel(search: string, selectedTagId: string, tags: T
       parts.push(`#${tag.name}`);
     }
   }
-  if (filterRules.length > 0) {
-    parts.push(`${filterRules.length} ${filterRules.length === 1 ? "rule" : "rules"}`);
+  const activeRules = filterRules.filter(isFilterRuleActive);
+  if (activeRules.length > 0) {
+    parts.push(`${activeRules.length} ${activeRules.length === 1 ? "rule" : "rules"}`);
   }
   return parts.length > 0 ? parts.join(" - ") : "";
 }
@@ -57,21 +58,21 @@ function archiveVisible(archive: ArchiveRecord, selectedTagId: string) {
 function archiveMatchesSearchAndRules(archive: ArchiveRecord, context: FilterContext) {
   return (
     archiveMatchesSearch(archive, context.search) &&
-    context.filterRules.every((rule) => archiveMatchesRule(archive, rule, context.tags))
+    context.filterRules.filter(isFilterRuleActive).every((rule) => archiveMatchesRule(archive, rule, context.tags))
   );
 }
 
 function pageMatchesSearchAndRules(entry: IndexedPage, context: FilterContext) {
   return (
     pageMatchesSearch(entry, context.search) &&
-    context.filterRules.every((rule) => pageMatchesRule(entry, rule, context.tags))
+    context.filterRules.filter(isFilterRuleActive).every((rule) => pageMatchesRule(entry, rule, context.tags))
   );
 }
 
 function hasPageSearchContext(search: string, filterRules: FilterRule[]) {
   return (
     search.trim().length > 0 ||
-    filterRules.some((rule) => ["name", "url", "domain", "path", "captured_at"].includes(rule.field))
+    filterRules.some((rule) => isFilterRuleActive(rule) && ["name", "url", "domain", "path", "captured_at"].includes(rule.field))
   );
 }
 
