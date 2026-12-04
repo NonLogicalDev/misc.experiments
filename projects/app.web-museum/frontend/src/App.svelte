@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { Button as UiButton } from "@ui-sdk/svelte/button";
   import { Grid2X2, List, Menu, Moon, RotateCw, Search, SlidersHorizontal, Sun, Upload, X } from "@lucide/svelte";
   import ArchivesView from "./components/ArchivesView.svelte";
   import DashboardView from "./components/DashboardView.svelte";
@@ -683,7 +684,7 @@
       {#if searchOpen}
         <div class="search-scrim" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeSearch(); }}>
           <div class="search-dialog" role="dialog" aria-modal="true" aria-label="Search library">
-            <div class="search-dialog-row"><Search size={19} aria-hidden="true" /><label class="visually-hidden" for="museum-search">Search library</label><input id="museum-search" bind:this={searchInput} bind:value={search} oninput={() => (searchSelection = 0)} type="search" role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant={searchResults.length ? `search-result-${Math.min(searchSelection, searchResults.length - 1)}` : undefined} placeholder={view === "pages" ? "Search pages" : "Search archives"} /><button class="search-close control-icon" type="button" aria-label="Close search" onclick={closeSearch}><X size={17} aria-hidden="true" /></button></div>
+            <div class="search-dialog-row"><Search size={19} aria-hidden="true" /><label class="visually-hidden" for="museum-search">Search library</label><input id="museum-search" bind:this={searchInput} bind:value={search} oninput={() => (searchSelection = 0)} type="search" role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant={searchResults.length ? `search-result-${Math.min(searchSelection, searchResults.length - 1)}` : undefined} placeholder={view === "pages" ? "Search pages" : "Search archives"} /><UiButton class="search-close control-icon" type="button" aria-label="Close search" onclick={closeSearch}><X size={17} aria-hidden="true" /></UiButton></div>
             <div class="search-results-heading">{search.trim() ? "Results" : "Recent"}<span>{searchResults.length}</span></div>
             <div class="search-results" id="search-results" role="listbox" aria-label="Search results">
               {#each searchResults as result, index}

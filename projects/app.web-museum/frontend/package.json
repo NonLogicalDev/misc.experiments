@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "@lucide/svelte": "^1.86.0",
+    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/svelte": "0.1.0-beta.24",
     "dompurify": "^3.4.17",
     "marked": "^14.0.0"
   }

@@ -1849,7 +1849,6 @@ h1, .section-title h2 { font-family: Georgia, Cambria, serif; font-weight: 500; 
 .search-dialog label { display:block; font-weight:700; margin-bottom:10px; }
 .search-dialog-row { display:flex; gap:8px; }
 .search-dialog input { flex:1; min-width:0; padding:10px; background:var(--museum-surface); color:var(--museum-text); border:1px solid var(--museum-line); border-radius:7px; }
-.search-dialog button { background:var(--museum-action); color:white; border:0; border-radius:7px; padding:0 14px; }
 .search-dialog p { color:var(--museum-muted); font-size:.78rem; margin:10px 0 0; }
 @media(max-width:680px) { .search-launch { flex:1; width:auto; padding:8px; } .search-launch kbd { display:none; } }
 
