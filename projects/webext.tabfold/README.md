@@ -1,72 +1,113 @@
 # Tabfold
 
-Save a window of tabs to a searchable list in your current browser profile. Restore one page or a whole group later. Each browser keeps its own library. You can transfer a library with a local file.
+Save a window of tabs as a group in **Chrome or Firefox**. Find the page you remember by a few letters, part of its URL or the week you saved it. Reopen just that page and keep the rest for later.
 
-![Tabfold with example groups](docs/preview.png)
+Each browser profile has its own library. Tabfold has no account, telemetry or cloud sync. You can move your groups between browsers with a local file.
 
-[Date controls](docs/preview-dates.png) · [Settings](docs/preview-settings.png) · [Narrow layout](docs/preview-narrow.png) · [Project plans](docs/plans/README.md)
+[Install](#install) · [Search](#find-a-page) · [Back up or import](#back-up-or-import) · [Privacy](#what-stays-local) · [Build and test](#rebuild-and-verify)
 
-## Install on desktop
+![Tabfold showing starred and folded groups, favicons, page titles and right-aligned domains in a sample library](docs/preview.png)
 
-- **Chrome or Chromium** — Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the [dist/chrome](dist/chrome/) folder. Keep that folder in place. To update it after rebuilding, click **Reload** on the extension card and refresh any open Tabfold pages. See [Chrome’s installation instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
-- **Firefox 140 or newer** — Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select [tabfold-firefox.zip](dist/tabfold-firefox.zip). Firefox removes the [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) at restart. Export a backup before restarting. For permanent installation in standard Firefox, [Mozilla must sign the package](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/). Unlisted signing lets you distribute it privately. Signing requires submitting the package to Mozilla. The local build does no uploading.
+## Install
 
-Build the folders and ZIPs from the checkout using [Rebuild and verify](#rebuild-and-verify) before installation.
+Start with Git and a flake-enabled Nix installation on Linux. The [flake](flake.nix) targets x86-64 and ARM64 Linux. It supplies Bun, Vite and Expo Exact.
 
-## Use it
-
-1. Right-click the Tabfold toolbar icon and choose **Open Tabfold**, or press **Alt+Shift+1**. This opens or focuses the library in the current window without saving or closing tabs. If the shortcut conflicts with another extension, change it at `chrome://extensions/shortcuts` or in Firefox under **Manage Extension Shortcuts**.
-2. Save any unfinished work. **The toolbar button closes saved tabs by default.** To try it without closing anything, enable **Settings & privacy → Leave tabs open after saving**.
-3. Click the toolbar button to save the current window. Select multiple tabs first to save just those tabs. You can also assign a separate shortcut to save only the active tab.
-4. Click a page title to restore it or choose **Restore all** for the group. By default, Tabfold removes an entry when the browser creates its tab. The page may still fail to load. To retain entries, lock the group, enable **Keep saved entries after restoring**, or Ctrl-click or Command-click a title.
-
-Tabfold saves HTTP and HTTPS addresses and titles. It skips private, pinned, hidden and audible tabs, pending navigations reported by the browser, URLs with embedded usernames or passwords, and nondefault Firefox cookie stores when identified. It cannot restore unsaved form contents, scroll position, browser history, native tab groups or container identity.
-
-- Use **Today**, **This week** and the monthly sections to browse by when you saved each group. Weeks begin on Monday in your local time zone. Fold a group with the chevron. Click its name to rename it.
-- Open the calendar beside search. **Jump to** takes you to a visible section or group. **Filter by date range** includes both dates. Leave either end blank for an open range. Click the displayed range to clear it.
-- Star a group to include it in **Starred**. Use **×** to remove a saved entry or the group menu to delete a group. Lock a group to prevent removal and retain entries on restore.
-- Drag tabs to reorder them or move them between unlocked groups. Drop a tab on a group heading to append it. Drag groups to reorder them within a date section.
-- If the toolbar shows **!**, a save failed. Check the open tabs and export a backup before troubleshooting. Tabfold waits for local storage to accept the group before asking the browser to close tabs. It rechecks each tab’s URL, window and eligibility before closing it.
-
-## Search saved tabs
-
-Press **/** to search and **Escape** to clear the field. Newer groups appear first. Within each group, literal hits rank above abbreviations and minor typos. Search looks at titles, URLs and group names. Try `sbgrd` or `subgird` to find “Subgrid”.
-
-Use quotes for a literal phrase. Combine conditions with spaces or uppercase `AND`.
-
-```text
-title:"title" AND url:"/anypartofurl" AND before:2026/02/23
+```sh
+git clone git@github.com:NonLogicalDev/misc.experiments.git
+cd misc.experiments/projects/webext.tabfold
+nix run .#install
+sha256sum -c docs/SHA256SUMS
 ```
 
-- `title:` and `url:` match a substring of the same saved tab. Both ignore case and accents. URLs include paths, query strings and fragments. You can search the original address or decoded text.
-- `before:2026/02/23` means saved before local midnight at the start of February 23. February 22 is included. The calendar’s **Through** date is inclusive.
-- The search also respects **Starred** and the calendar range. Invalid dates and incomplete clauses display an error.
-- Search temporarily expands matching groups. **Restore matches** opens only the visible results. Clear the search to return to saved folds and manual ordering before dragging tabs or groups.
+The installer creates `dist/` in the project directory. Finish in your browser.
 
-## Control your data
+| Browser | Load Tabfold | After an update |
+| --- | --- | --- |
+| Chrome or Chromium | Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/chrome/`. | Keep the folder in place. Click **Reload** on the extension card and refresh open Tabfold pages. |
+| Firefox 140+ | Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select `dist/tabfold-firefox.zip`. | Load the new ZIP. A temporary installation ends when Firefox restarts. Export a backup first. |
 
-- **Back up or migrate** — Choose **Import & export → Download JSON**. This saves groups, names, dates, stars, locks, folds and order. Preferences and favicon data stay with the profile. In the other browser, select the file and choose **Add groups**. Imports add groups to your library and preserve duplicates.
-- **Move from OneTab** — Paste its text export or choose a local text file. Each line contains a URL, optionally followed by ` | ` and the title. Blank lines separate groups. Unsupported addresses cause the entire import to fail. Review URLs before restoring imported groups.
-- **Erase** — Open **Settings & privacy → Erase library and reset settings** and confirm. This clears Tabfold’s local storage, including locked groups. Delete downloaded backups separately. Browser history, other profiles and operating system backups are independent.
+See the [Chrome unpacked extension guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) and [Firefox temporary installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/). Permanent installation in standard Firefox requires [Mozilla signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/). The build runs locally and never submits the package.
 
-Full URLs can contain private searches, invitation links or access tokens. Tabfold adds no encryption to profile data or backups. Keep exports in a private location. Back up before removing the extension or moving the unpacked folder.
+## Save a window and come back to it
+
+**To look around without closing anything**, right-click the toolbar icon and choose **Open Tabfold**, or press **Alt+Shift+1**. This opens or focuses the library in the current window.
+
+1. Save any unfinished work. **Clicking the toolbar icon saves and closes eligible tabs by default.** Select several tabs first to save just those. To leave the originals open, enable **Leave tabs open after saving** in **Settings & privacy**.
+2. Click the new group’s name to rename it. Star it for quick access or lock it to prevent removal.
+3. Click a title to open one page, or **Restore all** to open the group. **Tabfold keeps saved entries after restoring by default.** Existing profiles retain their stored setting.
+
+![Default settings with Leave tabs open after saving off and Keep saved entries after restoring on](docs/preview-settings.png)
+
+If you turn off **Keep saved entries after restoring**, Tabfold removes an entry once the browser creates its tab. The page may still fail to load. Locked groups and entries the browser could not open stay saved. Ctrl-click or Command-click a title to keep it for that restore.
+
+You can assign a shortcut for saving only the active tab or change a conflicting shortcut at `chrome://extensions/shortcuts` or in Firefox under **Manage Extension Shortcuts**.
+
+## Find a page
+
+Press **/** to search and **Escape** to clear the field. Plain words search titles, URLs and group names. Try `sbgrd` or `subgird` to find “Subgrid”. Newer groups come first. Within each group, literal matches rank above abbreviations and typos.
+
+```text
+title:"CSS Subgrid" AND url:"mozilla.org/4" AND before:2026/12/20
+```
+
+![The title, URL and date query finds one of eight Browser internals tabs. Restore matches opens only CSS Subgrid.](docs/preview-search.png)
+
+| Search | What it matches |
+| --- | --- |
+| `"variable fonts"` | The literal phrase. |
+| `title:"CSS"` | A substring of the page title. |
+| `url:"/docs/"` | Part of the full address, including paths, queries and fragments. You can use decoded text. |
+| `before:2026/02/23` | Tabs saved before local midnight at the start of February 23. February 22 is included. |
+
+Separate conditions with spaces or uppercase `AND`. Title and URL conditions must match the same tab. Both ignore case and accents. **Restore matches** opens only the visible results. Clear the search to restore the saved folds and manual order.
+
+### Browse by date
+
+![The date panel offers a jump menu and an inclusive range from December 15 to December 17](docs/preview-dates.png)
+
+- **Jump to** a visible group or date section from the calendar beside search. Today appears first when it has entries. Weeks start on Monday. Older groups appear under their month.
+- **Filter by date range** includes both endpoints. Leave either end blank for an open range. Combine dates with search and **Starred**. Click the displayed range to clear it.
+- Drag a tab onto a group heading to append it, or onto a row to insert it there. Move tabs between unlocked groups and reorder groups within a date section. Use **×** to remove one entry.
+
+<details>
+<summary>See the library in a 390-pixel window</summary>
+
+![A narrow window with each domain on its own line below the page title](docs/preview-narrow.png)
+
+</details>
+
+## Back up or import
+
+- **Back up** with **Import & export → Download JSON**. JSON preserves group names, dates, stars, locks, folds, order and duplicate entries. Preferences and favicon data stay in the profile.
+- **Transfer to another browser** by choosing the saved file and clicking **Add groups**. Imports add groups, so importing twice creates duplicates.
+- **Move from OneTab** by pasting its export or choosing a text file. Use one URL per line, optionally followed by ` | ` and the title. A blank line starts a group. An unsupported address stops the entire import. Review imported links before opening them.
+- **Erase** with **Settings & privacy → Erase library and reset settings**. Confirming clears local storage, including locked groups. Downloaded backups, history and other profiles are separate.
+
+Full URLs can contain private searches, invitation links or access tokens. Tabfold adds no encryption to profile data or backups. Store exports privately and back up before removing the extension or moving the unpacked folder.
+
+## What stays local
+
+Tabfold saves HTTP and HTTPS addresses and titles. It skips private, pinned, hidden and audible tabs, pending navigations reported by the browser, URLs with embedded credentials and nondefault Firefox cookie stores when identified. Unsaved form contents, scroll positions, browser history, native tab groups and container identity cannot be restored.
+
+The [save operation](src/lib/core.ts) writes the group before closing anything. It rechecks each tab’s URL, window and eligibility before closing it. If the toolbar shows **!**, check your open tabs and export a backup before troubleshooting.
+
+| Permission | How Tabfold uses it |
+| --- | --- |
+| `tabs` | Read titles and URLs in response to your actions and reopen saved pages. This permission can read other open tabs. |
+| `storage` | Save groups and preferences locally in this browser profile. |
+| `contextMenus` | Add **Open Tabfold** to the toolbar menu. |
+| `favicon` (Chrome) | Look up [icons in the browser](https://developer.chrome.com/docs/extensions/how-to/ui/favicons). Both builds can use browser-provided raster data, [bundled icons](assets/icons/) and a generic fallback. |
+
+The [manifest](src/manifest.json) requests no site access. The extension has no content scripts or history listener. Its content security policy blocks network connections and permits local images and data URLs. Tabfold never contacts an external favicon service. Opening a saved page visits its URL normally. Browser telemetry, other extensions and local access to the profile are outside Tabfold’s control.
 
 ## Inspect the code
 
-[Expo Exact](https://github.com/expo/exact) runs the [interactive library](src/ui/app.contract). The root component owns the library stream, applied filters, group interaction, notices and pending removal. The toolbar, filters, date sections, groups, tab rows, menus and dialogs are components in the same file. Keyed lists update when storage changes.
+- [Expo Exact](https://github.com/expo/exact) renders the [library](src/ui/app.contract). The contract owns keyed rows, shortcuts, filters, focus, dialogs, notices and restoration. Dialogs discard local drafts on dismissal.
+- The [TypeScript app module](src/ui/app.ts) streams local storage and toolbar events into Exact. It handles file access, scrolling, downloads and typed commands. It checks [matching tabs](src/lib/search.ts) and group locks against current data before removal.
+- The [native drag source](src/ui/drag.ts) sends row identities to Exact. The [reorder functions](src/lib/reorder.ts) check them again before moving a group or tab.
+- The [build adapter](src/build/exact-ui.ts) packages Exact’s activation script and checks the shortcut dispatcher against its reviewed digest. It removes generated inline styles, requires an empty HTTP source table and disables the unused network call. [Vite](src/build/vite.config.ts) packages both extensions with [local CSS](src/ui/library.css) and [asset credits](assets/licenses.txt).
 
-- The date panel, rename dialog and import dialog keep their drafts locally. Dismissing a panel discards its edits. Settings and imports each handle their own errors.
-- The `GroupInteraction` enum distinguishes the menu selection from the group being renamed. Each `Removal` variant carries the target and information needed to confirm the action.
-- Command names start with the subject so related operations sort together. For example, `settingsCopySet(value)` takes a boolean and `tabRemove(target)` takes a group ID, a tab ID and the current query.
-- The [TypeScript app module](src/ui/app.ts) streams local data into Exact and runs commands against the current library. It uses [search](src/lib/search.ts) to select and rank matching tabs. It checks the selection and group locks again before removal.
-- The [browser integration](src/ui/library.ts) handles native file selection, drag and drop, focus, scrolling, keyboard shortcuts, icon fallback and messages from the toolbar.
-- The [build adapter](src/build/exact-ui.ts) puts Exact’s activation script in a packaged file and preserves its position in the page. It removes generated inline styles so [local CSS](src/ui/library.css) controls the layout. It requires an empty HTTP source table, replaces the compiler’s unused network call with a rejected promise and checks the remaining imports and scripts. [Vite](src/build/vite.config.ts) packages the result for both browsers.
-
-Tabfold has no telemetry, account service, cloud sync or custom update server.
-
-- The [manifest](src/manifest.json) requests `tabs` to read titles and URLs, `storage` to persist local data and `contextMenus` to add **Open Tabfold** to the toolbar menu. The tabs permission can read other open tabs. Tabfold queries them in response to user actions. It has no site permissions, content scripts or browsing-history listener.
-- [Toolbar actions](src/background.ts) use [local storage](src/lib/core.ts). Tabfold accepts small raster icons supplied by the browser. Chrome also uses the [favicon permission](https://developer.chrome.com/docs/extensions/how-to/ui/favicons) to look up icons in the browser. The [app module](src/ui/app.ts) can display [bundled icons](assets/icons/) or a generic fallback. It never fetches icons from a site or an external service. [Asset credits and licenses](assets/licenses.txt) ship with both builds.
-- The content security policy blocks network connections and permits images from the extension and data URLs. Restoring a tab makes the browser visit the destination normally. The browser's own telemetry, other extensions and local access to your profile are outside Tabfold's control.
+[Project plans](docs/plans/README.md) · [Visual review](docs/design-qa.md) · [Screenshot fixtures](src/tests/preview.ts)
 
 ## Rebuild and verify
 

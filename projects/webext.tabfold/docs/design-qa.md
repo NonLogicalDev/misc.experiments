@@ -1,6 +1,6 @@
 # Tabfold library review
 
-Compared the selected full-width Tabfold mock with the [Chromium capture](preview.png) at 1487 × 1058 CSS pixels, 100% zoom and device scale 1. Both views used the same seven sample groups, four folded groups and 18 visible entries. The local calendar showed Today, This week, December and November. The [fixture](../src/tests/preview.ts) contains synthetic tabs.
+Compared the selected full-width Tabfold mock with the [Chromium capture](preview.png) at 1487 × 1058 CSS pixels, 100% zoom and device scale 1. Both views used the same seven sample groups, four folded groups and 18 visible entries. The latest capture shows This week, December and November. The Today section appears only when it contains groups. The [fixture](../src/tests/preview.ts) contains synthetic tabs.
 
 ## Visual checks
 
@@ -16,3 +16,9 @@ Compared the selected full-width Tabfold mock with the [Chromium capture](previe
 Chromium and Firefox verified that starring a group preserves the existing tab elements. Both verified fuzzy search and combined title, URL and date queries. Chromium also verified invalid input feedback, temporary expansion of folded matches, date navigation, inclusive ranges, reversed dates, Starred, reset, rename, removal, cancellation, keyboard focus after removal, locking, a keyboard-operated switch, JSON download and reimport through the native file input. Firefox verified search, date filtering and reset, save and restore, locks, icon loading and import. Neither suite recorded a content security policy violation or observed HTTP or HTTPS requests from the monitored extension contexts. Both used disposable profiles.
 
 final result: passed
+
+## Restore defaults and search
+
+The [settings capture](preview-settings.png) shows a fresh profile. Saving closes eligible tabs and restoring keeps the saved entries. Chromium and Firefox verified a normal restore, an explicit opt-out and Ctrl-click after opting out. The [search capture](preview-search.png) shows one matching tab out of eight with the title, URL and exclusive date filters applied together.
+
+Chromium also verified native drag across groups, repeated toolbar notifications, a second selection of the same file and per-row favicon fallback. The desktop and narrow captures matched the prior installed build pixel for pixel. To regenerate all five screenshots with synthetic data, run `SCREENSHOT="$PWD/docs/preview.png" nix run .#install -- --browsers` from the project directory with Chromium and Firefox on PATH.
