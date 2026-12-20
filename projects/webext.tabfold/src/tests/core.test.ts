@@ -140,7 +140,7 @@ test('both ZIPs match the installed files and contain the compiled Exact views',
   for (const browser of ['chrome','firefox']) {
     const archive = unzipSync(readFileSync(dist+'/tabfold-' + browser + '.zip'));
     const dir = dist+'/' + browser + '/';
-    assert.deepEqual(Object.keys(archive).sort(),expected);
+    assert.deepEqual(Object.keys(archive),expected);
     assert.deepEqual(readdirSync(dir,{recursive:true,withFileTypes:true}).filter(e => e.isFile())
       .map(e => relative(dir,join(e.parentPath,e.name))).sort(),expected);
     for (const file of expected) {

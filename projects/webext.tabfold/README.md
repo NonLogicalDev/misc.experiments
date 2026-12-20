@@ -67,26 +67,38 @@ Tabfold has no telemetry, account service, cloud sync or custom update server.
 
 ## Rebuild and verify
 
-Run these commands from `projects/webext.tabfold`. The [flake](flake.nix) pins Bun, Expo Exact, its Rust toolchain source and Alejandra. The [build runner](default.nix) installs dependencies from `bun.lock` with install scripts disabled, type-checks TypeScript, compiles Exact and Vite, runs the core tests and prints ZIP checksums.
-
-The first run builds the [Exact CLI](src/build/exact.nix) from the pinned source and reads the compiler version and WebAssembly target from that revision’s toolchain file. Subsequent runs reuse the compiler in the Nix store.
+Run these commands from `projects/webext.tabfold`.
 
 ```sh
-nix run .
+nix build .
+nix run .#install
 sha256sum -c docs/SHA256SUMS
+```
+
+- `nix build .` builds and tests the [extension package](default.nix) in the Nix store. The `result` symlink contains `chrome/`, `firefox/`, `tabfold-chrome.zip` and `tabfold-firefox.zip`. Building leaves the checkout’s `dist/` and `node_modules/` alone.
+- `nix run .#install` builds the package if needed, then runs the [installer](src/build/install.ts). The shorter `nix run .` does the same thing. The installer stages writable copies, verifies them against the store and replaces `dist/` in one filesystem operation. Chrome keeps its existing path. Reload Tabfold after an update.
+- Treat both browser folders in `dist/` as generated output. An update removes stale files inside them. The installer refuses to replace a symlink or an unexpected top-level entry in `dist/`. Existing installations require a filesystem that supports atomic directory exchange.
+
+The [flake](flake.nix) pins the toolchain. Nix fetches the [Bun lockfile](bun.lock) dependencies into a fixed-output cache and builds the [Exact CLI](src/build/exact.nix) from pinned source. The extension build installs from that cache offline with lifecycle scripts disabled, checks TypeScript, compiles Exact and Vite, and runs the core tests. When the dependencies change, refresh the cache hash in [default.nix](default.nix) by building with `outputHash = lib.fakeHash;` and reviewing the hash Nix reports.
+
+### Test and maintain the package
+
+```sh
+nix flake check
+nix build . --rebuild
 nix fmt -- --check default.nix flake.nix src/build/exact.nix
 ```
 
-`nix run .` writes both extensions to `dist/`. Use `OUT_DIR="$(mktemp -d)" nix run . -- --browsers` to test an isolated build without changing the unpacked installation. `nix build` builds the runner itself. For individual commands, use `nix develop`, then `bun run build` or `bun test`. To regenerate the checked-in assets from their pinned libraries, run `bun run assets`.
+The flake check exercises fresh installation, updates, stale output removal and refusal to replace unexpected files or a symlink. The rebuild checks reproducibility. After an intentional release change, review both builds before updating the checksums with `sha256sum dist/tabfold-*.zip > docs/SHA256SUMS`.
+
+To regenerate checked-in assets, enter `nix develop`, run `bun install --offline --ignore-scripts --frozen-lockfile --backend=copyfile` and then `bun run assets`.
 
 ### Test in real browsers
 
 Install Chromium on PATH and set `FIREFOX` if the Firefox executable is outside PATH.
 
 ```sh
-FIREFOX=/path/to/firefox nix run . -- --browsers
+FIREFOX=/path/to/firefox nix run .#install -- --browsers
 ```
 
-The [browser tests](src/tests/) use disposable profiles, a loopback server and synthetic pages. Firefox enables WebDriver system access only for the test process. The tests watch for HTTP and HTTPS requests from the monitored extension contexts during the tested interactions.
-
-After an intentional change, review both builds before updating the release checksums with `sha256sum dist/tabfold-*.zip > docs/SHA256SUMS`.
+Both [browser suites](src/tests/) must pass against the store package before this command updates `dist/`. They use disposable profiles, a loopback server and synthetic pages. Firefox enables WebDriver system access only for the test process. The tests watch for HTTP and HTTPS requests from the monitored extension contexts during the tested interactions.

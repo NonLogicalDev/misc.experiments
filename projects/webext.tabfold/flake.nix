@@ -21,18 +21,21 @@
           rust-bin = inputs.rust-overlay.lib.mkRustBin {} pkgs;
         };
         tabfold = pkgs.callPackage ./default.nix {inherit exact;};
+        installer = {
+          type = "app";
+          program = pkgs.lib.getExe tabfold.install;
+          inherit (tabfold.install) meta;
+        };
       in {
         packages.default = tabfold;
+        apps.default = installer;
+        apps.install = installer;
+        checks.install = tabfold.tests.install;
         packages.exact = exact;
         formatter = pkgs.alejandra;
-        apps.default = {
-          type = "app";
-          program = pkgs.lib.getExe tabfold;
-          inherit (tabfold) meta;
-        };
         devShells.default = pkgs.mkShellNoCC {
-          inputsFrom = [tabfold];
-          packages = [tabfold pkgs.bun exact];
+          packages = [pkgs.bun exact];
+          BUN_INSTALL_CACHE_DIR = tabfold.bunDeps;
         };
       };
     };

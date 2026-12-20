@@ -50,7 +50,9 @@ function packageExtension(browser: string, bundle: import('rolldown').OutputBund
     if (!Object.hasOwn(files,name)) throw Error('Unexpected file in ' + dir + ': ' + name);
   }
   for (const name of Object.keys(files)) write(dir,name,files[name]);
-  const zip = zipSync(files, {mtime: new Date(2000, 0, 1)});
+  // File enumeration order differs between Nix sandboxes and local checkouts.
+  const sorted = Object.fromEntries(Object.keys(files).sort().map(name => [name,files[name]]));
+  const zip = zipSync(sorted, {mtime: new Date(2000, 0, 1)});
   writeFileSync(join(out,'tabfold-' + browser + '.zip'), zip);
 }
 
