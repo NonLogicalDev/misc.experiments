@@ -70,6 +70,7 @@ function project(html: string, files: Record<string,Buffer>) {
   const doc = parse(html);
   let body: Tree.Element | undefined;
   let scripts = 0;
+  let shortcuts = false;
   function visit(parent: Tree.ParentNode) {
     parent.childNodes = parent.childNodes.filter(n => !('tagName' in n) || n.tagName !== 'style');
     for (const node of parent.childNodes) {
@@ -80,8 +81,18 @@ function project(html: string, files: Record<string,Buffer>) {
         if (!body || node.attrs.length || node.childNodes.length !== 1 || !('value' in text)) {
           throw Error('Expected a classic inline Exact body script');
         }
-        const file = 'exact-' + (++scripts) + '.js';
-        files[file] = Buffer.from(activation(text.value));
+        // Exact emits a separate, fixed keyboard dispatcher before the app.
+        // Only that reviewed script may skip the app's empty HTTP table check.
+        const shortcut = Bun.SHA256.hash(text.value,'hex') === '8245a874e43c756a52472170b4b08abe280729d82dd1c8f6f53e546f78c166e9';
+        const file = shortcut ? 'exact-shortcuts.js' : 'exact-' + (++scripts) + '.js';
+        if (shortcut) {
+          if (shortcuts || scripts) throw Error('Unexpected Exact shortcut order');
+          shortcuts = true;
+          checkScript(text.value,[]);
+          files[file] = Buffer.from(text.value);
+        } else {
+          files[file] = Buffer.from(activation(text.value));
+        }
         node.attrs.push({name:'src',value:'./'+file});
         node.childNodes = [];
         continue;
@@ -98,7 +109,7 @@ function project(html: string, files: Record<string,Buffer>) {
     }
   }
   visit(doc);
-  if (!body || !scripts) throw Error('Expected interactive Exact output');
+  if (!body || !shortcuts || scripts !== 1) throw Error('Expected interactive Exact output');
   return serialize(body);
 }
 

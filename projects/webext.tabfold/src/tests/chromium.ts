@@ -30,6 +30,7 @@ const child = spawn('chromium', ['--headless','--disable-background-networking',
   '--disable-default-apps','--no-default-browser-check','--remote-debugging-pipe',
   '--user-data-dir='+profile, '--disable-extensions-except='+dir, '--load-extension='+dir, 'about:blank'],
   {stdio:['ignore','ignore','inherit','pipe','pipe']});
+let pickers = 0;
 let counter = 0, buffer = '';
 const pending = new Map<number,Reply>(), errors: unknown[] = [], network: string[] = [];
 const commands = child.stdio[3] as Writable;
@@ -40,6 +41,7 @@ child.stdio[4].setEncoding('utf8').on('data', data => {
   buffer = messages.pop() ?? '';
   for (const raw of messages) {
     const {id,result,error,method,params} = JSON.parse(raw);
+    if (method === 'Page.fileChooserOpened') pickers++;
     if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails);
     if (method === 'Network.requestWillBeSent' && /^https?:/.test(params.request.url)) network.push(params.request.url);
     pending.get(id)?.(result,error);
@@ -105,6 +107,19 @@ try {
     field.dispatchEvent(new Event("change",{bubbles:true}));
   }`);
   const click = (selector: string) => ui('document.querySelector("'+selector+'").click()');
+  const key = async (key: string,code: string,windowsVirtualKeyCode: number) => {
+    for (const type of ['keyDown','keyUp']) {
+      await send('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode},sessionId);
+    }
+  };
+  type Point = {x:number, y:number};
+  const center = (selector: string,index = 0) => ui(`{
+    const rect = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect();
+    ({x:rect.x + rect.width/2, y:rect.y + rect.height/2});
+  }`) as Promise<Point>;
+  const mouse = (type: string,point: Point,modifiers = 0) => send('Input.dispatchMouseEvent',{
+    type,...point,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:type==='mouseMoved'?0:1,modifiers
+  },sessionId);
   const count = () => ui('document.querySelectorAll("[data-testid=tab]").length');
   const rows = async (n: number) => {
     try {
@@ -122,6 +137,7 @@ try {
     })`));
   const ready = () => waitFor(() => ui('!!document.querySelector("[data-testid=empty]")'));
   await ready();
+  await waitFor(() => ui('!document.querySelector("#library").inert'));
   await waitFor(() => bg('chrome.tabs.query({}).then(ts=>ts.every(t=>t.status==="complete"))'));
   await sleep(300);
   const before = hits;
@@ -149,9 +165,81 @@ try {
   await rows(2);
   await click('[data-testid=more]');
   assert.equal(await ui('document.querySelector("#groupMenu").matches(":popover-open")'),true);
+  assert.ok(await ui(`{
+    const menu = document.querySelector("#groupMenu").getBoundingClientRect();
+    const opener = document.querySelector("[data-testid=more]").getBoundingClientRect();
+    Math.abs(menu.right-opener.right)<2 && Math.abs(menu.top-opener.bottom)<2
+  }`),'Group menu should anchor to its opener');
   await ui('document.querySelector("#groupMenu").hidePopover()');
   assert.equal(hits,before);
   assert.deepEqual(network,[]);
+  await ui('document.querySelector("#all").focus()');
+  await key('/','Slash',191);
+  await waitFor(() => ui('document.activeElement.id==="search"'));
+  await send('Input.insertText',{text:'url:"/a"'},sessionId);
+  await rows(1);
+  await key('Escape','Escape',27);
+  await rows(2);
+  assert.equal(await ui('document.querySelector("#search").value'),'');
+
+  // A background capture notification must reveal the newly saved group even with every filter active.
+  await click('#stars');
+  await input('#search','url:"/a"');
+  await rows(1);
+  await click('#dates');
+  await input('#toDate','2000-01-01');
+  await click('#applyDates');
+  await rows(0);
+  assert.ok(await ui('document.querySelector("#stars").ariaPressed==="true" && !!document.querySelector("#resetDates")'));
+  await bg('chrome.runtime.sendMessage({message:"Saved fixture tabs."})');
+  await rows(2);
+  assert.ok(await ui('document.querySelector("#all").ariaPressed==="true" && !document.querySelector("#resetDates") && !document.querySelector("#search").value'));
+  assert.ok(await ui('document.querySelector("#status").innerText.includes("Saved fixture tabs.")'));
+
+  // Identical capture messages must still reset a new search.
+  await input('#search','url:"/a"');
+  await rows(1);
+  assert.equal(await ui('getComputedStyle(document.querySelector("[data-testid=grip]")).visibility'),'hidden');
+  await bg('chrome.runtime.sendMessage({message:"Saved fixture tabs."})');
+  await rows(2);
+
+  // Drag the second tab above the first using the browser's native drag and drop.
+  assert.equal(await ui('getComputedStyle(document.querySelector("[data-testid=grip]")).visibility'),'visible');
+  const drag = async (from: Point,to: Point) => {
+    await mouse('mousePressed',from);
+    for (let step=1;step<=6;step++) {
+      await mouse('mouseMoved',{x:from.x+(to.x-from.x)*step/6,y:from.y+(to.y-from.y)*step/6});
+    }
+    // Send one move within the destination so Chromium delivers dragover after dragenter.
+    await mouse('mouseMoved',{x:to.x+1,y:to.y});
+    await mouse('mouseReleased',to);
+  };
+  await drag(await center('[data-testid=grip]',1),await center('[data-testid=grip]'));
+  await waitFor(() => ui('document.querySelector("[data-testid=link]").textContent==="Local fixture b"'));
+  const reordered = await bg('chrome.storage.local.get("groups").then(d=>d.groups[0].tabs.map(t=>t.url))');
+  assert.deepEqual(reordered,[base+'/b',base+'/a']);
+
+  // Default click retains the entry. Ctrl-click still retains it after opting out.
+  const openAndKeep = async (modifiers: number) => {
+    const link = await center('[data-testid=link]');
+    await mouse('mousePressed',link,modifiers);
+    await mouse('mouseReleased',link,modifiers);
+    const copy = await waitFor(async () => (await targets()).find(t => t.type==='page' && t.url===base+'/b'));
+    await waitFor(() => ui('document.querySelector("#notice").textContent==="Opened saved tabs."'));
+    assert.deepEqual(await bg('chrome.storage.local.get("groups").then(d=>d.groups[0].tabs.map(t=>t.url))'),reordered);
+    assert.equal((await targets()).filter(t => t.type==='page' && t.url.startsWith(base)).length,2);
+    await send('Target.closeTarget',{targetId:copy.targetId});
+    await send('Target.activateTarget',{targetId});
+    await rows(2);
+  };
+  await openAndKeep(0);
+  await click('#settings');
+  assert.equal(await ui('document.querySelector("#keep").ariaChecked'),'true');
+  await click('#keep');
+  await waitFor(() => bg('chrome.storage.local.get("keep").then(d=>d.keep===false)'));
+  await click('#prefs [data-testid=close]');
+  await openAndKeep(2);
+  console.log('PASS: search shortcuts, background filter reset, native drag reorder and Ctrl-click.');
   await send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:profile});
   await click('#transfer');
   await click('#json');
@@ -174,8 +262,30 @@ try {
   const {nodeId} = await send<{nodeId:number}>('DOM.querySelector',{nodeId:root.nodeId,selector:'#file'},sessionId);
   await send('DOM.setFileInputFiles',{nodeId,files:[join(profile,file)]},sessionId);
   await waitFor(async () => await ui('document.querySelector("#paste").value') === backup);
+  // Exact clears the previous selection before opening the chooser again.
+  await send('Page.setInterceptFileChooserDialog',{enabled:true},sessionId);
+  const picker = await center('#fileChoose');
+  await mouse('mousePressed',picker);
+  await mouse('mouseReleased',picker);
+  await waitFor(() => pickers===1);
+  await waitFor(() => ui('document.querySelector("#file").value===""'));
+  await input('#paste','Replace me');
+  await send('DOM.setFileInputFiles',{nodeId,files:[join(profile,file)]},sessionId);
+  await waitFor(async () => await ui('document.querySelector("#paste").value') === backup);
+  await send('Page.setInterceptFileChooserDialog',{enabled:false},sessionId);
+  await waitFor(() => ui('!document.querySelector("#load").disabled'));
   await click('#load');
   await rows(3);
+  // Move the later group first, then drop its last tab onto the other header.
+  const headers = '[data-testid=head]';
+  const first = await ui('document.querySelector("[data-testid=group]").id');
+  await drag(await center(headers,1),await center(headers));
+  await waitFor(async () => await ui('document.querySelector("[data-testid=group]").id') !== first);
+  const single = await ui('document.querySelector("[data-testid=group]").querySelectorAll("[data-testid=tab]").length===1') ? 0 : 1;
+  await drag(await center('[data-testid=grip]',single===0 ? 0 : 2),await center(headers,1-single));
+  await waitFor(() => ui('document.querySelectorAll("[data-testid=group]").length===1'));
+  await rows(3);
+  assert.equal(await ui('Array.from(document.querySelectorAll("[data-testid=link]")).at(-1).textContent'),'<b>literal</b>');
   await click('#settings');
   await click('#copy');
   await waitFor(() => bg('chrome.storage.local.get("copy").then(d=>d.copy)'));
@@ -185,7 +295,7 @@ try {
   assert.ok(await bg('chrome.tabs.query({}).then(ts=>ts.filter(t=>t.url.startsWith("http")).length===3)'));
   await click('#settings');
   await waitFor(() => ui('!document.querySelector("#keep").disabled'));
-  await click('#keep');
+  await click('#keepLabel');
   await waitFor(() => bg('chrome.storage.local.get("keep").then(d=>d.keep===true)'));
   await click('#clear');
   assert.equal(await ui('document.querySelector("#acceptAction").textContent'),'Erase library');
@@ -221,22 +331,26 @@ try {
     await send('Page.reload',{},sessionId);
     await sleep(400);
     await rows(18);
-    const screenshot = async (suffix: string) => {
+    const screenshot = async (suffix: string, panel?: string) => {
       if (!process.env.SCREENSHOT) return;
       await ui('document.fonts.ready.then(()=>true)');
       await sleep(200);
-      const shot = await send<{data: string}>('Page.captureScreenshot',{},sessionId);
+      const clip = panel ? await ui(`{
+        const rect = document.querySelector(${JSON.stringify(panel)}).getBoundingClientRect();
+        ({x:rect.left,y:rect.top,width:rect.width,height:rect.height,scale:1});
+      }`) : suffix==='-search' ? {x:0,y:0,width:1487,height:212,scale:1} : undefined;
+      const shot = await send<{data: string}>('Page.captureScreenshot',{clip},sessionId);
       writeFileSync(process.env.SCREENSHOT.replace('.png',suffix+'.png'),Buffer.from(shot.data,'base64'));
     };
+    await mouse('mouseMoved',{x:1,y:1});
     await screenshot('');
     await click('#settings');
+    assert.ok(await ui('document.querySelector("#keep").ariaChecked==="true" && document.querySelector("#copy").ariaChecked==="false"'));
+    await screenshot('-settings','#prefs');
     await ui('document.querySelector("#copy").focus()');
-    for (const type of ['keyDown','keyUp']) {
-      await send('Input.dispatchKeyEvent',{type,key:' ',code:'Space',windowsVirtualKeyCode:32},sessionId);
-    }
+    await key(' ','Space',32);
     await waitFor(() => bg('chrome.storage.local.get("copy").then(d=>d.copy)'));
-    assert.equal(await ui('document.querySelectorAll("#prefs [role=switch]:checked").length'),1);
-    await screenshot('-settings');
+    await waitFor(() => ui('document.querySelectorAll("#prefs [role=switch][aria-checked=true]").length===2'));
     await click('#copy');
     await waitFor(() => bg('chrome.storage.local.get("copy").then(d=>!d.copy)'));
     await click('#prefs [data-testid=close]');
@@ -283,7 +397,7 @@ try {
     assert.equal(await ui('document.querySelector("#fromDate").value'),'');
     await setRange('2026-12-15','2026-12-17');
     assert.equal(await ui('document.querySelector("#jump").selectedOptions[0].textContent'),'Choose a section or group…');
-    await screenshot('-dates');
+    await screenshot('-dates','#datePanel');
     await click('#applyDates');
     assert.equal(await panelOpen(),false);
     await rows(6);
@@ -317,6 +431,7 @@ try {
       await search(query);
       await rows(1);
       assert.equal(await ui('document.querySelector("[data-testid=link]").textContent'),'CSS Subgrid — MDN');
+      if (query.startsWith('title:')) await screenshot('-search');
       await click('#clearSearch');
       await rows(18);
     }
@@ -352,6 +467,11 @@ try {
     await rows(18);
     await viewport(390,844);
     await screenshot('-narrow');
+    // A failed image must not switch unrelated rows to the globe.
+    const secondIcon = await ui('document.querySelectorAll("[data-testid=favicon] img")[1].src');
+    await ui('document.querySelector("[data-testid=favicon] img").src="data:image/png;base64,AA=="');
+    await waitFor(() => ui('document.querySelector("[data-testid=favicon] img").src.endsWith("/globe.png")'));
+    assert.equal(await ui('document.querySelectorAll("[data-testid=favicon] img")[1].src'),secondIcon);
     assert.ok(await ui('document.querySelector("[data-testid=domain]").clientWidth>0'));
     assert.ok(await ui('document.querySelector("[data-testid=removeTab]").getBoundingClientRect().right<=innerWidth'));
     await bg('chrome.storage.local.get("groups").then(({groups})=>{groups[0].name="Long title ".repeat(30); groups[0].tabs[0].title="More words ".repeat(40); return chrome.storage.local.set({groups});})');

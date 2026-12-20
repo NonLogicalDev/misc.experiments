@@ -29,7 +29,7 @@ type Page = {url: string; title?: string};
 type Edit<T> = (data: Library) => T | Promise<T>;
 
 export async function readLibrary(): Promise<Library> {
-  return await api.storage.local.get({groups: [], keep: false, copy: false}) as Library;
+  return await api.storage.local.get({groups: [], keep: true, copy: false}) as Library;
 }
 
 const id = () => crypto.randomUUID();
@@ -140,7 +140,7 @@ export async function capture(windowId: number, onlyId: number | null, showLibra
   });
 }
 
-export async function restore(data: Pick<Library,'groups'|'keep'>, g: Group, windowId: number, tabIds?: Set<string>, keep = false) {
+export async function restore(data: Pick<Library,'groups'|'keep'>, g: Group, windowId: number, tabIds?: Set<string>, forceKeep = false) {
   const targets = tabIds ? g.tabs.filter(t => tabIds.has(t.id)) : g.tabs;
   const opened = new Set();
   for (const t of targets) {
@@ -150,7 +150,7 @@ export async function restore(data: Pick<Library,'groups'|'keep'>, g: Group, win
       opened.add(t.id);
     } catch { /* Keep failed entries available for retry. */ }
   }
-  if (!keep && !data.keep && !g.locked) {
+  if (!forceKeep && !data.keep && !g.locked) {
     g.tabs = g.tabs.filter(t => !opened.has(t.id));
     if (!g.tabs.length) data.groups.splice(data.groups.indexOf(g), 1);
   }

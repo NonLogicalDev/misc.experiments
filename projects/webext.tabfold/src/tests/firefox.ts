@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 type Context = {context: string, url: string};
 type Request = {context: string | null, request: {url: string}};
-type Storage = {groups: {starred: boolean, locked: boolean, tabs: {url: string, title: string}[]}[]};
+type Storage = {keep?: boolean, copy?: boolean, groups: {starred: boolean, locked: boolean, tabs: {url: string, title: string}[]}[]};
 
 const executable = process.env.FIREFOX || "firefox";
 const directory = resolve(process.env.OUT_DIR || "dist","firefox");
@@ -160,6 +160,56 @@ try {
   await monitor();
   await rows(2);
   await wait(() => evaluate('document.querySelectorAll("[data-testid=favicon] img").length === 2 && Array.from(document.querySelectorAll("[data-testid=favicon] img")).every(i=>i.naturalWidth>0)'));
+  const key = (value: string) => call('input.performActions',{context:library,actions:[{
+    type:'key',id:'keyboard',actions:[{type:'keyDown',value},{type:'keyUp',value}]
+  }]});
+  await evaluate('document.querySelector("#all").focus()');
+  await key('/');
+  await wait(() => evaluate('document.activeElement.id==="search"'));
+  await input('#search','fixture first');
+  await rows(1);
+  await key('\uE00C'); // WebDriver Escape
+  await rows(2);
+  assert.equal(await evaluate('document.querySelector("#search").value'),'');
+
+  const verifyKept = async () => {
+    await wait(() => evaluate('document.querySelector("#notice").textContent==="Opened saved tabs."'));
+    await wait(async () => (await endpoints()).includes(urls[0]));
+    assert.deepEqual(await endpoints(),[urls[0]]);
+    assert.deepEqual((await state()).groups[0].tabs.map(t => t.url),urls);
+    const copy = (await tree()).find(t => t.url===urls[0]);
+    assert.ok(copy);
+    await call('browsingContext.close',{context:copy.context});
+    await wait(() => evaluate('!document.hidden'));
+    await rows(2);
+  };
+  await click('[data-testid=link]');
+  await verifyKept();
+  await click('#settings');
+  assert.equal(await evaluate('document.querySelector("#keep").ariaChecked'),'true');
+  await click('#keep');
+  await wait(async () => (await state()).keep===false);
+  await wait(() => evaluate('!document.querySelector("#copy").disabled'));
+  for (const checked of [true,false]) {
+    await click('#copyLabel');
+    await wait(async () => (await state()).copy===checked);
+    await wait(() => evaluate(`document.querySelector("#copy").ariaChecked==="${checked}" && !document.querySelector("#copy").disabled`));
+  }
+  await click('#prefs [data-testid=close]');
+  const point = JSON.parse(await evaluate<string>(`{
+    const rect = document.querySelector("[data-testid=link]").getBoundingClientRect();
+    JSON.stringify({x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)});
+  }`));
+  const control = '\uE009';
+  await call('input.performActions',{context:library,actions:[
+    {type:'key',id:'keyboard',actions:[
+      {type:'keyDown',value:control},{type:'pause'},{type:'pause'},{type:'keyUp',value:control}
+    ]},
+    {type:'pointer',id:'mouse',actions:[
+      {type:'pointerMove',...point},{type:'pointerDown',button:0},{type:'pointerUp',button:0}
+    ]}
+  ]});
+  await verifyKept();
   await input('#search','fixture second');
   await rows(1);
   assert.equal(await evaluate('document.querySelector("[data-testid=link]").textContent'),'Fixture /second');
@@ -189,6 +239,11 @@ try {
   await click('#resetDates');
   await rows(2);
   await click('[data-testid=more]');
+  assert.ok(await evaluate(`{
+    const menu = document.querySelector("#groupMenu").getBoundingClientRect();
+    const opener = document.querySelector("[data-testid=more]").getBoundingClientRect();
+    Math.abs(menu.right-opener.right)<2 && Math.abs(menu.top-opener.bottom)<2
+  }`),'Group menu should anchor to its opener');
   await click('#removeGroup');
   assert.equal(await evaluate('document.querySelector("#actionDetails").textContent'),'2 tabs');
   await click('#cancelAction');
@@ -251,7 +306,7 @@ try {
   assert.ok(requests.some(r => r.context === first && r.request.url === urls[0]), "Fixture traffic was not observed");
   assert.deepEqual(requests.filter(r => r.context === library).map(r => r.request.url), []);
   console.log('PASS: Firefox '+session.capabilities.browserVersion+
-    ', CSP, keyed rows, temporary install, shortcut registered, save/close, reload, search, date filter and reset, lock, restore, text import, no library HTTP(S) observed.');
+    ', CSP, keyed rows, temporary install, shortcut registered, save/close, reload, keyboard search, settings labels, Ctrl-click, date filter and reset, lock, restore, text import, no library HTTP(S) observed.');
   await call("session.end");
 } finally {
   socket?.close();

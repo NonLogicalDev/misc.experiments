@@ -1,19 +1,26 @@
-import type {Args, DateRange, GroupRenameTarget, GroupTarget, MutationSource, Reply, ResourceSource, Result, Sources, TabTarget} from './app.contract.d.ts';
+import type {
+  Args, DateRange, GroupMove, GroupRenameTarget, GroupTarget, MutationSource,
+  Notice, Picked, Reply, ResourceSource, Result, Sources, TabMove, TabTarget
+} from './app.contract.d.ts';
 import {
   api, capture, change, localIcon, parseBackup, plainText, readLibrary, restore,
   type Group, type Library, type SavedTab
 } from '../lib/core.ts';
 import {byPeriod, inRange, timestamp} from '../lib/dates.ts';
 import {searchTabs} from '../lib/search.ts';
+import {groupMove, tabMove} from '../lib/reorder.ts';
+import {dragObserve} from './drag.ts';
 import {sites} from '../lib/sites.ts';
 
 const chromeCache = api.runtime.getManifest().permissions?.includes('favicon');
+
+const iconFallback = 'assets/icons/globe.png';
 
 function iconFor(tab: SavedTab, domain: string) {
   if (localIcon(tab.icon) && /^data:image\/(png|webp|jpeg|gif);/i.test(tab.icon)) return tab.icon;
   const host = domain.replace(/^www\./,'');
   if (Object.hasOwn(sites,host)) return 'assets/icons/site-' + sites[host] + '.png';
-  if (!chromeCache) return 'assets/icons/globe.png';
+  if (!chromeCache) return iconFallback;
   const url = new URL(api.runtime.getURL('_favicon/'));
   url.searchParams.set('pageUrl',tab.url);
   url.searchParams.set('size','32');
@@ -22,7 +29,7 @@ function iconFor(tab: SavedTab, domain: string) {
 
 function tabRow(tab: SavedTab) {
   const domain = new URL(tab.url).hostname;
-  return {id:tab.id, title:tab.title, url:tab.url, domain, icon:iconFor(tab,domain)};
+  return {id:tab.id, title:tab.title, url:tab.url, domain, icon:iconFor(tab,domain), focusAfter:'search'};
 }
 
 function tabCount(size: number) {
@@ -64,7 +71,13 @@ function libraryProject(data: Library, query: string, stars: boolean, {startDay:
     })
   }));
   const range = from && to ? from + ' – ' + to : from ? 'From ' + from : to ? 'Through ' + to : '';
-  return {sections, total:tabCount(total), error, copy:data.copy, keep:data.keep, empty:!matches.size, range};
+  // Focus follows the visible order, including searches and collapsed groups.
+  const rows = sections.flatMap(section => section.groups.flatMap(group => group.tabs));
+  rows.forEach((row,index) => {
+    const neighbor = rows[index+1] ?? rows[index-1];
+    if (neighbor) row.focusAfter = 'link-' + neighbor.id;
+  });
+  return {iconFallback, sections, total:tabCount(total), error, copy:data.copy, keep:data.keep, empty:!matches.size, range};
 }
 
 function libraryObserve(query: string, stars: boolean, dates: DateRange) {
@@ -104,6 +117,23 @@ function libraryObserve(query: string, stars: boolean, dates: DateRange) {
       api.storage.onChanged.addListener(onChange);
       schedule();
       void refresh();
+    },
+    cancel() { dispose(); }
+  });
+}
+
+function browserObserve() {
+  let dispose: () => void;
+  return new ReadableStream<Notice>({
+    start(controller) {
+      let sequence = 0;
+      const receive = (event: {message?: string} | null) => {
+        if (!document.hidden && typeof event?.message === 'string' && event.message) {
+          controller.enqueue({sequence:++sequence,message:event.message});
+        }
+      };
+      api.runtime.onMessage.addListener(receive);
+      dispose = () => api.runtime.onMessage.removeListener(receive);
     },
     cancel() { dispose(); }
   });
@@ -202,14 +232,39 @@ function groupRemove(target: GroupTarget) {
 
 // Exact's generated Sources type describes one-shot replies. The library streams updates.
 type AppSources = Pick<Sources,MutationSource> & {
+  pickFiles(files: FileList): Picked[];
+} & {
   [S in ResourceSource]: (...args: Args<S>) => ReadableStream<Result<S>>;
 };
 
 export function implementation() {
+  // Exact gives the contract an opaque handle. Consume it once and keep the
+  // browser File out of state and extension storage.
+  let picked: {path: string, file: File} | undefined;
   return {
+    browserObserve,
+    dragObserve,
+    pickFiles(files) {
+      const file = files.item(0);
+      if (!file) return [];
+      const path = crypto.randomUUID();
+      picked = {path,file};
+      return [{path,name:file.name,type:file.type,size:file.size,width:null,height:null,duration:null}];
+    },
+    async fileRead(path: string) {
+      if (!picked || path !== picked.path) return {path,text:'',error:'Choose the file again.'};
+      const {file} = picked;
+      picked = undefined;
+      try {
+        return {path,text:await file.text(),error:''};
+      } catch {
+        return {path,text:'',error:'Cannot read the selected file.'};
+      }
+    },
     groupDuplicate: command((target: GroupTarget) => groupOpen(target,true)),
     groupFoldToggle: command((id: string) => groupUpdate(id,g => { g.folded = !g.folded; })),
     groupLockToggle: command((id: string) => groupUpdate(id,g => { g.locked = !g.locked; })),
+    groupMove: command(({groupId,beforeId}: GroupMove) => change(data => groupMove(data,groupId,beforeId))),
     groupRemove: command(groupRemove),
     groupRename: command(({groupId,name}: GroupRenameTarget) => groupUpdate(groupId,g => { g.name = name.trim(); })),
     groupRestore: command((target: GroupTarget) => groupOpen(target,false)),
@@ -229,8 +284,14 @@ export function implementation() {
     settingsCopySet: command((value: boolean) => settingsSet('copy',value)),
     settingsKeepSet: command((value: boolean) => settingsSet('keep',value)),
     tabDuplicate: command((target: TabTarget) => tabOpen(target,true)),
+    tabMove: command(({sourceId,targetId,tabId,beforeId}: TabMove) =>
+      change(data => tabMove(data,sourceId,targetId,tabId,beforeId))),
     tabRemove: command(tabRemove),
     tabRestore: command((target: TabTarget) => tabOpen(target,false)),
+    viewportJump: command(async (id: string) => {
+      document.getElementById(id)?.scrollIntoView({block:'start'});
+    }),
+    viewportReset: command(async () => { window.scrollTo(0,0); }),
     windowSave: command(async () => capture(await windowId(),null,() => {}))
   } satisfies AppSources;
 }

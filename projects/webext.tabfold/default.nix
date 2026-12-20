@@ -61,7 +61,7 @@ in
     doCheck = true;
     checkPhase = ''
       runHook preCheck
-      bun test src/tests/core.test.ts
+      bun test src/tests/core.test.ts src/tests/reorder.test.ts
       runHook postCheck
     '';
     installPhase = ''

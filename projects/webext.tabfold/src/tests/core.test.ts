@@ -23,7 +23,7 @@ Object.assign(globalThis,{chrome:mockApi});
 Object.defineProperty(navigator,'locks',{value:{
   request: async (_name: string, work: () => unknown) => work()
 }});
-const {capture, eligible, group, parseBackup, plainText, restore} = await import('../lib/core.ts');
+const {capture, eligible, group, parseBackup, plainText, readLibrary, restore} = await import('../lib/core.ts');
 const tab = {url:'https://example.org/a?b=c#d', title:'A | B', id:1, windowId:1};
 const second = {...tab, id:2, url:'https://example.org/2'};
 
@@ -81,6 +81,20 @@ test('multi-selection, single-tab capture, and save without closing', async () =
   assert.deepEqual(removed,[1,2]);
   assert.equal(stored.groups![0].tabs.length,1);
 });
+test('restores keep saved entries by default and preserve an explicit opt-out', async () => {
+  const {stored} = mock();
+  const data = await readLibrary();
+  assert.equal(data.keep,true);
+  assert.equal(data.copy,false);
+  const saved = group([tab,second]);
+  data.groups.push(saved);
+  mockApi.tabs.create = async () => {};
+  await restore(data,saved,1);
+  assert.equal(saved.tabs.length,2);
+  stored.keep = false;
+  assert.equal((await readLibrary()).keep,false);
+});
+
 test('failed opens, locks, and keep setting preserve saved tabs', async () => {
   mock();
   const g = group([tab,second]);
@@ -126,15 +140,15 @@ test('privacy regression checks on both builds', () => {
     for (const directive of ["default-src 'none'","connect-src 'none'","script-src 'self'","style-src 'self'","img-src 'self' data:","form-action 'none'"]) {
       assert.ok(policy.split('; ').includes(directive));
     }
-    for (const file of ['core.js','library.js','background.js','library.html','library.css','exact-modules.mjs','exact-app-modules/index.mjs']) {
+    for (const file of ['background.js','library.html','library.css','exact-shortcuts.js','exact-modules.mjs','exact-app-modules/index.mjs']) {
       assert.doesNotMatch(read(file),/\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource|innerHTML|eval)\b|storage\.sync|https?:\/\//i);
     }
   }
 });
 
 test('both ZIPs match the installed files and contain the compiled Exact views', () => {
-  const expected = ['background.js','core.js','library.css','library.html','library.js','manifest.json',
-    'exact-1.js','exact-app-modules/index.mjs','exact-modules.mjs',
+  const expected = ['background.js','library.css','library.html','manifest.json',
+    'exact-1.js','exact-shortcuts.js','exact-app-modules/index.mjs','exact-modules.mjs',
     'assets/fonts/inter.woff2','assets/licenses.txt',
     ...readdirSync('assets/icons').filter(name => name.endsWith('.png')).map(name => 'assets/icons/'+name)].sort();
   for (const browser of ['chrome','firefox']) {
@@ -147,8 +161,10 @@ test('both ZIPs match the installed files and contain the compiled Exact views',
       assert.deepEqual(Buffer.from(archive[file]),readFileSync(dir + file));
     }
     const html = readFileSync(dir+'library.html','utf8');
-    assert.deepEqual([...html.matchAll(/<script[^>]*src="([^"]+)"[^>]*><\/script>/g)].map(m=>m[1]),['./library.js','./exact-1.js']);
+    assert.deepEqual([...html.matchAll(/<script[^>]*src="([^"]+)"[^>]*><\/script>/g)].map(m=>m[1]),['./exact-shortcuts.js','./exact-1.js']);
     assert.equal(html.match(/<script/g)?.length,2);
+    assert.match(html,/<div [^>]*inert=""[^>]*id="library"/);
+    assert.doesNotMatch(readFileSync(dir+'exact-app-modules/index.mjs','utf8'),/MutationObserver|dispatchEvent|data-testid/);
     assert.doesNotMatch(html, /<template|\son\w+=|javascript:/i);
     const runtime = readFileSync(dir+'exact-1.js','utf8');
     assert.ok(runtime.includes('const sources=[],resources=['));
@@ -338,6 +354,27 @@ test('Exact follows local changes, rejects hidden or locked removals and release
   assert.equal(listeners.size,0);
 });
 
+test('Exact file handles are local to one instance and consumed on read', async () => {
+  const {stored} = mock();
+  Object.assign(mockApi,{runtime:{getManifest:()=>({permissions:[]})}});
+  const {implementation} = await import('../ui/app.ts');
+  const app = implementation();
+  const pick = (file: File) => app.pickFiles({item: () => file} as unknown as FileList)[0].path;
+  const file = new File(['private backup'],'tabs.txt');
+  const first = pick(file);
+  const current = pick(file);
+  assert.notEqual(first,current);
+  assert.ok((await app.fileRead(first)).error);
+  assert.ok((await implementation().fileRead(current)).error);
+  assert.equal((await app.fileRead(current)).text,'private backup');
+  assert.ok((await app.fileRead(current)).error);
+  file.text = async () => { throw Error('unavailable'); };
+  const broken = pick(file);
+  assert.equal((await app.fileRead(broken)).error,'Cannot read the selected file.');
+  assert.equal((await app.fileRead(broken)).error,'Choose the file again.');
+  assert.deepEqual(stored,{});
+});
+
 test('Exact settings carry booleans and reject string values without changing storage', async () => {
   const {stored} = mock();
   Object.assign(mockApi,{runtime:{getManifest:()=>({permissions:[]})}});
@@ -357,6 +394,7 @@ test('Exact copy and restore commands act only on their typed targets', async ()
   const {stored} = mock();
   const original = group([tab,second]);
   stored.groups = [original];
+  stored.keep = false;
   const opened: string[] = [];
   mockApi.tabs.create = async ({url}) => { opened.push(url); };
   Object.assign(mockApi,{runtime:{getManifest:()=>({permissions:[]})},windows:{getCurrent:async () => ({id:1})}});

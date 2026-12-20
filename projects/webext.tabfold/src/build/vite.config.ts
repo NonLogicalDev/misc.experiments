@@ -35,7 +35,7 @@ function packageExtension(browser: string, bundle: import('rolldown').OutputBund
   if (browser === 'chrome') settings.permissions = [...manifest.permissions, 'favicon'];
   const files: Record<string, Buffer> = {...media, ...runtime, 'manifest.json': Buffer.from(JSON.stringify(settings, null, 2) + '\n')};
   for (const item of Object.values(bundle)) {
-    if (!['background.js','library.js','library.html','library.css','core.js'].includes(item.fileName)
+    if (!['background.js','library.html','library.css'].includes(item.fileName)
         && !Object.hasOwn(media,item.fileName)) throw Error('Unexpected Vite output '+item.fileName);
     files[item.fileName] = Buffer.from(item.type === 'asset' ? item.source : item.code);
   }
@@ -70,7 +70,6 @@ export default defineConfig({
       input: {library: resolve('src/ui/library.html'), background: resolve('src/background.ts')},
       output: {
         entryFileNames: '[name].js',
-        chunkFileNames: 'core.js',
         assetFileNames: asset => {
           const name = asset.names[0];
           if (name.endsWith('.png')) return 'assets/icons/[name][extname]';
