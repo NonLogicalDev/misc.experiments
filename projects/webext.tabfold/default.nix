@@ -18,6 +18,6 @@ writeShellApplication {
       bun run test:chromium
       bun run test:firefox
     fi
-    sha256sum dist/tabfold-*.zip
+    sha256sum "''${OUT_DIR:-dist}"/tabfold-*.zip
   '';
 }

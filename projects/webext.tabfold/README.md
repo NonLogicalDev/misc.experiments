@@ -53,12 +53,16 @@ Full URLs can contain private searches, invitation links or access tokens. Tabfo
 
 ## Inspect the code
 
-[Expo Exact](https://github.com/expo/exact) compiles the [library, dialogs and menus](src/ui/app.contract) to static HTML. The [build adapter](src/build/exact-ui.ts) creates reusable templates, connects the native file picker and labels the settings switches. [Vite](src/build/vite.config.ts) bundles the TypeScript without minification and creates a folder and ZIP for each browser.
+[Expo Exact](https://github.com/expo/exact) runs the [interactive library](src/ui/app.contract). Its keyed lists update sections, groups and tabs when storage changes. Exact handles the query, date filters, menus, dialogs, switches and commands.
+
+- The [TypeScript app module](src/ui/app.ts) streams local data into Exact and runs commands against the current library. It uses [search](src/lib/search.ts) to select and rank matching tabs. It checks the selection and group locks again before removal.
+- The [browser integration](src/ui/library.ts) handles native file selection, drag and drop, focus, scrolling, keyboard shortcuts, icon fallback and messages from the toolbar.
+- The [build adapter](src/build/exact-ui.ts) puts Exact’s activation script in a packaged file and preserves its position in the page. It removes generated inline styles so [local CSS](src/ui/library.css) controls the layout. It requires an empty HTTP source table, replaces the compiler’s unused network call with a rejected promise and checks the remaining imports and scripts. [Vite](src/build/vite.config.ts) packages the result for both browsers.
 
 Tabfold has no telemetry, account service, cloud sync or custom update server.
 
 - The [manifest](src/manifest.json) requests `tabs` to read titles and URLs, `storage` to persist local data and `contextMenus` to add **Open Tabfold** to the toolbar menu. The tabs permission can read other open tabs. Tabfold queries them in response to user actions. It has no site permissions, content scripts or browsing-history listener.
-- [Toolbar actions](src/background.ts) use [local storage](src/lib/core.ts). Tabfold accepts small raster icons supplied by the browser. Chrome also uses the [favicon permission](https://developer.chrome.com/docs/extensions/how-to/ui/favicons) to look up icons in the browser. The [library](src/ui/library.ts) can display [bundled icons](assets/icons/) or a generic fallback. It never fetches icons from a site or an external service. [Asset credits and licenses](assets/licenses.txt) ship with both builds.
+- [Toolbar actions](src/background.ts) use [local storage](src/lib/core.ts). Tabfold accepts small raster icons supplied by the browser. Chrome also uses the [favicon permission](https://developer.chrome.com/docs/extensions/how-to/ui/favicons) to look up icons in the browser. The [app module](src/ui/app.ts) can display [bundled icons](assets/icons/) or a generic fallback. It never fetches icons from a site or an external service. [Asset credits and licenses](assets/licenses.txt) ship with both builds.
 - The content security policy blocks network connections and permits images from the extension and data URLs. Restoring a tab makes the browser visit the destination normally. The browser's own telemetry, other extensions and local access to your profile are outside Tabfold's control.
 
 ## Rebuild and verify
@@ -73,7 +77,7 @@ sha256sum -c docs/SHA256SUMS
 nix fmt -- --check default.nix flake.nix src/build/exact.nix
 ```
 
-`nix run .` writes both extensions to `dist/`. `nix build` builds the runner itself. For individual commands, use `nix develop`, then `bun run build` or `bun test`. To regenerate the checked-in assets from their pinned libraries, run `bun run assets`.
+`nix run .` writes both extensions to `dist/`. Use `OUT_DIR="$(mktemp -d)" nix run . -- --browsers` to test an isolated build without changing the unpacked installation. `nix build` builds the runner itself. For individual commands, use `nix develop`, then `bun run build` or `bun test`. To regenerate the checked-in assets from their pinned libraries, run `bun run assets`.
 
 ### Test in real browsers
 

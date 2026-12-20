@@ -3,6 +3,7 @@ import {test} from 'bun:test';
 import type {BrowserTab, Library} from '../lib/core.ts';
 import {searchTabs} from '../lib/search.ts';
 import {byPeriod, inRange, period} from '../lib/dates.ts';
+import {activation} from '../build/exact-ui.ts';
 import {unzipSync} from 'fflate';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
@@ -107,9 +108,11 @@ test('JSON preserves metadata and text preserves groups, including duplicate URL
   groups[1].tabs[0].url = 'javascript:void(0)';
   assert.throws(() => parseBackup(JSON.stringify({format:'tabfold-1',groups})));
 });
+const dist = process.env.OUT_DIR || 'dist';
+
 test('privacy regression checks on both builds', () => {
   for (const browser of ['chrome','firefox']) {
-    const read = (file: string) => readFileSync('dist/'+browser+'/'+file,'utf8');
+    const read = (file: string) => readFileSync(dist+'/'+browser+'/'+file,'utf8');
     const manifest = JSON.parse(read('manifest.json'));
     const expected = ['storage','tabs','contextMenus'];
     if (browser === 'chrome') expected.push('favicon');
@@ -118,8 +121,12 @@ test('privacy regression checks on both builds', () => {
     for (const key of ['host_permissions','content_scripts','externally_connectable','update_url','optional_permissions']) {
       assert.ok(!(key in manifest));
     }
-    assert.match(manifest.content_security_policy.extension_pages,/connect-src 'none'/);
-    for (const file of ['core.js','library.js','background.js','library.html','library.css']) {
+    const policy = manifest.content_security_policy.extension_pages;
+    assert.equal(policy,JSON.parse(readFileSync('src/manifest.json','utf8')).content_security_policy.extension_pages);
+    for (const directive of ["default-src 'none'","connect-src 'none'","script-src 'self'","style-src 'self'","img-src 'self' data:","form-action 'none'"]) {
+      assert.ok(policy.split('; ').includes(directive));
+    }
+    for (const file of ['core.js','library.js','background.js','library.html','library.css','exact-modules.mjs','exact-app-modules/index.mjs']) {
       assert.doesNotMatch(read(file),/\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource|innerHTML|eval)\b|storage\.sync|https?:\/\//i);
     }
   }
@@ -127,11 +134,12 @@ test('privacy regression checks on both builds', () => {
 
 test('both ZIPs match the installed files and contain the compiled Exact views', () => {
   const expected = ['background.js','core.js','library.css','library.html','library.js','manifest.json',
+    'exact-1.js','exact-app-modules/index.mjs','exact-modules.mjs',
     'assets/fonts/inter.woff2','assets/licenses.txt',
     ...readdirSync('assets/icons').filter(name => name.endsWith('.png')).map(name => 'assets/icons/'+name)].sort();
   for (const browser of ['chrome','firefox']) {
-    const archive = unzipSync(readFileSync('dist/tabfold-' + browser + '.zip'));
-    const dir = 'dist/' + browser + '/';
+    const archive = unzipSync(readFileSync(dist+'/tabfold-' + browser + '.zip'));
+    const dir = dist+'/' + browser + '/';
     assert.deepEqual(Object.keys(archive).sort(),expected);
     assert.deepEqual(readdirSync(dir,{recursive:true,withFileTypes:true}).filter(e => e.isFile())
       .map(e => relative(dir,join(e.parentPath,e.name))).sort(),expected);
@@ -139,11 +147,14 @@ test('both ZIPs match the installed files and contain the compiled Exact views',
       assert.deepEqual(Buffer.from(archive[file]),readFileSync(dir + file));
     }
     const html = readFileSync(dir+'library.html','utf8');
-    for (const name of ['period','group','tab','empty']) {
-      assert.ok(html.includes('<template id="' + name + 'Template">'));
-    }
+    assert.deepEqual([...html.matchAll(/<script[^>]*src="([^"]+)"[^>]*><\/script>/g)].map(m=>m[1]),['./library.js','./exact-1.js']);
+    assert.equal(html.match(/<script/g)?.length,2);
+    assert.doesNotMatch(html, /<template|\son\w+=|javascript:/i);
+    const runtime = readFileSync(dir+'exact-1.js','utf8');
+    assert.ok(runtime.includes('const sources=[],resources=['));
+    assert.doesNotMatch(runtime,/\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource|innerHTML|eval|Function|cssText|style)\b|storage\.sync/);
     for (const name of ['manage','prefs','editGroup','confirmAction']) {
-      assert.ok(html.includes('<dialog id="' + name + '"'));
+      assert.match(html,new RegExp('<dialog [^>]*id="' + name + '"'));
     }
     for (const match of readFileSync(dir+'library.css','utf8').matchAll(/url\(['"]?\.\/([^'")]+)/g)) {
       assert.ok(archive[match[1]],'Missing packaged asset ' + match[1]);
@@ -279,4 +290,49 @@ test('search prefers recently saved groups without changing manual order', () =>
   const matches = searchTabs([old,recent],'example');
   assert.deepEqual(byPeriod(matches.keys(),now,'recent')[0].groups,[recent,old]);
   assert.deepEqual(byPeriod(matches.keys(),now)[0].groups,[old,recent]);
+});
+
+test('Exact packaging refuses unexpected sources, scripts and inline styles', () => {
+  const local = 'const sources=[];';
+  assert.throws(() => activation('const sources=[{}];'),/HTTP sources/);
+  assert.throws(() => activation(local+'import(path)'),/module import/);
+  assert.throws(() => activation(local+'import("https://example.invalid/")'),/module import/);
+  assert.throws(() => activation(local+'fetch(url)'),/network API/);
+  assert.throws(() => activation(local+'eval(text)'),/executable/);
+  assert.throws(() => activation(local+'const row={attrs:{style:variable}}'),/Dynamic Exact styles/);
+  assert.doesNotMatch(activation(local+'fetch(request.url,options)'),/fetch/);
+});
+
+test('Exact follows local changes, rejects hidden or locked removals and releases the subscription', async () => {
+  const {stored} = mock();
+  const original = group([tab,second]);
+  stored.groups = [original];
+  type Listener = (changes: unknown, area: string) => void;
+  const listeners = new Set<Listener>();
+  Object.assign(mockApi,{runtime:{getManifest:()=>({permissions:[]})}});
+  Object.assign(mockApi.storage,{onChanged:{
+    addListener: (fn: Listener) => listeners.add(fn),
+    removeListener: (fn: Listener) => listeners.delete(fn)
+  }});
+  const {implementation} = await import('../ui/app.ts');
+  const {observe,perform} = implementation();
+  const query = 'url:"/2"';
+  const reader = observe(query,false,'','').getReader();
+  try {
+    const first = (await reader.read()).value!.sections[0].groups[0];
+    assert.equal(first.partial,true);
+    assert.deepEqual(first.tabs.map(t=>t.url),[second.url]);
+    assert.equal(listeners.size,1);
+    for (const id of ['',original.tabs[0].id]) {
+      assert.equal((await perform('remove',original.id,id,'',query)).ok,false);
+    }
+    original.locked = true;
+    for (const listener of listeners) listener({},'local');
+    assert.ok((await reader.read()).value!.sections[0].groups[0].locked);
+    assert.equal((await perform('remove',original.id,original.tabs[1].id,'',query)).ok,false);
+    assert.equal(stored.groups[0].tabs.length,2);
+  } finally {
+    await reader.cancel();
+  }
+  assert.equal(listeners.size,0);
 });

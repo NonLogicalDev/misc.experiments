@@ -4,6 +4,8 @@ import {mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {dirname,resolve,relative,join} from 'node:path';
 import {compileLibrary} from './exact-ui.ts';
 
+const out = resolve(process.env.OUT_DIR || 'dist');
+let runtime: Record<string,Buffer> = {};
 const media: Record<string,Buffer> = {};
 for (const asset of readdirSync('assets',{recursive:true,withFileTypes:true})) {
   if (!asset.isFile()) continue;
@@ -31,11 +33,16 @@ function packageExtension(browser: string, bundle: import('rolldown').OutputBund
     }};
   }
   if (browser === 'chrome') settings.permissions = [...manifest.permissions, 'favicon'];
-  const files: Record<string, Buffer> = {...media, 'manifest.json': Buffer.from(JSON.stringify(settings, null, 2) + '\n')};
+  const files: Record<string, Buffer> = {...media, ...runtime, 'manifest.json': Buffer.from(JSON.stringify(settings, null, 2) + '\n')};
   for (const item of Object.values(bundle)) {
+    if (!['background.js','library.js','library.html','library.css','core.js'].includes(item.fileName)
+        && !Object.hasOwn(media,item.fileName)) throw Error('Unexpected Vite output '+item.fileName);
     files[item.fileName] = Buffer.from(item.type === 'asset' ? item.source : item.code);
   }
-  const dir = 'dist/' + browser;
+  if (!files['background.js'] || !files['library.html'] || !files['library.css'] || !files['exact-1.js']) {
+    throw Error('Incomplete Tabfold build');
+  }
+  const dir = join(out,browser);
   mkdirSync(dir, {recursive:true});
   for (const entry of readdirSync(dir,{recursive:true,withFileTypes:true})) {
     if (entry.isDirectory()) continue;
@@ -44,7 +51,7 @@ function packageExtension(browser: string, bundle: import('rolldown').OutputBund
   }
   for (const name of Object.keys(files)) write(dir,name,files[name]);
   const zip = zipSync(files, {mtime: new Date(2000, 0, 1)});
-  writeFileSync('dist/tabfold-' + browser + '.zip', zip);
+  writeFileSync(join(out,'tabfold-' + browser + '.zip'), zip);
 }
 
 export default defineConfig({
@@ -75,8 +82,14 @@ export default defineConfig({
     name: 'tabfold',
     enforce: 'post',
     transformIndexHtml: {
-      order: 'pre',
-      handler(html) { return html.replace('<!-- exact-ui -->', () => compileLibrary()); }
+      // Insert the external scripts after Vite has processed the extension shell.
+      order: 'post',
+      async handler(html) {
+        if (!html.includes('<!-- exact-ui -->')) throw Error('Missing Exact mount');
+        const compiled = await compileLibrary();
+        runtime = compiled.files;
+        return html.replace('<!-- exact-ui -->', () => compiled.html);
+      }
     },
     generateBundle(_, bundle) {
       for (const browser of ['chrome','firefox']) packageExtension(browser, bundle);

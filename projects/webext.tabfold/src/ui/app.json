@@ -1,5 +1,7 @@
 {
   "name": "Tabfold",
   "lang": "en",
+  "modules": ["app-sources"],
+  "web_mounted_references": true,
   "app": { "id": "dev.nonlogical.tabfold", "name": "Tabfold" }
 }
