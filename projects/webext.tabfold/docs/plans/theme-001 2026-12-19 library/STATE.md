@@ -11,3 +11,5 @@
 [Plan 05 — Type library commands and split Exact components](completed/plan-05%20Type%20library%20commands%20and%20split%20Exact%20components.md) is complete. The build now checks handlers against generated Exact declarations. All 22 tests, both browser suites and the repeat build passed. The installer updated dist.
 
 [Plan 06 — Model library state in Exact](completed/plan-06%20Model%20library%20state%20in%20Exact.md) is complete. Exact owns local drafts and typed group interactions. The Nix rebuild, installer checks, 22 core tests and both browser suites passed. The installed output matches the package.
+
+[Plan 07 — Remove the parallel library controller](completed/plan-07%20Remove%20the%20parallel%20library%20controller.md) is complete. Exact owns the interactions, restores keep saved entries by default and both browsers passed the checks. The illustrated guide and extension were published to main over SSH.
