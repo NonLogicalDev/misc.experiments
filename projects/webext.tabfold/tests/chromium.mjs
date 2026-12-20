@@ -75,6 +75,9 @@ try {
   const sw = await waitFor(async () => (await targets()).find(t => t.type === 'service_worker' && t.url.endsWith('/background.js')));
   const {evaluate:bg} = await attach(sw.targetId);
   assert.equal(await bg('chrome.action.onClicked.hasListeners()'),true);
+  assert.equal(await bg('chrome.contextMenus.onClicked.hasListeners()'),true);
+  // Updating an existing item by ID fails if installation never registered it.
+  await waitFor(() => bg('chrome.contextMenus.update("library",{enabled:true}).then(()=>true,()=>false)'));
   const url = new URL('library.html',sw.url).href;
   for (const path of ['/a','/b','/pinned']) await bg('chrome.tabs.create({url:"'+base+path+'",pinned:'+ (path==='/pinned') +'}).then(t=>t.id)');
   const {targetId} = await send('Target.createTarget',{url});

@@ -17,9 +17,20 @@ async function run(tab, mode) {
     await api.runtime.sendMessage({message}).catch(() => {});
   } catch {
     await api.action.setBadgeText({text: '!'});
-    await api.runtime.sendMessage({message: 'Save failed. Check local storage and back up your library.'}).catch(() => {});
+    const message = mode === 'library' ? 'Could not open Tabfold.' :
+      'Save failed. Check local storage and back up your library.';
+    await api.runtime.sendMessage({message}).catch(() => {});
   }
 }
+
+api.runtime.onInstalled.addListener(async () => {
+  await api.contextMenus.removeAll();
+  api.contextMenus.create({id: 'library', title: 'Open Tabfold', contexts: ['action']});
+});
+
+api.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === 'library') return run(tab, 'library');
+});
 
 api.action.onClicked.addListener(tab => run(tab, 'window'));
 api.commands.onCommand.addListener(async command => {

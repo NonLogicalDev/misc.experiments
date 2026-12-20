@@ -13,7 +13,7 @@ Build the folders and ZIPs from the checkout using [Rebuild and verify](#rebuild
 
 ## Use it
 
-1. Press **Alt+Shift+1** or open Tabfold’s extension options to view the library without closing tabs. If the shortcut conflicts with another extension, change it at `chrome://extensions/shortcuts` or in Firefox under **Manage Extension Shortcuts**.
+1. Right-click the Tabfold toolbar icon and choose **Open Tabfold**, or press **Alt+Shift+1**. This opens or focuses the library in the current window without saving or closing tabs. If the shortcut conflicts with another extension, change it at `chrome://extensions/shortcuts` or in Firefox under **Manage Extension Shortcuts**.
 2. Save any unfinished work. **The toolbar button closes saved tabs by default.** To try it without closing anything, enable **Settings & privacy → Leave tabs open after saving**.
 3. Click the toolbar button to save the current window. Select multiple tabs first to save just those tabs. You can also assign a separate shortcut to save only the active tab.
 4. Click a page title to restore it or choose **Restore all** for the group. By default, Tabfold removes an entry when the browser creates its tab. The page may still fail to load. To retain entries, lock the group, enable **Keep saved entries after restoring**, or Ctrl-click or Command-click a title.
@@ -39,7 +39,7 @@ The installed package contains seven files. [Expo Exact](https://github.com/expo
 
 Tabfold has no telemetry, account service, cloud sync, remote icons or custom update server.
 
-- The [manifest](extension/manifest.json) requests [tabs](https://developer.chrome.com/docs/extensions/reference/api/tabs#permissions) to read titles and URLs, and [storage](https://developer.chrome.com/docs/extensions/reference/api/storage) to persist local data. The tabs permission is broad enough to inspect other open tabs. Tabfold queries tab metadata in response to user actions. It has no site permissions, content scripts or browsing-history listener.
+- The [manifest](extension/manifest.json) requests [tabs](https://developer.chrome.com/docs/extensions/reference/api/tabs#permissions) to read titles and URLs, [storage](https://developer.chrome.com/docs/extensions/reference/api/storage) to persist local data and [contextMenus](https://developer.chrome.com/docs/extensions/reference/api/contextMenus) to add **Open Tabfold** to the toolbar icon’s menu. The tabs permission is broad enough to inspect other open tabs. Tabfold queries tab metadata in response to user actions. It has no site permissions, content scripts or browsing-history listener.
 - The content security policy blocks network connections and limits scripts, images and styles to the extension. [background.js](extension/background.js) registers toolbar and shortcut actions. [core.js](extension/core.js) handles storage, URL validation and tab operations. Restoring a link tells the browser to visit that address, which contacts the destination normally.
 - [library.js](extension/library.js) renders titles as text and uses the browser’s file picker and local downloads. The browser’s own telemetry, sync settings, other extensions and local access to your profile are outside Tabfold’s control.
 

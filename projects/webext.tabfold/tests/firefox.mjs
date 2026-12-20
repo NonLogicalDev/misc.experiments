@@ -121,6 +121,7 @@ try {
   const urls = [base+'/first',base+'/second'];
   await wait(() => evaluate('!!document.querySelector(".empty")'));
   assert.equal(await evaluate("browser.commands.getAll().then(c => c.find(x => x.name==='library').shortcut)"),'Alt+Shift+1');
+  await wait(() => evaluate('browser.contextMenus.update("library",{enabled:true}).then(()=>true,()=>false)'));
   await click('#save');
   await rows(2);
   await wait(async () => !(await endpoints()).length);

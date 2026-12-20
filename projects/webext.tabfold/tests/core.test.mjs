@@ -91,7 +91,7 @@ test('privacy regression checks on both builds', () => {
   for (const browser of ['chrome','firefox']) {
     const read = file => readFileSync('dist/'+browser+'/'+file,'utf8');
     const manifest = JSON.parse(read('manifest.json'));
-    assert.deepEqual(manifest.permissions,['storage','tabs']);
+    assert.deepEqual(manifest.permissions,['storage','tabs','contextMenus']);
     assert.equal(manifest.incognito,'not_allowed');
     for (const key of ['host_permissions','content_scripts','externally_connectable','update_url','optional_permissions']) {
       assert.ok(!(key in manifest));
@@ -118,4 +118,35 @@ test('both ZIPs match the installed files and contain the compiled Exact views',
     assert.match(html, /<template id="tabTemplate">/);
     assert.doesNotMatch(html, /style=|<style|<!-- exact-ui -->/);
   }
+});
+
+test('Open Tabfold only opens or focuses the current window’s library', async () => {
+  let installed, clicked, item;
+  const url = 'chrome-extension://test/library.html';
+  const tabs = [tab, second, {id:3, windowId:2, url}];
+  const {removed,stored} = mock(tabs);
+  chrome.runtime = {
+    getURL: () => url,
+    onInstalled: {addListener(fn) { installed = fn; }}
+  };
+  chrome.contextMenus = {
+    removeAll: async () => {},
+    create(menu) { item = menu; },
+    onClicked: {addListener(fn) { clicked = fn; }}
+  };
+  chrome.action = {setBadgeText: async () => {}, onClicked: {addListener() {}}};
+  chrome.commands = {onCommand: {addListener() {}}};
+  chrome.tabs.create = async props => tabs.push({id:4,...props});
+  const updates = [];
+  chrome.tabs.update = async (...args) => updates.push(args);
+  await import('../extension/background.js');
+  await installed();
+  assert.deepEqual(item, {id:'library',title:'Open Tabfold',contexts:['action']});
+  await clicked({menuItemId:item.id},tab);
+  assert.deepEqual(tabs[3],{id:4,windowId:1,url});
+  await clicked({menuItemId:item.id},second);
+  assert.equal(tabs.length,4);
+  assert.deepEqual(updates,[[4,{active:true}]]);
+  assert.deepEqual(removed,[]);
+  assert.deepEqual(stored,{});
 });
