@@ -2,11 +2,13 @@
 
 Save a window of tabs to a searchable list in your current browser profile. Restore one page or a whole group later. Each browser keeps its own library. You can transfer a library with a local file.
 
-![Tabfold with example groups](preview.png)
+![Tabfold with example groups](docs/preview.png)
+
+[Date controls](docs/preview-dates.png) · [Settings](docs/preview-settings.png) · [Narrow layout](docs/preview-narrow.png) · [Project plans](docs/plans/README.md)
 
 ## Install on desktop
 
-- **Chrome or Chromium** — Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the [dist/chrome](dist/chrome/) folder. Keep that folder in place. To update it after rebuilding, click Reload on the extension card. See [Chrome’s installation instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
+- **Chrome or Chromium** — Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the [dist/chrome](dist/chrome/) folder. Keep that folder in place. To update it after rebuilding, click **Reload** on the extension card and refresh any open Tabfold pages. See [Chrome’s installation instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
 - **Firefox 140 or newer** — Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select [tabfold-firefox.zip](dist/tabfold-firefox.zip). Firefox removes the [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) at restart. Export a backup before restarting. For permanent installation in standard Firefox, [Mozilla must sign the package](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/). Unlisted signing lets you distribute it privately. Signing requires submitting the package to Mozilla. The local build does no uploading.
 
 Build the folders and ZIPs from the checkout using [Rebuild and verify](#rebuild-and-verify) before installation.
@@ -20,14 +22,17 @@ Build the folders and ZIPs from the checkout using [Rebuild and verify](#rebuild
 
 Tabfold saves HTTP and HTTPS addresses and titles. It skips private, pinned, hidden and audible tabs, pending navigations reported by the browser, URLs with embedded usernames or passwords, and nondefault Firefox cookie stores when identified. It cannot restore unsaved form contents, scroll position, browser history, native tab groups or container identity.
 
-- Click a group title to rename it. Star a group to keep it at the top. Lock it to prevent ordinary deletion and retain entries on restore.
-- Drag tabs to reorder them or move them between unlocked groups. Drop a tab on a group heading to append it. Drag a group above another to adopt its starred status and position.
-- Press **/** to search names, page titles and URLs. Search shows entire matching groups, so **Restore all** still opens the entire group.
+- Use **Today**, **This week** and the monthly sections to browse by when you saved each group. Weeks begin on Monday in your local time zone. Fold a group with the chevron. Click its name to rename it.
+- Open the calendar beside search. **Jump to** takes you to a visible section or group. **Filter by date range** includes both dates. Leave either end blank for an open range. Click the displayed range to clear it.
+- Press **/** to search group names, titles, domains and full URLs. Words can appear in any order. For example, `github CSS` finds pages with CSS in the title and GitHub in the address. Search combines with the date range and **Starred**. **Escape** clears the search while the field has focus.
+- Search expands matching groups temporarily. When only some tabs match, **Restore matches** opens those tabs. Clear the search to return to the previous folds.
+- Star a group to include it in **Starred**. Use **×** to remove a saved entry or the group menu to delete a group. Lock a group to prevent removal and retain entries on restore.
+- Drag tabs to reorder them or move them between unlocked groups. Drop a tab on a group heading to append it. Drag groups to reorder them within a date section.
 - If the toolbar shows **!**, a save failed. Check the open tabs and export a backup before troubleshooting. Tabfold waits for local storage to accept the group before asking the browser to close tabs. It rechecks each tab’s URL, window and eligibility before closing it.
 
 ## Control your data
 
-- **Back up or migrate** — Choose **Import & export → Download JSON**. This saves groups, names, dates, stars and locks. Preferences stay with the profile. In the other browser, select the file and choose **Add groups**. Imports add groups to your library and preserve duplicates.
+- **Back up or migrate** — Choose **Import & export → Download JSON**. This saves groups, names, dates, stars, locks, folds and order. Preferences and favicon data stay with the profile. In the other browser, select the file and choose **Add groups**. Imports add groups to your library and preserve duplicates.
 - **Move from OneTab** — Paste its text export or choose a local text file. Each line contains a URL, optionally followed by ` | ` and the title. Blank lines separate groups. Unsupported addresses cause the entire import to fail. Review URLs before restoring imported groups.
 - **Erase** — Open **Settings & privacy → Erase library and reset settings** and confirm. This clears Tabfold’s local storage, including locked groups. Delete downloaded backups separately. Browser history, other profiles and operating system backups are independent.
 
@@ -35,32 +40,36 @@ Full URLs can contain private searches, invitation links or access tokens. Tabfo
 
 ## Inspect the code
 
-The installed package contains seven files. [Expo Exact](https://github.com/expo/exact) compiles the [library, group and tab views](ui/app.contract) to static HTML. The [build adapter](exact-ui.js) turns the repeating views into templates. The [extension page](extension/library.html) supplies the native dialogs. [Vite](vite.config.js) bundles the modules without minification and produces a folder and ZIP for each browser. The build tools stay outside the extension.
+[Expo Exact](https://github.com/expo/exact) compiles the [library, dialogs and menus](src/ui/app.contract) to static HTML. The [build adapter](src/build/exact-ui.ts) creates reusable templates, connects the native file picker and labels the settings switches. [Vite](src/build/vite.config.ts) bundles the TypeScript without minification and creates a folder and ZIP for each browser.
 
-Tabfold has no telemetry, account service, cloud sync, remote icons or custom update server.
+Tabfold has no telemetry, account service, cloud sync or custom update server.
 
-- The [manifest](extension/manifest.json) requests [tabs](https://developer.chrome.com/docs/extensions/reference/api/tabs#permissions) to read titles and URLs, [storage](https://developer.chrome.com/docs/extensions/reference/api/storage) to persist local data and [contextMenus](https://developer.chrome.com/docs/extensions/reference/api/contextMenus) to add **Open Tabfold** to the toolbar icon’s menu. The tabs permission is broad enough to inspect other open tabs. Tabfold queries tab metadata in response to user actions. It has no site permissions, content scripts or browsing-history listener.
-- The content security policy blocks network connections and limits scripts, images and styles to the extension. [background.js](extension/background.js) registers toolbar and shortcut actions. [core.js](extension/core.js) handles storage, URL validation and tab operations. Restoring a link tells the browser to visit that address, which contacts the destination normally.
-- [library.js](extension/library.js) renders titles as text and uses the browser’s file picker and local downloads. The browser’s own telemetry, sync settings, other extensions and local access to your profile are outside Tabfold’s control.
+- The [manifest](src/manifest.json) requests `tabs` to read titles and URLs, `storage` to persist local data and `contextMenus` to add **Open Tabfold** to the toolbar menu. The tabs permission can read other open tabs. Tabfold queries them in response to user actions. It has no site permissions, content scripts or browsing-history listener.
+- [Toolbar actions](src/background.ts) use [local storage](src/lib/core.ts). Tabfold accepts small raster icons supplied by the browser. Chrome also uses the [favicon permission](https://developer.chrome.com/docs/extensions/how-to/ui/favicons) to look up icons in the browser. The [library](src/ui/library.ts) can display [bundled icons](assets/icons/) or a generic fallback. It never fetches icons from a site or an external service. [Asset credits and licenses](assets/licenses.txt) ship with both builds.
+- The content security policy blocks network connections and permits images from the extension and data URLs. Restoring a tab makes the browser visit the destination normally. The browser's own telemetry, other extensions and local access to your profile are outside Tabfold's control.
 
 ## Rebuild and verify
 
-Run these commands from `projects/webext.tabfold` with Node.js 25 and npm. The build needs the `exact` executable on your PATH, in `.tools/exact`, or at the path in `EXACT_BIN`. The tested [Exact revision](https://github.com/expo/exact/tree/59013f502b3835ce0001032e059e48910c447a5d) uses Rust 1.100.1 with the wasm32-unknown-unknown target. To build the compiler from a checkout of that revision, run `cargo build --locked -p exact-cli --bin exact` there and point `EXACT_BIN` at its `target/debug/exact`.
+Run these commands from `projects/webext.tabfold`. The [flake](flake.nix) pins Bun, Expo Exact, its Rust toolchain source and Alejandra. The [build runner](default.nix) installs dependencies from `bun.lock` with install scripts disabled, type-checks TypeScript, compiles Exact and Vite, runs the core tests and prints ZIP checksums.
+
+The first run builds the [Exact CLI](src/build/exact.nix) from the pinned source and reads the compiler version and WebAssembly target from that revision’s toolchain file. Subsequent runs reuse the compiler in the Nix store.
 
 ```sh
-npm ci --ignore-scripts
-npm run build
-npm test
-sha256sum -c SHA256SUMS
+nix run .
+sha256sum -c docs/SHA256SUMS
+nix fmt -- --check default.nix flake.nix src/build/exact.nix
 ```
 
-Each build compiles the Contract views with Exact and packages both extensions. The checksums cover the release ZIPs. After an intentional change, inspect both builds before updating the checksums with `sha256sum dist/tabfold-*.zip > SHA256SUMS`.
+`nix run .` writes both extensions to `dist/`. `nix build` builds the runner itself. For individual commands, use `nix develop`, then `bun run build` or `bun test`. To regenerate the checked-in assets from their pinned libraries, run `bun run assets`.
 
-The browser tests use disposable profiles, a loopback server and synthetic pages. They require desktop browser executables. The Firefox test enables WebDriver system access only on the test process to inspect the extension page.
+### Test in real browsers
+
+Install Chromium on PATH and set `FIREFOX` if the Firefox executable is outside PATH.
 
 ```sh
-npm run test:chromium
-FIREFOX=/path/to/firefox npm run test:firefox
+FIREFOX=/path/to/firefox nix run . -- --browsers
 ```
 
-The tests exercise storage failure, navigation during capture, selection, restore failures, backup formats and permission checks. Browser tests check library behavior and watch for HTTP or HTTPS requests in the monitored extension contexts. These checks cover the tested paths. Review the source again after changes.
+The [browser tests](src/tests/) use disposable profiles, a loopback server and synthetic pages. Firefox enables WebDriver system access only for the test process. The tests watch for HTTP and HTTPS requests from the monitored extension contexts during the tested interactions.
+
+After an intentional change, review both builds before updating the release checksums with `sha256sum dist/tabfold-*.zip > docs/SHA256SUMS`.

@@ -1,17 +1,28 @@
 {
   "name": "webext.tabfold",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
+  "packageManager": "bun@1.4.4",
   "type": "module",
   "scripts": {
-    "build": "vite build",
-    "test": "node --test tests/core.test.mjs",
-    "test:chromium": "node tests/chromium.mjs",
-    "test:firefox": "node tests/firefox.mjs"
+    "assets": "bun src/build/assets.ts",
+    "typecheck": "bun --bun tsc --noEmit",
+    "build": "bun run typecheck && bun --bun vite build --config src/build/vite.config.ts",
+    "test": "bun test src/tests/core.test.ts",
+    "test:chromium": "bun src/tests/chromium.ts",
+    "test:firefox": "bun src/tests/firefox.ts"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@iconify-json/logos": "1.2.21",
+    "@iconify-json/ph": "1.2.2",
+    "@iconify-json/simple-icons": "1.2.107",
+    "@resvg/resvg-js": "2.6.2",
+    "@types/chrome": "0.3.10",
+    "@types/bun": "1.4.4",
     "fflate": "0.8.4",
     "parse5": "8.0.0",
+    "typescript": "7.1.2",
     "vite": "8.4.4"
   }
 }

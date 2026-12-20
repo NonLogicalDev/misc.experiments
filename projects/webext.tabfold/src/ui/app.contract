@@ -1,0 +1,118 @@
+routes nav:
+  home "/" render=build
+
+component App:
+  view:
+    column id="library":
+      header:
+        row id="bar":
+          strong "Tabfold"
+          button "All tabs" id="all" aria-pressed=true
+          button "Starred" id="stars" aria-pressed=false
+          view id="searchBox":
+            input type="text" id="search" aria-label="Search saved tabs" placeholder="Search tab titles, domains, groups…     /"
+          button width=30 height=30 id="dates" aria-label="Jump to or filter by date"
+          button width=30 height=30 id="transfer" aria-label="Import & export"
+          button width=30 height=30 id="settings" aria-label="Settings & privacy"
+          button "Save & close tabs" id="save"
+      main:
+        view id="filters":
+          text "Results" id="results"
+          button "Clear search" id="clearSearch"
+          button "Clear dates" id="resetDates"
+        view id="groups"
+      footer:
+        text "Local only" id="local"
+      h2 id="periodTemplate":
+        text "Period" id="periodName"
+        text "Range" id="range"
+      section id="emptyTemplate":
+        view id="welcome":
+          h3 "Gather your tabs in one place"
+          p "Click the Tabfold icon to save and close web tabs in this window. Save unfinished work first."
+          button "Import saved tabs" id="importSaved"
+        view id="noMatches":
+          h3 "No matching tabs"
+          p "Try fewer words or a different date range."
+        view id="noStars":
+          h3 "No starred groups"
+          p "Click the star beside a group to see it here."
+        button "Clear all filters" id="clearFilters"
+      section id="groupTemplate":
+        row id="head":
+          button width=30 height=30 id="fold" aria-label="Collapse group"
+          button width=30 height=30 id="star" aria-label="Star group"
+          button "Name" id="name" aria-label="Rename group"
+          text "Tabs" id="count"
+          text "Date" id="date"
+          button "Restore all" id="restore" aria-label="Restore entire group"
+          button width=30 height=30 id="lock" aria-label="Protect from removal"
+          button width=30 height=30 id="more" aria-label="Group options"
+        column id="entries"
+      row id="tabTemplate":
+        view id="grip"
+        view id="favicon"
+        button "Page title" id="link"
+        text "Domain" id="domain"
+        button width=30 height=30 id="openCopy" aria-label="Open and keep saved"
+        button width=30 height=30 id="removeTab" aria-label="Remove saved tab"
+      view id="datePanel" popover="auto":
+        text "Jump to" id="jumpLabel"
+        select id="jump" aria-labelledby="jumpLabel"
+        hr
+        text "Filter by date range" id="rangeLabel"
+        row id="dateBounds":
+          column:
+            text "From" id="fromLabel"
+            input type="date" id="fromDate" aria-labelledby="fromLabel"
+          column:
+            text "Through" id="toLabel"
+            input type="date" id="toDate" aria-labelledby="toLabel"
+        view role="alert"
+        row id="dateActions":
+          button "Clear dates" id="clearDates"
+          button "Apply" id="applyDates"
+      view id="groupMenu" popover="auto":
+        button "Rename group" id="rename"
+        button "Open and keep all" id="duplicate"
+        button "Delete group" id="removeGroup"
+      view role="status" id="status"
+      dialog id="manage" aria-labelledby="transferTitle":
+        button width=30 height=30 aria-label="Close"
+        h3 "Import & export" id="transferTitle"
+        p "JSON keeps group names, dates, stars and locks. OneTab text keeps titles and URLs grouped by blank lines. Both include full URLs in plain text."
+        button "Download JSON" id="json"
+        button "Download OneTab text" id="txt"
+        hr
+        h4 "Import groups"
+        input id="file" aria-label="Open local backup" type="text"
+        textarea id="paste" rows=6 placeholder="Or paste OneTab text or Tabfold JSON" aria-label="Import text" spellcheck=false autocomplete="off"
+        p "Imports add groups to this library. Only HTTP and HTTPS links without embedded credentials are accepted."
+        button "Add groups" id="load"
+        view role="alert"
+      dialog id="prefs" aria-labelledby="prefsTitle":
+        button width=30 height=30 aria-label="Close"
+        h3 "Settings & privacy" id="prefsTitle"
+        row:
+          text "Leave tabs open after saving" id="copyLabel"
+          input type="checkbox" role="switch" id="copy" aria-labelledby="copyLabel"
+        row:
+          text "Keep saved entries after restoring" id="keepLabel"
+          input type="checkbox" role="switch" id="keep" aria-labelledby="keepLabel"
+        hr
+        p "Saved tabs stay in this browser profile. No sync or analytics."
+        button "Erase library and reset settings" id="clear"
+        view role="alert"
+
+      dialog id="editGroup" aria-labelledby="editTitle":
+        h3 "Rename group" id="editTitle"
+        input type="text" id="groupName" autocomplete="off" aria-label="Group name"
+        row id="editActions":
+          button "Cancel" id="cancelEdit"
+          button "Save" id="saveName"
+      dialog id="confirmAction" aria-labelledby="actionTitle" aria-describedby="actionDetails":
+        h3 "Remove saved tab?" id="actionTitle"
+        p "Confirm removal" id="actionDetails"
+        row id="confirmActions":
+          button "Cancel" id="cancelAction"
+          button "Remove" id="acceptAction"

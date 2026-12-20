@@ -1,0 +1,39 @@
+{
+  description = "Build and check Tabfold for Chrome and Firefox";
+  inputs = {
+    nixpkgs.url = "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/0.1";
+    rust-overlay.url = "github:oxalica/rust-overlay";
+    rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
+    exact = {
+      url = "github:expo/exact/59013f502b3835ce0001032e059e48910c447a5d";
+      flake = false;
+    };
+    flake-parts.url = "github:hercules-ci/flake-parts";
+    flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
+  };
+
+  outputs = inputs @ {flake-parts, ...}:
+    flake-parts.lib.mkFlake {inherit inputs;} {
+      systems = ["x86_64-linux" "aarch64-linux"];
+      perSystem = {pkgs, ...}: let
+        exact = pkgs.callPackage ./src/build/exact.nix {
+          exactSrc = inputs.exact;
+          rust-bin = inputs.rust-overlay.lib.mkRustBin {} pkgs;
+        };
+        tabfold = pkgs.callPackage ./default.nix {inherit exact;};
+      in {
+        packages.default = tabfold;
+        packages.exact = exact;
+        formatter = pkgs.alejandra;
+        apps.default = {
+          type = "app";
+          program = pkgs.lib.getExe tabfold;
+          inherit (tabfold) meta;
+        };
+        devShells.default = pkgs.mkShellNoCC {
+          inputsFrom = [tabfold];
+          packages = [tabfold pkgs.bun exact];
+        };
+      };
+    };
+}

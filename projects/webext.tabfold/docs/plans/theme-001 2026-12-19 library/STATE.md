@@ -1,0 +1,3 @@
+# Tabfold library
+
+[Plan 01 — Build the compact local tab library](completed/plan-01%20Build%20the%20compact%20local%20tab%20library.md) is complete. The TypeScript checks, Nix build, 14 core tests, Chromium and Firefox tests, visual review and ZIP checksums passed. Existing Chrome installations need a reload to pick up the new build.

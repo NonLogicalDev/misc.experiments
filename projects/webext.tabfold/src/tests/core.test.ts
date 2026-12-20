@@ -1,0 +1,236 @@
+import {join,relative} from 'node:path';
+import {test} from 'bun:test';
+import type {BrowserTab, Library} from '../lib/core.ts';
+import {searchTabs} from '../lib/search.ts';
+import {byPeriod, inRange, period} from '../lib/dates.ts';
+import {unzipSync} from 'fflate';
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+type Fixture = BrowserTab & {id: number; windowId: number; url: string};
+type Menu = {id: string; title: string; contexts: string[]};
+type OnClick = (info: {menuItemId: string}, tab: Fixture) => Promise<void>;
+const mockApi = {
+  tabs: {
+    async create(_props: {url: string; windowId: number}) {},
+    async update(_id: number, _props: {active: boolean}) {},
+    async get(_id: number): Promise<Fixture> { throw Error('No fixture'); }
+  },
+  storage: {local: {async set(_data: Partial<Library>) {}}}
+};
+Object.assign(globalThis,{chrome:mockApi});
+// Bun has no Web Locks. These tests run serially. Browser tests use native locks.
+Object.defineProperty(navigator,'locks',{value:{
+  request: async (_name: string, work: () => unknown) => work()
+}});
+const {capture, eligible, group, parseBackup, plainText, restore} = await import('../lib/core.ts');
+const tab = {url:'https://example.org/a?b=c#d', title:'A | B', id:1, windowId:1};
+const second = {...tab, id:2, url:'https://example.org/2'};
+
+function mock(tabs: Fixture[] = [tab,second]) {
+  const stored: Partial<Library> = {};
+  const removed: number[] = [];
+  Object.assign(mockApi.storage.local, {
+    get: async (defaults: Partial<Library>) => structuredClone({...defaults, ...stored}),
+    set: async (data: Partial<Library>) => { Object.assign(stored,structuredClone(data)); }
+  });
+  Object.assign(mockApi.tabs, {
+    query: async ({windowId}: {windowId: number}) => tabs.filter(t => t.windowId === windowId),
+    get: async (id: number) => tabs.find(t => t.id === id)!,
+    remove: async (id: number) => {
+      if (!stored.groups![0].tabs.some(t => t.url === tabs.find(t => t.id === id)!.url)) throw Error('not committed');
+      removed.push(id);
+    }
+  });
+  return {removed,stored};
+}
+const show = async () => {};
+
+test('storage or library failure leaves all tabs open', async () => {
+  const {removed} = mock();
+  mockApi.storage.local.set = async () => { throw Error('quota'); };
+  await assert.rejects(capture(1,null, show), /quota/);
+  await assert.rejects(capture(1,null, async () => { throw Error('library'); }), /library/);
+  assert.deepEqual(removed,[]);
+});
+test('save first, then recheck navigation, pinning and window changes before closing', async () => {
+  for (const change of [{url:'https://other.example/'},{pinned:true},{windowId:2},{pendingUrl:'https://new.example/'}]) {
+    const {removed,stored} = mock();
+    mockApi.tabs.get = async id => id === 1 ? {...tab,...change} : second;
+    await capture(1,null,show);
+    assert.deepEqual(removed,[2]);
+    assert.equal(stored.groups![0].tabs[0].url,tab.url);
+    assert.deepEqual(Object.keys(stored.groups![0].tabs[0]).sort(),['id','title','url']);
+  }
+});
+test('skips sensitive or ineligible tabs', () => {
+  for (const field of ['incognito','audible','hidden','pinned','pendingUrl','cookieStoreId']) {
+    assert.equal(eligible({...tab,[field]:true}),false);
+  }
+  for (const url of ['about:blank','file:///home/user','javascript:void(0)','chrome://settings','data:,text','https://u:p@example.org/']) {
+    assert.equal(eligible({url}),false);
+    assert.throws(() => parseBackup(tab.url+'\n'+url));
+  }
+});
+test('multi-selection, single-tab capture, and save without closing', async () => {
+  const {removed,stored} = mock([{...tab,highlighted:true},{...second,highlighted:true},{...tab,id:3}]);
+  await capture(1,null,show);
+  assert.deepEqual(removed,[1,2]);
+  stored.copy = true;
+  await capture(1,3,show);
+  assert.deepEqual(removed,[1,2]);
+  assert.equal(stored.groups![0].tabs.length,1);
+});
+test('failed opens, locks, and keep setting preserve saved tabs', async () => {
+  mock();
+  const g = group([tab,second]);
+  const data = {groups:[g],keep:true};
+  mockApi.tabs.create = async ({url}) => { if (url === tab.url) throw Error('failed'); };
+  await restore(data,g,1);
+  assert.equal(g.tabs.length,2);
+  data.keep = false;
+  g.locked = true;
+  await restore(data,g,1);
+  assert.equal(g.tabs.length,2);
+  g.locked = false;
+  await restore(data,g,1);
+  assert.deepEqual(g.tabs.map(t => t.url),[tab.url]);
+});
+test('JSON preserves metadata and text preserves groups, including duplicate URLs', () => {
+  const groups = [group([tab,tab],'Work'),group([second])];
+  groups[0].locked = groups[0].starred = true;
+  const [g] = parseBackup(JSON.stringify({format:'tabfold-1',groups}));
+  assert.notEqual(g.id,groups[0].id);
+  assert.equal(g.name,'Work');
+  assert.ok(g.starred && g.locked);
+  const text = plainText(groups);
+  assert.equal(plainText(parseBackup(text.replaceAll('\n','\r\n'))),text);
+  groups[1].tabs[0].url = 'javascript:void(0)';
+  assert.throws(() => parseBackup(JSON.stringify({format:'tabfold-1',groups})));
+});
+test('privacy regression checks on both builds', () => {
+  for (const browser of ['chrome','firefox']) {
+    const read = (file: string) => readFileSync('dist/'+browser+'/'+file,'utf8');
+    const manifest = JSON.parse(read('manifest.json'));
+    const expected = ['storage','tabs','contextMenus'];
+    if (browser === 'chrome') expected.push('favicon');
+    assert.deepEqual(manifest.permissions,expected);
+    assert.equal(manifest.incognito,'not_allowed');
+    for (const key of ['host_permissions','content_scripts','externally_connectable','update_url','optional_permissions']) {
+      assert.ok(!(key in manifest));
+    }
+    assert.match(manifest.content_security_policy.extension_pages,/connect-src 'none'/);
+    for (const file of ['core.js','library.js','background.js','library.html','library.css']) {
+      assert.doesNotMatch(read(file),/\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource|innerHTML|eval)\b|storage\.sync|https?:\/\//i);
+    }
+  }
+});
+
+test('both ZIPs match the installed files and contain the compiled Exact views', () => {
+  const expected = ['background.js','core.js','library.css','library.html','library.js','manifest.json',
+    'assets/fonts/inter.woff2','assets/licenses.txt',
+    ...readdirSync('assets/icons').filter(name => name.endsWith('.png')).map(name => 'assets/icons/'+name)].sort();
+  for (const browser of ['chrome','firefox']) {
+    const archive = unzipSync(readFileSync('dist/tabfold-' + browser + '.zip'));
+    const dir = 'dist/' + browser + '/';
+    assert.deepEqual(Object.keys(archive).sort(),expected);
+    assert.deepEqual(readdirSync(dir,{recursive:true,withFileTypes:true}).filter(e => e.isFile())
+      .map(e => relative(dir,join(e.parentPath,e.name))).sort(),expected);
+    for (const file of expected) {
+      assert.deepEqual(Buffer.from(archive[file]),readFileSync(dir + file));
+    }
+    const html = readFileSync(dir+'library.html','utf8');
+    for (const name of ['period','group','tab','empty']) {
+      assert.ok(html.includes('<template id="' + name + 'Template">'));
+    }
+    for (const name of ['manage','prefs','editGroup','confirmAction']) {
+      assert.ok(html.includes('<dialog id="' + name + '"'));
+    }
+    for (const match of readFileSync(dir+'library.css','utf8').matchAll(/url\(['"]?\.\/([^'")]+)/g)) {
+      assert.ok(archive[match[1]],'Missing packaged asset ' + match[1]);
+    }
+    assert.doesNotMatch(html, /style=|<style|<!-- exact-ui -->/);
+  }
+});
+
+test('Open Tabfold only opens or focuses the current window’s library', async () => {
+  let installed!: () => Promise<void>, clicked!: OnClick, item!: Menu;
+  const url = 'chrome-extension://test/library.html';
+  const tabs = [tab, second, {id:3, windowId:2, url}];
+  const {removed,stored} = mock(tabs);
+  Object.assign(mockApi,{
+    runtime: {
+      getURL: () => url,
+      onInstalled: {addListener(fn: typeof installed) { installed = fn; }}
+    },
+    contextMenus: {
+      removeAll: async () => {},
+      create(menu: Menu) { item = menu; },
+      onClicked: {addListener(fn: OnClick) { clicked = fn; }}
+    },
+    action: {setBadgeText: async () => {}, onClicked: {addListener() {}}},
+    commands: {onCommand: {addListener() {}}}
+  });
+  mockApi.tabs.create = async props => { tabs.push({id:4,...props}); };
+  const updates: unknown[] = [];
+  mockApi.tabs.update = async (...args) => { updates.push(args); };
+  await import('../background.ts');
+  await installed();
+  assert.deepEqual(item, {id:'library',title:'Open Tabfold',contexts:['action']});
+  await clicked({menuItemId:item.id},tab);
+  assert.deepEqual(tabs[3],{id:4,windowId:1,url});
+  await clicked({menuItemId:item.id},second);
+  assert.equal(tabs.length,4);
+  assert.deepEqual(updates,[[4,{active:true}]]);
+  assert.deepEqual(removed,[]);
+  assert.deepEqual(stored,{});
+});
+
+test('date bands do not overlap at week, month and year boundaries', () => {
+  const now = new Date(2027,0,2,21);
+  const data = [new Date(2026,11,27),new Date(2026,11,28),new Date(2027,0,2),new Date(2027,0,1)]
+    .map(created => ({created:+created}));
+  const sections = byPeriod(data,now);
+  assert.deepEqual(sections.map(s => s.name),['Today','This week','December 2026']);
+  assert.deepEqual(sections.flatMap(s => s.groups),[data[2],data[3],data[1],data[0]]);
+  assert.equal(period(+new Date(2026,11,13), new Date(2026,11,19)).name,'December');
+  assert.equal(period(+new Date(2026,11,13), new Date(2026,11,14)).name,'December');
+  assert.equal(period(+new Date(2026,11,14), new Date(2026,11,19)).name,'This week');
+});
+
+test('only browser-provided small raster data may persist as an icon', async () => {
+  const icon = 'data:image/png;base64,AAAA';
+  const {stored} = mock([{...tab,favIconUrl:icon},{...second,favIconUrl:'https://example.org/pixel'}]);
+  await capture(1,null,show);
+  assert.equal(stored.groups![0].tabs[0].icon,icon);
+  assert.equal(stored.groups![0].tabs[1].icon,undefined);
+  const [restored] = parseBackup(JSON.stringify({format:'tabfold-1',groups:stored.groups}));
+  assert.ok(restored.tabs.every(t => !t.icon));
+});
+
+test('search combines group, title and decoded URL terms on the same row', () => {
+  const g = group([{title:'Café notes',url:'https://example.org/two%20words?x=vanilla+bean'},
+    {title:'Recipes',url:'https://other.example/%XX'}],'Work');
+  assert.deepEqual(searchTabs([g],'WORK').get(g),g.tabs);
+  for (const query of ['  WoRK   cafe ', 'two words example.org','bean vanilla','two%20words','notes example']) {
+    assert.deepEqual(searchTabs([g],query).get(g),[g.tabs[0]]);
+  }
+  assert.deepEqual(searchTabs([g],'other %XX').get(g),[g.tabs[1]]);
+  assert.equal(searchTabs([g],'café recipes').size,0);
+});
+test('calendar filters include local midnight and the entire end date, with either bound optional', () => {
+  const day = '2026-03-08';
+  const start = +new Date(2026,2,8);
+  const next = +new Date(2026,2,9);
+  assert.ok(inRange(start,day,day) && inRange(next-1,day,day));
+  assert.ok(!inRange(start-1,day,'') && !inRange(next,'',day));
+  assert.ok(inRange(next,day,'') && inRange(start-1,'',day));
+});
+test('restoring matches leaves hidden tabs saved and unopened', async () => {
+  mock();
+  const g = group([tab,second]);
+  const opened: string[] = [];
+  mockApi.tabs.create = async ({url}) => { opened.push(url); };
+  await restore({groups:[g],keep:false},g,1,new Set([g.tabs[1].id]));
+  assert.deepEqual(opened,[second.url]);
+  assert.deepEqual(g.tabs.map(t => t.url),[tab.url]);
+});

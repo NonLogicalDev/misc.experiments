@@ -1,0 +1,17 @@
+# Tabfold library review
+
+Compared the selected full-width Tabfold mock with the [Chromium capture](preview.png) at 1487 × 1058 CSS pixels, 100% zoom and device scale 1. Both views used the same seven sample groups, four folded groups and 18 visible entries. The local calendar showed Today, This week, December and November. The [fixture](../src/tests/preview.ts) contains synthetic tabs.
+
+## Visual checks
+
+- The first pass hid domains at 390 pixels, a P2 issue. The [narrow layout](preview-narrow.png) now keeps the right-aligned domain below the title and leaves both row actions reachable.
+- The first desktop pass had smaller titles and a wider favicon gutter. The revised layout uses 16 px Inter for titles, 19 px group names, 28 px rows and 36 px headings. The last group and local indicator fit in the reference viewport.
+- Compared the toolbar, first group and favicon cells side by side at original size. The near-black background (#080b15), coral action (#ff694d), date rules, dark group headers and gold stars match the selected direction. There is no sidebar.
+- Intentional changes include right-aligned domains, an always-visible remove button, the [date menu](preview-dates.png) and [settings switches](preview-settings.png). The calendar uses actual local weekdays. Packaged marks may differ from the mock logos. Unknown sites may use a generic icon.
+- Checked long titles at widths from 320 to 1487 pixels and a group with 250 tabs. The page stayed within the viewport. Long titles truncate while the domain and remove action remain visible.
+
+## Interaction checks
+
+Chromium verified search by typing, temporary expansion of folded matches, date navigation, inclusive ranges, reversed dates, Starred, reset, rename, removal, cancellation, keyboard focus after removal, locking, a keyboard-operated switch, backup and restore. Firefox verified search, date filtering and reset, save and restore, locks, icon loading and import. Neither suite observed HTTP or HTTPS requests from the monitored extension contexts. Both used disposable profiles.
+
+final result: passed

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Tabfold",
+  "description": "Save tabs in local groups and restore them later. Press Alt+Shift+1 to browse without saving.",
+  "permissions": ["storage", "tabs", "contextMenus"],
+  "incognito": "not_allowed",
+  "icons": {"128": "assets/icons/icon.png"},
+  "action": {"default_title": "Save this window to Tabfold and close saved tabs", "default_icon": "assets/icons/icon.png"},
+  "background": {"service_worker": "background.js", "type": "module"},
+  "options_ui": {"page": "library.html", "open_in_tab": true},
+  "commands": {
+    "library": {"suggested_key": {"default": "Alt+Shift+1"}, "description": "Open Tabfold without saving"},
+    "current": {"description": "Save and close only the active tab"},
+    "_execute_action": {"description": "Save and close tabs in this window"}
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}
