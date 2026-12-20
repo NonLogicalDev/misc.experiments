@@ -24,11 +24,24 @@ Tabfold saves HTTP and HTTPS addresses and titles. It skips private, pinned, hid
 
 - Use **Today**, **This week** and the monthly sections to browse by when you saved each group. Weeks begin on Monday in your local time zone. Fold a group with the chevron. Click its name to rename it.
 - Open the calendar beside search. **Jump to** takes you to a visible section or group. **Filter by date range** includes both dates. Leave either end blank for an open range. Click the displayed range to clear it.
-- Press **/** to search group names, titles, domains and full URLs. Words can appear in any order. For example, `github CSS` finds pages with CSS in the title and GitHub in the address. Search combines with the date range and **Starred**. **Escape** clears the search while the field has focus.
-- Search expands matching groups temporarily. When only some tabs match, **Restore matches** opens those tabs. Clear the search to return to the previous folds.
 - Star a group to include it in **Starred**. Use **×** to remove a saved entry or the group menu to delete a group. Lock a group to prevent removal and retain entries on restore.
 - Drag tabs to reorder them or move them between unlocked groups. Drop a tab on a group heading to append it. Drag groups to reorder them within a date section.
 - If the toolbar shows **!**, a save failed. Check the open tabs and export a backup before troubleshooting. Tabfold waits for local storage to accept the group before asking the browser to close tabs. It rechecks each tab’s URL, window and eligibility before closing it.
+
+## Search saved tabs
+
+Press **/** to search and **Escape** to clear the field. Newer groups appear first. Within each group, literal hits rank above abbreviations and minor typos. Search looks at titles, URLs and group names. Try `sbgrd` or `subgird` to find “Subgrid”.
+
+Use quotes for a literal phrase. Combine conditions with spaces or uppercase `AND`.
+
+```text
+title:"title" AND url:"/anypartofurl" AND before:2026/02/23
+```
+
+- `title:` and `url:` match a substring of the same saved tab. Both ignore case and accents. URLs include paths, query strings and fragments. You can search the original address or decoded text.
+- `before:2026/02/23` means saved before local midnight at the start of February 23. February 22 is included. The calendar’s **Through** date is inclusive.
+- The search also respects **Starred** and the calendar range. Invalid dates and incomplete clauses display an error.
+- Search temporarily expands matching groups. **Restore matches** opens only the visible results. Clear the search to return to saved folds and manual ordering before dragging tabs or groups.
 
 ## Control your data
 

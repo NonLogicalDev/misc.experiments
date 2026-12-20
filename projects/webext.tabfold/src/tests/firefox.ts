@@ -143,6 +143,12 @@ try {
   await rows(1);
   assert.equal(await evaluate('document.querySelector(".link").textContent'),'Fixture /second');
   assert.equal((await state()).groups[0].tabs.length,2);
+  await evaluate(`document.querySelector('#search').value = 'title:"fixture" AND url:"/second" AND before:2099/01/01';
+    document.querySelector('#search').dispatchEvent(new Event('input'));`);
+  await rows(1);
+  await evaluate(`document.querySelector('#search').value = 'scnd';
+    document.querySelector('#search').dispatchEvent(new Event('input'));`);
+  await rows(1);
   await click('#clearSearch');
   await rows(2);
   await click('#dates');

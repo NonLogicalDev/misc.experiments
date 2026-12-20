@@ -20,6 +20,7 @@ component App:
           text "Results" id="results"
           button "Clear search" id="clearSearch"
           button "Clear dates" id="resetDates"
+        view id="searchError" role="alert"
         view id="groups"
       footer:
         text "Local only" id="local"

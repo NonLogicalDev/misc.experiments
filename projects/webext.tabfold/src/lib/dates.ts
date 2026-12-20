@@ -28,7 +28,7 @@ export function period(created: number, now = new Date()) {
   return {name, range:day.formatRange(first,end), start:+first};
 }
 
-export function byPeriod<T extends {created: number; position?: number}>(groups: Iterable<T>, now = new Date()) {
+export function byPeriod<T extends {created: number; position?: number}>(groups: Iterable<T>, now = new Date(), order: 'manual' | 'recent' = 'manual') {
   const sections = new Map<string, ReturnType<typeof period> & {groups: T[]}>();
   for (const group of groups) {
     const bucket = period(group.created, now);
@@ -36,7 +36,8 @@ export function byPeriod<T extends {created: number; position?: number}>(groups:
     sections.get(bucket.name)!.groups.push(group);
   }
   for (const section of sections.values()) {
-    section.groups.sort((a,b) => (b.position ?? b.created) - (a.position ?? a.created));
+    section.groups.sort((a,b) => order === 'recent' ? b.created-a.created :
+      (b.position ?? b.created) - (a.position ?? a.created));
   }
   return [...sections.values()].sort((a,b) => b.start-a.start);
 }

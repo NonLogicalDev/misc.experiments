@@ -217,7 +217,7 @@ function card(g: Group, tabs: SavedTab[], searching: boolean) {
     menu.style.right = (innerWidth - rect.right) + 'px';
   };
   for (const b of el.querySelectorAll<HTMLElement>('[aria-label]')) b.title ||= b.getAttribute('aria-label')!;
-  movable(el, g.id);
+  if (!searching) movable(el, g.id);
   if (folded) return el;
   for (const t of tabs) {
     const row = template('#tabTemplate');
@@ -237,7 +237,7 @@ function card(g: Group, tabs: SavedTab[], searching: boolean) {
     }
     else removeTab.onclick = handle(() => remove(t.id));
     for (const b of row.querySelectorAll<HTMLElement>('[aria-label]')) b.title = b.getAttribute('aria-label')!;
-    movable(row, g.id, t.id);
+    if (!searching) movable(row, g.id, t.id);
     entries.append(row);
   }
   return el;
@@ -274,7 +274,18 @@ function replaceGroups(content: DocumentFragment) {
 
 function render() {
   const query = search.value.trim();
-  const matches = searchTabs(groups.filter(g => (!stars || g.starred) && inRange(g.created,from,to)), query);
+  const candidates = groups.filter(g => (!stars || g.starred) && inRange(g.created,from,to));
+  let matches: Map<Group,SavedTab[]>;
+  let error = '';
+  try {
+    matches = searchTabs(candidates,query);
+  } catch (cause) {
+    if (!(cause instanceof SyntaxError)) throw cause;
+    error = cause.message;
+    matches = new Map();
+  }
+  $('#searchError').textContent = error;
+  search.setAttribute('aria-invalid',String(!!error));
   const range = from && to ? from + ' – ' + to : from ? 'From ' + from : to ? 'Through ' + to : '';
   $('#filters').hidden = !query && !range;
   $<HTMLButtonElement>('#clearSearch').hidden = !query;
@@ -285,7 +296,7 @@ function render() {
   const content = document.createDocumentFragment();
   destinations = [];
   let total = 0;
-  for (const section of byPeriod(matches.keys())) {
+  for (const section of byPeriod(matches.keys(),new Date(),query ? 'recent' : 'manual')) {
     const heading = template('#periodTemplate');
     $('.periodName',heading).textContent = section.name;
     $('.range',heading).textContent = section.range;
@@ -302,7 +313,7 @@ function render() {
     }
   }
   $('#results').textContent = total + (total === 1 ? ' tab' : ' tabs');
-  if (!matches.size) {
+  if (!matches.size && !error) {
     const box = template('#emptyTemplate');
     const filtering = !!(query || range);
     $('.welcome',box).hidden = filtering || stars;
@@ -392,6 +403,8 @@ for (const name of ['all','stars']) $('#' + name).onclick = () => {
   $('#all').setAttribute('aria-pressed', String(!stars));
   render();
 };
+search.title = 'Fuzzy search, newest first. Try title:"guide" AND url:"/docs" AND before:2026/02/23';
+search.setAttribute('aria-errormessage','searchError');
 search.spellcheck = false;
 search.autocomplete = 'off';
 search.type = 'search';

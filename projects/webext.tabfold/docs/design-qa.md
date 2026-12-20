@@ -12,6 +12,6 @@ Compared the selected full-width Tabfold mock with the [Chromium capture](previe
 
 ## Interaction checks
 
-Chromium verified search by typing, temporary expansion of folded matches, date navigation, inclusive ranges, reversed dates, Starred, reset, rename, removal, cancellation, keyboard focus after removal, locking, a keyboard-operated switch, backup and restore. Firefox verified search, date filtering and reset, save and restore, locks, icon loading and import. Neither suite observed HTTP or HTTPS requests from the monitored extension contexts. Both used disposable profiles.
+Chromium and Firefox verified fuzzy search and combined title, URL and date queries. Chromium also verified invalid input feedback, temporary expansion of folded matches, date navigation, inclusive ranges, reversed dates, Starred, reset, rename, removal, cancellation, keyboard focus after removal, locking, a keyboard-operated switch, backup and restore. Firefox verified search, date filtering and reset, save and restore, locks, icon loading and import. Neither suite observed HTTP or HTTPS requests from the monitored extension contexts. Both used disposable profiles.
 
 final result: passed

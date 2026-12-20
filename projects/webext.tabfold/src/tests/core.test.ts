@@ -234,3 +234,49 @@ test('restoring matches leaves hidden tabs saved and unopened', async () => {
   assert.deepEqual(opened,[second.url]);
   assert.deepEqual(g.tabs.map(t => t.url),[tab.url]);
 });
+
+test('fuzzy matches prefer literal hits, tolerate missing letters and typos, and keep storage order intact', () => {
+  const g = group([
+    {title:'Githbu issues',url:'https://example.org/1'},
+    {title:'GitHub releases',url:'https://example.org/2'},
+    {title:'Other page',url:'https://example.org/3'}
+  ]);
+  const original = [...g.tabs];
+  assert.deepEqual(searchTabs([g],'github').get(g),[original[1],original[0]]);
+  assert.deepEqual(searchTabs([g],'gthb').get(g),[original[0],original[1]]);
+  assert.deepEqual(searchTabs([g],'releazes').get(g),[original[1]]);
+  assert.deepEqual(searchTabs([g],'"GitHub"').get(g),[original[1]]);
+  assert.deepEqual(searchTabs([g],'').get(g),original);
+  assert.deepEqual(g.tabs,original);
+});
+test('title, URL and exclusive before filters apply to one tab, including quoted spaces', () => {
+  const g = group([
+    {title:'Page title',url:'https://example.org/anypartofurl?key=1'},
+    {title:'Another page',url:'https://example.org/title/anypartofurl'},
+    {title:'Page title',url:'https://example.org/missing'}
+  ],'Page title');
+  const query = 'title:"title" AND url:"/anypartofurl" AND before:2026/02/23';
+  g.created = +new Date(2026,1,22,23,59,59,999);
+  assert.deepEqual(searchTabs([g],query).get(g),[g.tabs[0]]);
+  assert.deepEqual(searchTabs([g],'title:"PAGE TITLE" url:"?key=1"').get(g),[g.tabs[0]]);
+  assert.equal(searchTabs([g],'title:"titlE" AND url:"/title/"').size,0);
+  assert.equal(searchTabs([g],'title:"titlE" AND url:"/anyprt"').size,0);
+  g.created += 1;
+  assert.equal(searchTabs([g],query).size,0);
+  assert.equal(searchTabs([g],'before:2026-02-23').size,0);
+  assert.equal(searchTabs([g],'before:2026/02/24').size,1);
+});
+test('invalid filters never silently expand the selection', () => {
+  const g = group([tab]);
+  for (const query of ['title:"incomplete','title:""','before:2026/02/29','before:tomorrow','word AND','url:']) {
+    assert.throws(() => searchTabs([g],query),SyntaxError,query);
+  }
+});
+test('search prefers recently saved groups without changing manual order', () => {
+  const now = new Date(2026,1,20,18);
+  const old = {...group([tab]),created:+now-10000,position:2};
+  const recent = {...group([tab]),created:+now-2000,position:1};
+  const matches = searchTabs([old,recent],'example');
+  assert.deepEqual(byPeriod(matches.keys(),now,'recent')[0].groups,[recent,old]);
+  assert.deepEqual(byPeriod(matches.keys(),now)[0].groups,[old,recent]);
+});
