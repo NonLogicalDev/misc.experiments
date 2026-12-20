@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "assets": "bun src/build/assets.ts",
-    "typecheck": "bun --bun tsc --noEmit",
+    "types": "contract types src/ui/app.contract -o src/ui/app.contract.d.ts",
+    "typecheck": "bun run types && bun --bun tsc --noEmit",
     "build": "bun run typecheck && bun --bun vite build --config src/build/vite.config.ts",
     "test": "bun test src/tests/core.test.ts",
     "test:chromium": "bun src/tests/chromium.ts",

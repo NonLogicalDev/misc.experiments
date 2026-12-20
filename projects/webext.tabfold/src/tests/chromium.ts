@@ -81,7 +81,7 @@ const targets = async () => (await send<{targetInfos: Target[]}>('Target.getTarg
 try {
   const sw = await waitFor(async () => (await targets()).find(t => t.type === 'service_worker' && t.url.endsWith('/background.js')));
   const {evaluate:bg} = await attach(sw.targetId);
-  assert.equal(await bg('chrome.action.onClicked.hasListeners()'),true);
+  await waitFor(() => bg('chrome.action?.onClicked.hasListeners()'));
   assert.equal(await bg('chrome.contextMenus.onClicked.hasListeners()'),true);
   // Updating an existing item by ID fails if installation never registered it.
   await waitFor(() => bg('chrome.contextMenus.update("library",{enabled:true}).then(()=>true,()=>false)'));
@@ -184,7 +184,10 @@ try {
   await rows(5);
   assert.ok(await bg('chrome.tabs.query({}).then(ts=>ts.filter(t=>t.url.startsWith("http")).length===3)'));
   await click('#settings');
+  await click('#keep');
+  await waitFor(() => bg('chrome.storage.local.get("keep").then(d=>d.keep===true)'));
   await click('#clear');
+  assert.equal(await ui('document.querySelector("#acceptAction").textContent'),'Erase library');
   assert.ok(await ui('document.querySelector("#confirmAction").open'));
   await click('#acceptAction');
   await rows(0);
@@ -345,6 +348,7 @@ try {
     await rows(18);
     await click('[data-testid=removeTab]');
     assert.ok(await ui('document.querySelector("#confirmAction").open'));
+    assert.equal(await ui('document.querySelector("#acceptAction").textContent'),'Remove');
     await click('#acceptAction');
     await rows(17);
     assert.ok(await ui('document.activeElement === document.querySelector("[data-testid=link]")'));
@@ -357,7 +361,15 @@ try {
     await rows(13);
     await click('#all');
     await rows(17);
-    await ui('chrome.storage.local.get("groups").then(({groups}) => { const g=groups[0]; g.tabs = Array.from({length:250},(_,i)=>({...g.tabs[0],id:String(i)})); return chrome.storage.local.set({groups:[g]}); })');
+    await click('[data-testid=lock]');
+    await waitFor(() => ui('!document.querySelector("[data-testid=removeTab]").disabled'));
+    await click('[data-testid=more]');
+    await click('#removeGroup');
+    assert.equal(await ui('document.querySelector("#acceptAction").textContent'),'Delete group');
+    await click('#acceptAction');
+    await rows(10);
+    assert.equal(await ui('document.querySelectorAll("[data-testid=group]").length'),6);
+    await ui('chrome.storage.local.get("groups").then(({groups}) => { const g=groups.find(g=>!g.folded); g.tabs = Array.from({length:250},(_,i)=>({...g.tabs[0],id:String(i)})); return chrome.storage.local.set({groups:[g]}); })');
     await rows(250);
     assert.ok(await ui('document.querySelector("[data-testid=group]").clientHeight>=250*28'));
     console.log('PASS: folding, search, date jumps, date range and reset, menu, alignment, remove, lock, star filter, 250 tabs, widths 320–1487.');

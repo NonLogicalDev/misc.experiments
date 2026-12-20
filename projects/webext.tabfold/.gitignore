@@ -2,3 +2,4 @@ dist/
 node_modules/
 /result
 /result-*
+/src/ui/app.contract.d.ts

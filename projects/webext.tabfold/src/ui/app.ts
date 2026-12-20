@@ -1,3 +1,4 @@
+import type {Args, GroupTarget, MutationSource, RenameTarget, Reply, ResourceSource, Result, Sources, TabTarget} from './app.contract.d.ts';
 import {
   api, capture, change, localIcon, parseBackup, plainText, readLibrary, restore,
   type Group, type Library, type SavedTab
@@ -127,69 +128,109 @@ async function download(format: 'json' | 'txt') {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-async function execute(op: string, groupId: string, tabId: string, value: string, query: string) {
-  switch (op) {
-    case 'save':
-      return capture(await windowId(),null,() => {});
-    case 'copy':
-    case 'keep':
-      if (value !== 'true' && value !== 'false') throw Error('Invalid setting.');
-      await change(data => { data[op] = value === 'true'; });
-      return '';
-    case 'erase':
-      await navigator.locks.request('tabfold',() => api.storage.local.clear());
-      return 'Library erased.';
-    case 'import': {
-      const imported = parseBackup(value);
-      await change(data => { data.groups = imported.concat(data.groups); });
-      return 'Imported ' + imported.length + ' group(s).';
+// Keep each command's arguments intact while sharing the Exact reply format.
+function command<A extends unknown[]>(execute: (...args: A) => Promise<string | void>) {
+  return async (...args: A): Promise<Reply> => {
+    try {
+      return {ok:true, message:await execute(...args) ?? ''};
+    } catch (error) {
+      return {ok:false, message:error instanceof Error ? error.message : String(error)};
     }
-    case 'json':
-    case 'txt':
-      await download(op);
-      return '';
-  }
+  };
+}
 
-  return change(async data => {
-    const group = data.groups.find(g => g.id === groupId);
+function setPreference(key: 'copy' | 'keep', value: boolean) {
+  if (typeof value !== 'boolean') throw Error('Invalid setting.');
+  return change(data => { data[key] = value; });
+}
+
+function updateGroup(id: string, edit: (group: Group) => void) {
+  return change(data => {
+    const group = data.groups.find(g => g.id === id);
     if (!group) throw Error('This group has changed. Try again.');
-    switch (op) {
-      case 'star': group.starred = !group.starred; break;
-      case 'lock': group.locked = !group.locked; break;
-      case 'fold': group.folded = !group.folded; break;
-      case 'rename': group.name = value.trim(); break;
-      case 'open':
-      case 'duplicate':
-      case 'remove': {
-        // Recheck the selection against the current library under the storage lock.
-        const matches = searchTabs([group],query).get(group);
-        if (!matches || (tabId && !matches.some(t => t.id === tabId))) {
-          throw Error('The selection has changed. Try again.');
-        }
-        if (op !== 'remove') {
-          const ids = new Set(tabId ? [tabId] : matches.map(t => t.id));
-          return restore(data,group,await windowId(),ids,op === 'duplicate');
-        }
-        if (group.locked) throw Error('Unlock this group first.');
-        if (!tabId && matches.length !== group.tabs.length) throw Error('Clear the search before deleting this group.');
-        if (tabId) group.tabs = group.tabs.filter(t => t.id !== tabId);
-        if (!tabId || !group.tabs.length) data.groups.splice(data.groups.indexOf(group),1);
-        break;
-      }
-      default: throw Error('Unknown library action.');
-    }
-    return '';
+    edit(group);
   });
 }
 
-async function perform(op: string, groupId: string, tabId: string, value: string, query: string) {
-  try {
-    return {message:await execute(op,groupId,tabId,value,query),ok:true};
-  } catch (error) {
-    return {message:error instanceof Error ? error.message : String(error),ok:false};
-  }
+// Check the current stored group under the lock before opening or removing anything.
+function selection(data: Library, {groupId,query}: GroupTarget) {
+  const group = data.groups.find(g => g.id === groupId);
+  if (!group) throw Error('This group has changed. Try again.');
+  const matches = searchTabs([group],query).get(group);
+  if (!matches) throw Error('The selection has changed. Try again.');
+  return {group,matches};
 }
 
+function selectedTab(data: Library, target: TabTarget) {
+  const {group,matches} = selection(data,target);
+  const tab = matches.find(t => t.id === target.tabId);
+  if (!tab) throw Error('The selection has changed. Try again.');
+  return {group,tab};
+}
+
+function openGroup(target: GroupTarget, keep: boolean) {
+  return change(async data => {
+    const {group,matches} = selection(data,target);
+    return restore(data,group,await windowId(),new Set(matches.map(t => t.id)),keep);
+  });
+}
+
+function openTab(target: TabTarget, keep: boolean) {
+  return change(async data => {
+    const {group,tab} = selectedTab(data,target);
+    return restore(data,group,await windowId(),new Set([tab.id]),keep);
+  });
+}
+
+function removeTab(target: TabTarget) {
+  return change(data => {
+    const {group,tab} = selectedTab(data,target);
+    if (group.locked) throw Error('Unlock this group first.');
+    group.tabs = group.tabs.filter(t => t.id !== tab.id);
+    if (!group.tabs.length) data.groups.splice(data.groups.indexOf(group),1);
+  });
+}
+
+function removeGroup(target: GroupTarget) {
+  return change(data => {
+    const {group,matches} = selection(data,target);
+    if (group.locked) throw Error('Unlock this group first.');
+    if (matches.length !== group.tabs.length) throw Error('Clear the search before deleting this group.');
+    data.groups.splice(data.groups.indexOf(group),1);
+  });
+}
+
+// Exact's generated Sources type describes one-shot replies. The library streams updates.
+type AppSources = Pick<Sources,MutationSource> & {
+  [S in ResourceSource]: (...args: Args<S>) => ReadableStream<Result<S>>;
+};
+
 export function implementation() {
-  return {observe,perform};
+  return {
+    observe,
+    saveWindow: command(async () => capture(await windowId(),null,() => {})),
+    setCopy: command((value: boolean) => setPreference('copy',value)),
+    setKeep: command((value: boolean) => setPreference('keep',value)),
+    toggleStar: command((id: string) => updateGroup(id,g => { g.starred = !g.starred; })),
+    toggleLock: command((id: string) => updateGroup(id,g => { g.locked = !g.locked; })),
+    toggleFold: command((id: string) => updateGroup(id,g => { g.folded = !g.folded; })),
+    renameGroup: command(({groupId,name}: RenameTarget) => updateGroup(groupId,g => { g.name = name.trim(); })),
+    restoreGroup: command((target: GroupTarget) => openGroup(target,false)),
+    duplicateGroup: command((target: GroupTarget) => openGroup(target,true)),
+    restoreTab: command((target: TabTarget) => openTab(target,false)),
+    duplicateTab: command((target: TabTarget) => openTab(target,true)),
+    removeTab: command(removeTab),
+    removeGroup: command(removeGroup),
+    eraseLibrary: command(async () => {
+      await navigator.locks.request('tabfold',() => api.storage.local.clear());
+      return 'Library erased.';
+    }),
+    importGroups: command(async (text: string) => {
+      const imported = parseBackup(text);
+      await change(data => { data.groups = imported.concat(data.groups); });
+      return 'Imported ' + imported.length + ' group(s).';
+    }),
+    downloadJSON: command(() => download('json')),
+    downloadText: command(() => download('txt'))
+  } satisfies AppSources;
 }

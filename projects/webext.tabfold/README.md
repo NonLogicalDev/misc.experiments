@@ -53,8 +53,9 @@ Full URLs can contain private searches, invitation links or access tokens. Tabfo
 
 ## Inspect the code
 
-[Expo Exact](https://github.com/expo/exact) runs the [interactive library](src/ui/app.contract). Its keyed lists update sections, groups and tabs when storage changes. Exact handles the query, date filters, menus, dialogs, switches and commands.
+[Expo Exact](https://github.com/expo/exact) runs the [interactive library](src/ui/app.contract). The root component owns the library stream and shared state. The toolbar, filters, date sections, groups, tab rows, menus and dialogs are components in the same file. Keyed lists update when storage changes.
 
+- Each command takes only the values it needs. For example, `setCopy(value)` takes a boolean and `removeTab(target)` takes a group ID, a tab ID and the current query. The confirmation dialog uses the `Removal` enum to distinguish a tab, a group and the entire library.
 - The [TypeScript app module](src/ui/app.ts) streams local data into Exact and runs commands against the current library. It uses [search](src/lib/search.ts) to select and rank matching tabs. It checks the selection and group locks again before removal.
 - The [browser integration](src/ui/library.ts) handles native file selection, drag and drop, focus, scrolling, keyboard shortcuts, icon fallback and messages from the toolbar.
 - The [build adapter](src/build/exact-ui.ts) puts Exact’s activation script in a packaged file and preserves its position in the page. It removes generated inline styles so [local CSS](src/ui/library.css) controls the layout. It requires an empty HTTP source table, replaces the compiler’s unused network call with a rejected promise and checks the remaining imports and scripts. [Vite](src/build/vite.config.ts) packages the result for both browsers.
@@ -79,7 +80,9 @@ sha256sum -c docs/SHA256SUMS
 - `nix run .#install` builds the package if needed, then runs the [installer](src/build/install.ts). The shorter `nix run .` does the same thing. The installer stages writable copies, verifies them against the store and replaces `dist/` in one filesystem operation. Chrome keeps its existing path. Reload Tabfold after an update.
 - Treat both browser folders in `dist/` as generated output. An update removes stale files inside them. The installer refuses to replace a symlink or an unexpected top-level entry in `dist/`. Existing installations require a filesystem that supports atomic directory exchange.
 
-The [flake](flake.nix) pins the toolchain. Nix fetches the [Bun lockfile](bun.lock) dependencies into a fixed-output cache and builds the [Exact CLI](src/build/exact.nix) from pinned source. The extension build installs from that cache offline with lifecycle scripts disabled, checks TypeScript, compiles Exact and Vite, and runs the core tests. When the dependencies change, refresh the cache hash in [default.nix](default.nix) by building with `outputHash = lib.fakeHash;` and reviewing the hash Nix reports.
+The [flake](flake.nix) pins the toolchain. Nix fetches the [Bun lockfile](bun.lock) dependencies into a fixed-output cache and builds the [Exact and Contract tools](src/build/exact.nix) from pinned source. The extension build installs from that cache offline with lifecycle scripts disabled, checks TypeScript, compiles Exact and Vite, and runs the core tests. When the dependencies change, refresh the cache hash in [default.nix](default.nix) by building with `outputHash = lib.fakeHash;` and reviewing the hash Nix reports.
+
+The build runs `contract types` before TypeScript checks the command handlers and library stream. To refresh the generated `src/ui/app.contract.d.ts` in your editor after editing the contract, run `nix develop -c bun run types`. Git ignores this file.
 
 ### Test and maintain the package
 
