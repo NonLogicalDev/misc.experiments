@@ -1,4 +1,4 @@
-import type {Args, GroupTarget, MutationSource, RenameTarget, Reply, ResourceSource, Result, Sources, TabTarget} from './app.contract.d.ts';
+import type {Args, DateRange, GroupRenameTarget, GroupTarget, MutationSource, Reply, ResourceSource, Result, Sources, TabTarget} from './app.contract.d.ts';
 import {
   api, capture, change, localIcon, parseBackup, plainText, readLibrary, restore,
   type Group, type Library, type SavedTab
@@ -40,7 +40,7 @@ function groupRow(group: Group, matches: SavedTab[], searching: boolean) {
   };
 }
 
-function project(data: Library, query: string, stars: boolean, from: string, to: string) {
+function libraryProject(data: Library, query: string, stars: boolean, {startDay: from, endDay: to}: DateRange) {
   const candidates = data.groups.filter(g => (!stars || g.starred) && inRange(g.created,from,to));
   let matches: Map<Group,SavedTab[]>;
   let error = '';
@@ -67,18 +67,18 @@ function project(data: Library, query: string, stars: boolean, from: string, to:
   return {sections, total:tabCount(total), error, copy:data.copy, keep:data.keep, empty:!matches.size, range};
 }
 
-function observe(query: string, stars: boolean, from: string, to: string) {
+function libraryObserve(query: string, stars: boolean, dates: DateRange) {
   let revision = 0;
   let midnight: ReturnType<typeof setTimeout>;
   let dispose: () => void;
-  return new ReadableStream<ReturnType<typeof project>>({
+  return new ReadableStream<ReturnType<typeof libraryProject>>({
     start(controller) {
       const refresh = async () => {
         // Ignore reads superseded by a storage change or a retired Exact resource.
         const current = ++revision;
         try {
           const data = await readLibrary();
-          if (current === revision) controller.enqueue(project(data,query.trim(),stars,from,to));
+          if (current === revision) controller.enqueue(libraryProject(data,query.trim(),stars,dates));
         } catch (error) {
           if (current !== revision) return;
           dispose();
@@ -139,12 +139,12 @@ function command<A extends unknown[]>(execute: (...args: A) => Promise<string | 
   };
 }
 
-function setPreference(key: 'copy' | 'keep', value: boolean) {
+function settingsSet(key: 'copy' | 'keep', value: boolean) {
   if (typeof value !== 'boolean') throw Error('Invalid setting.');
   return change(data => { data[key] = value; });
 }
 
-function updateGroup(id: string, edit: (group: Group) => void) {
+function groupUpdate(id: string, edit: (group: Group) => void) {
   return change(data => {
     const group = data.groups.find(g => g.id === id);
     if (!group) throw Error('This group has changed. Try again.');
@@ -153,7 +153,7 @@ function updateGroup(id: string, edit: (group: Group) => void) {
 }
 
 // Check the current stored group under the lock before opening or removing anything.
-function selection(data: Library, {groupId,query}: GroupTarget) {
+function groupSelection(data: Library, {groupId,query}: GroupTarget) {
   const group = data.groups.find(g => g.id === groupId);
   if (!group) throw Error('This group has changed. Try again.');
   const matches = searchTabs([group],query).get(group);
@@ -161,39 +161,39 @@ function selection(data: Library, {groupId,query}: GroupTarget) {
   return {group,matches};
 }
 
-function selectedTab(data: Library, target: TabTarget) {
-  const {group,matches} = selection(data,target);
+function tabSelection(data: Library, target: TabTarget) {
+  const {group,matches} = groupSelection(data,target);
   const tab = matches.find(t => t.id === target.tabId);
   if (!tab) throw Error('The selection has changed. Try again.');
   return {group,tab};
 }
 
-function openGroup(target: GroupTarget, keep: boolean) {
+function groupOpen(target: GroupTarget, keep: boolean) {
   return change(async data => {
-    const {group,matches} = selection(data,target);
+    const {group,matches} = groupSelection(data,target);
     return restore(data,group,await windowId(),new Set(matches.map(t => t.id)),keep);
   });
 }
 
-function openTab(target: TabTarget, keep: boolean) {
+function tabOpen(target: TabTarget, keep: boolean) {
   return change(async data => {
-    const {group,tab} = selectedTab(data,target);
+    const {group,tab} = tabSelection(data,target);
     return restore(data,group,await windowId(),new Set([tab.id]),keep);
   });
 }
 
-function removeTab(target: TabTarget) {
+function tabRemove(target: TabTarget) {
   return change(data => {
-    const {group,tab} = selectedTab(data,target);
+    const {group,tab} = tabSelection(data,target);
     if (group.locked) throw Error('Unlock this group first.');
     group.tabs = group.tabs.filter(t => t.id !== tab.id);
     if (!group.tabs.length) data.groups.splice(data.groups.indexOf(group),1);
   });
 }
 
-function removeGroup(target: GroupTarget) {
+function groupRemove(target: GroupTarget) {
   return change(data => {
-    const {group,matches} = selection(data,target);
+    const {group,matches} = groupSelection(data,target);
     if (group.locked) throw Error('Unlock this group first.');
     if (matches.length !== group.tabs.length) throw Error('Clear the search before deleting this group.');
     data.groups.splice(data.groups.indexOf(group),1);
@@ -207,30 +207,30 @@ type AppSources = Pick<Sources,MutationSource> & {
 
 export function implementation() {
   return {
-    observe,
-    saveWindow: command(async () => capture(await windowId(),null,() => {})),
-    setCopy: command((value: boolean) => setPreference('copy',value)),
-    setKeep: command((value: boolean) => setPreference('keep',value)),
-    toggleStar: command((id: string) => updateGroup(id,g => { g.starred = !g.starred; })),
-    toggleLock: command((id: string) => updateGroup(id,g => { g.locked = !g.locked; })),
-    toggleFold: command((id: string) => updateGroup(id,g => { g.folded = !g.folded; })),
-    renameGroup: command(({groupId,name}: RenameTarget) => updateGroup(groupId,g => { g.name = name.trim(); })),
-    restoreGroup: command((target: GroupTarget) => openGroup(target,false)),
-    duplicateGroup: command((target: GroupTarget) => openGroup(target,true)),
-    restoreTab: command((target: TabTarget) => openTab(target,false)),
-    duplicateTab: command((target: TabTarget) => openTab(target,true)),
-    removeTab: command(removeTab),
-    removeGroup: command(removeGroup),
-    eraseLibrary: command(async () => {
+    groupDuplicate: command((target: GroupTarget) => groupOpen(target,true)),
+    groupFoldToggle: command((id: string) => groupUpdate(id,g => { g.folded = !g.folded; })),
+    groupLockToggle: command((id: string) => groupUpdate(id,g => { g.locked = !g.locked; })),
+    groupRemove: command(groupRemove),
+    groupRename: command(({groupId,name}: GroupRenameTarget) => groupUpdate(groupId,g => { g.name = name.trim(); })),
+    groupRestore: command((target: GroupTarget) => groupOpen(target,false)),
+    groupStarToggle: command((id: string) => groupUpdate(id,g => { g.starred = !g.starred; })),
+    libraryDownloadJSON: command(() => download('json')),
+    libraryDownloadText: command(() => download('txt')),
+    libraryErase: command(async () => {
       await navigator.locks.request('tabfold',() => api.storage.local.clear());
       return 'Library erased.';
     }),
-    importGroups: command(async (text: string) => {
+    libraryImport: command(async (text: string) => {
       const imported = parseBackup(text);
       await change(data => { data.groups = imported.concat(data.groups); });
       return 'Imported ' + imported.length + ' group(s).';
     }),
-    downloadJSON: command(() => download('json')),
-    downloadText: command(() => download('txt'))
+    libraryObserve,
+    settingsCopySet: command((value: boolean) => settingsSet('copy',value)),
+    settingsKeepSet: command((value: boolean) => settingsSet('keep',value)),
+    tabDuplicate: command((target: TabTarget) => tabOpen(target,true)),
+    tabRemove: command(tabRemove),
+    tabRestore: command((target: TabTarget) => tabOpen(target,false)),
+    windowSave: command(async () => capture(await windowId(),null,() => {}))
   } satisfies AppSources;
 }

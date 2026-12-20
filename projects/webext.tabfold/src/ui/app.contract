@@ -4,247 +4,214 @@ type Period = { id: string, name: string, range: string, groups: Group[] }
 type Library = { sections: Period[], total: string, error: string, copy: bool, keep: bool, empty: bool, range: string }
 type Reply = { ok: bool, message: string }
 
+type DateRange = { startDay: string, endDay: string }
+type GroupRenameTarget = { groupId: string, name: string }
+type GroupSelection = { groupId: string, name: string, label: string, locked: bool, partial: bool }
 type GroupTarget = { groupId: string, query: string }
+type RemovalPrompt = { title: string, details: string, label: string }
 type TabTarget = { groupId: string, tabId: string, query: string }
-type RenameTarget = { groupId: string, name: string }
-enum Removal = Cancelled | EraseLibrary | WholeGroup(target: GroupTarget) | SingleTab(target: TabTarget)
+
+enum GroupInteraction = Idle | Menu(selection: GroupSelection) | Renaming(target: GroupRenameTarget)
+enum Removal = Cancelled | LibraryErase | GroupRemove(target: GroupTarget, name: string) | TabRemove(target: TabTarget, title: string)
+
+fn dateRangeEmpty() -> DateRange:
+  DateRange(startDay="", endDay="")
 
 component App:
-  state query = ""
-  state starred = false
-  state startDay = ""
-  state endDay = ""
-  state draftStart = ""
-  state draftEnd = ""
-  state dateError = ""
-  state groupId = ""
+  state filterDates = dateRangeEmpty()
+  state filterQuery = ""
+  state filterStarred = false
+  state groupInteraction = GroupInteraction.Idle
+  state libraryNotice = ""
   state removal = Removal.Cancelled
-  state groupName = ""
-  state details = ""
-  state protectedGroup = false
-  state partial = false
-  state paste = ""
-  state importError = ""
-  state notice = ""
-  state settingsError = ""
-  derive searching = query.trim() != ""
-  derive dated = startDay != "" || endDay != ""
-  resource library = observe(query,starred,startDay,endDay) as shape Library else empty() transient
-  mutation result as shape Reply queue then completed
-  mutation imported as shape Reply then loaded
-  derive busy = library.total == "" || pending(result)
+
+  derive filterDatesActive = filterDates.startDay != "" || filterDates.endDay != ""
+  derive filterQueryActive = filterQuery.trim() != ""
+  resource library = libraryObserve(filterQuery, filterStarred, filterDates) as shape Library else empty() transient
+  mutation libraryResult as shape Reply queue then libraryCompleted
+  derive libraryBusy = library.total == "" || pending(libraryResult)
 
   provide:
-    fold = fold
-    star = star
-    lock = lock
-    rename = rename
-    menu = menu
-    openGroup = openGroup
-    openTab = openTab
-    copyTab = copyTab
-    askRemove = askRemove
-    query = query
+    filterQuery = filterQuery
+    groupFold = groupFold
+    groupLock = groupLock
+    groupMenuOpen = groupMenuOpen
+    groupRenameOpen = groupRenameOpen
+    groupRestoreOpen = groupRestoreOpen
+    groupStar = groupStar
+    removalAsk = removalAsk
+    tabDuplicateOpen = tabDuplicateOpen
+    tabRestoreOpen = tabRestoreOpen
 
-  action completed:
-    match result
-      case some(reply)
-        notice = reply.message
-        settingsError = reply.ok ? "" : reply.message
-      case none
-  action loaded:
-    match imported
-      case some(reply)
-        if reply.ok:
-          close("manage")
-          query = ""
-          starred = false
-          startDay = ""
-          endDay = ""
-          notice = reply.message
-        else:
-          importError = reply.message
-      case none
-  action search(value: string):
-    query = value
-  action clearQuery:
-    query = ""
+  action filterDatesApply(value: DateRange):
+    filterDates = value
+    hidePopover("datePanel")
+  action filterDatesClear:
+    filterDatesApply(dateRangeEmpty())
+  action filterDatesToggle:
+    togglePopover("datePanel")
+  action filterQueryChange(value: string):
+    filterQuery = value
+  action filterQueryClear:
+    filterQuery = ""
     focus("search")
-  action filter(value: bool):
-    starred = value
-  action reset:
-    query = ""
-    starred = false
-    startDay = ""
-    endDay = ""
-  action fold(id: string):
-    send result = toggleFold(id)
-  action star(id: string):
-    send result = toggleStar(id)
-  action lock(id: string):
-    send result = toggleLock(id)
-  action openGroup(id: string):
-    notice = ""
-    send result = restoreGroup(GroupTarget(groupId=id, query=query))
-  action openTab(target: TabTarget):
-    notice = ""
-    send result = restoreTab(target)
-  action copyTab(target: TabTarget):
-    notice = ""
-    send result = duplicateTab(target)
-  action exportJSON:
-    send result = downloadJSON()
-  action exportText:
-    send result = downloadText()
-  action save:
-    notice = ""
-    query = ""
-    starred = false
-    startDay = ""
-    endDay = ""
-    send result = saveWindow()
-  action toggleCopy(value: bool):
-    send result = setCopy(value)
-  action toggleKeep(value: bool):
-    send result = setKeep(value)
-  action edit(name: string):
-    groupName = name
-  action rename(id: string, name: string):
-    groupId = id
-    groupName = name
-    showModal("editGroup")
-  action recordName:
-    send result = renameGroup(RenameTarget(groupId=groupId, name=groupName))
-    close("editGroup")
-  action menu(id: string, name: string, locked: bool, limited: bool):
-    groupId = id
-    groupName = name
-    protectedGroup = locked
-    partial = limited
+  action filterReset:
+    filterDates = dateRangeEmpty()
+    filterQuery = ""
+    filterStarred = false
+  action filterStarredChange(value: bool):
+    filterStarred = value
+
+  action groupFold(id: string):
+    send libraryResult = groupFoldToggle(id)
+  action groupLock(id: string):
+    send libraryResult = groupLockToggle(id)
+  action groupMenuOpen(selection: GroupSelection):
+    groupInteraction = GroupInteraction.Menu(selection)
     showPopover("groupMenu")
-  action menuEdit:
+  action groupMenuToggle(event: ToggleEvent):
+    if event.newState == "closed":
+      match groupInteraction
+        case Menu(_)
+          groupInteraction = GroupInteraction.Idle
+        case _
+  action groupMenuDuplicate:
     hidePopover("groupMenu")
+    match groupInteraction
+      case Menu(group)
+        send libraryResult = groupDuplicate(GroupTarget(groupId=group.groupId, query=filterQuery))
+      case _
+  action groupMenuRemove:
+    hidePopover("groupMenu")
+    match groupInteraction
+      case Menu(group)
+        removalAsk(Removal.GroupRemove(GroupTarget(groupId=group.groupId, query=filterQuery), group.label))
+      case _
+  action groupMenuRename:
+    hidePopover("groupMenu")
+    match groupInteraction
+      case Menu(group)
+        groupRenameOpen(GroupRenameTarget(groupId=group.groupId, name=group.name))
+      case _
+  action groupRenameOpen(target: GroupRenameTarget):
+    groupInteraction = GroupInteraction.Renaming(target)
     showModal("editGroup")
-  action menuOpen:
-    hidePopover("groupMenu")
-    send result = duplicateGroup(GroupTarget(groupId=groupId, query=query))
-  action askRemove(item: Removal, title: string):
+  action groupRenameClosed:
+    match groupInteraction
+      case Renaming(_)
+        groupInteraction = GroupInteraction.Idle
+      case _
+  action groupRenameSave(name: string):
+    match groupInteraction
+      case Renaming(target)
+        send libraryResult = groupRename(target with { name: name })
+        close("editGroup")
+      case _
+  action groupRestoreOpen(id: string):
+    libraryNotice = ""
+    send libraryResult = groupRestore(GroupTarget(groupId=id, query=filterQuery))
+  action groupStar(id: string):
+    send libraryResult = groupStarToggle(id)
+
+  action libraryCompleted:
+    match libraryResult
+      case some(reply)
+        libraryNotice = reply.message
+      case none
+  action libraryExportJSON:
+    send libraryResult = libraryDownloadJSON()
+  action libraryExportText:
+    send libraryResult = libraryDownloadText()
+  action libraryImported(message: string):
+    filterReset()
+    libraryNotice = message
+  action librarySave:
+    libraryNotice = ""
+    filterReset()
+    send libraryResult = windowSave()
+
+  action removalAsk(item: Removal):
     removal = item
-    details = title
     showModal("confirmAction")
-  action deleteGroup:
-    hidePopover("groupMenu")
-    removal = Removal.WholeGroup(GroupTarget(groupId=groupId, query=query))
-    details = groupName
-    showModal("confirmAction")
-  action cancelRemoval:
+  action removalClosed:
     removal = Removal.Cancelled
-    close("confirmAction")
-  action confirm:
+  action removalConfirm:
     close("confirmAction")
     match removal
-      case EraseLibrary
+      case LibraryErase
         close("prefs")
-        query = ""
-        starred = false
-        startDay = ""
-        endDay = ""
-        send result = eraseLibrary()
-      case WholeGroup(target)
-        send result = removeGroup(target)
-      case SingleTab(target)
-        send result = removeTab(target)
+        filterReset()
+        send libraryResult = libraryErase()
+      case GroupRemove(target, _)
+        send libraryResult = groupRemove(target)
+      case TabRemove(target, _)
+        send libraryResult = tabRemove(target)
       case Cancelled
     removal = Removal.Cancelled
-  action showDates:
-    draftStart = startDay
-    draftEnd = endDay
-    dateError = ""
-    togglePopover("datePanel")
-  action fromDay(value: string):
-    draftStart = value
-  action throughDay(value: string):
-    draftEnd = value
-  action applyDates:
-    if draftStart != "" && draftEnd != "" && draftStart > draftEnd:
-      dateError = "The end date must be on or after the start date."
-    else:
-      startDay = draftStart
-      endDay = draftEnd
-      hidePopover("datePanel")
-  action resetDates:
-    startDay = ""
-    endDay = ""
-    hidePopover("datePanel")
-  action manage:
-    paste = ""
-    importError = ""
-    showModal("manage")
-  action preferences:
-    settingsError = ""
+
+  action settingsOpen:
     showModal("prefs")
-  action dismiss(id: string):
-    close(id)
-  action updatePaste(text: string):
-    paste = text
-  action load:
-    send imported = importGroups(paste)
+  action tabDuplicateOpen(target: TabTarget):
+    libraryNotice = ""
+    send libraryResult = tabDuplicate(target)
+  action tabRestoreOpen(target: TabTarget):
+    libraryNotice = ""
+    send libraryResult = tabRestore(target)
+  action transferOpen:
+    showModal("manage")
 
   view:
     column id="library":
-      Toolbar(query=query, starred=starred, dated=dated, invalid=(library.error != ""), copy=library.copy, busy=busy,
-        filter=filter, search=search, showDates=showDates, manage=manage, preferences=preferences, save=save)
+      Toolbar(query=filterQuery, starred=filterStarred, dated=filterDatesActive, invalid=(library.error != ""), copy=library.copy, busy=libraryBusy,
+        starredChange=filterStarredChange, search=filterQueryChange, datesToggle=filterDatesToggle, manage=transferOpen, preferences=settingsOpen, save=librarySave)
       main:
-        if searching || dated:
-          Filters(total=library.total, searching=searching, dated=dated, range=library.range, clearQuery=clearQuery, resetDates=resetDates)
+        if filterQueryActive || filterDatesActive:
+          Filters(total=library.total, searching=filterQueryActive, dated=filterDatesActive, range=library.range, queryClear=filterQueryClear, datesClear=filterDatesClear)
         if failed(library):
           text "Could not read saved tabs. Reload Tabfold to try again." role="alert"
         text library.error id="searchError" role="alert"
         column id="groups":
           if library.empty && library.error == "":
-            EmptyLibrary(filtered=(searching || dated), starred=starred, reset=reset, manage=manage)
+            LibraryEmpty(filtered=(filterQueryActive || filterDatesActive), starred=filterStarred, reset=filterReset, manage=transferOpen)
           for period in library.sections key=period.id:
-            DateSection(period=period, searching=searching)
+            DateSection(period=period, searching=filterQueryActive)
       footer:
         text "Local only" id="local"
-      DatePanel(sections=library.sections, draftStart=draftStart, draftEnd=draftEnd, dateError=dateError,
-        fromDay=fromDay, throughDay=throughDay, resetDates=resetDates, applyDates=applyDates)
-      GroupMenu(partial=partial, protectedGroup=protectedGroup, menuEdit=menuEdit, menuOpen=menuOpen, deleteGroup=deleteGroup)
+      DatePanel(sections=library.sections, applied=filterDates, apply=filterDatesApply, clear=filterDatesClear)
+      GroupMenu(interaction=groupInteraction, toggled=groupMenuToggle, rename=groupMenuRename, duplicate=groupMenuDuplicate, remove=groupMenuRemove)
       view id="status" role="status":
-        text notice id="notice"
+        text libraryNotice id="notice"
         view id="nativeNotice"
-      TransferDialog(paste=paste, importing=pending(imported), importError=importError, updatePaste=updatePaste,
-        exportJSON=exportJSON, exportText=exportText, load=load, dismiss=dismiss)
-      SettingsDialog(copy=library.copy, keep=library.keep, busy=busy, settingsError=settingsError,
-        toggleCopy=toggleCopy, toggleKeep=toggleKeep, dismiss=dismiss)
-      RenameDialog(groupName=groupName, edit=edit, recordName=recordName, dismiss=dismiss)
-      ConfirmDialog(removal=removal, details=details, cancel=cancelRemoval, confirm=confirm)
+      TransferDialog(exportJSON=libraryExportJSON, exportText=libraryExportText, imported=libraryImported)
+      SettingsDialog(copy=library.copy, keep=library.keep, busy=libraryBusy)
+      GroupRenameDialog(interaction=groupInteraction, save=groupRenameSave, closed=groupRenameClosed)
+      RemovalDialog(removal=removal, closed=removalClosed, confirm=removalConfirm)
 
 component Toolbar(query: string, starred: bool, dated: bool, invalid: bool, copy: bool, busy: bool,
-  filter: action(bool), search: action(string), showDates: action(), manage: action(), preferences: action(), save: action()):
+  starredChange: action(bool), search: action(string), datesToggle: action(), manage: action(), preferences: action(), save: action()):
   view:
     header:
       row id="bar":
         strong "Tabfold"
-        button "All tabs" id="all" aria-pressed=(!starred) press=filter(false)
-        button "Starred" id="stars" aria-pressed=starred press=filter(true)
+        button "All tabs" id="all" aria-pressed=(!starred) press=starredChange(false)
+        button "Starred" id="stars" aria-pressed=starred press=starredChange(true)
         view id="searchBox":
           input type="search" id="search" value=query input=search spellcheck=false autocomplete="off" aria-label="Search saved tabs" aria-invalid=invalid aria-describedby="searchError" placeholder="Search tab titles, domains, groups…     /"
-        button width=30 height=30 id="dates" aria-pressed=dated aria-label="Jump to or filter by date" title="Jump to or filter by date" press=showDates
+        button width=30 height=30 id="dates" aria-pressed=dated aria-label="Jump to or filter by date" title="Jump to or filter by date" press=datesToggle
         button width=30 height=30 id="transfer" aria-label="Import & export" title="Import & export" press=manage
         button width=30 height=30 id="settings" aria-label="Settings & privacy" title="Settings & privacy" press=preferences
         button (copy ? "Copy window" : "Save & close tabs") id="save" disabled=busy press=save
 
-component Filters(total: string, searching: bool, dated: bool, range: string, clearQuery: action(), resetDates: action()):
+component Filters(total: string, searching: bool, dated: bool, range: string, queryClear: action(), datesClear: action()):
   view:
     row id="filters":
       text total id="results" role="status"
       if searching:
-        button "Clear search" id="clearSearch" press=clearQuery
+        button "Clear search" id="clearSearch" press=queryClear
       if dated:
-        button range id="resetDates" press=resetDates
+        button range id="resetDates" press=datesClear
 
-component EmptyLibrary(filtered: bool, starred: bool, reset: action(), manage: action()):
+component LibraryEmpty(filtered: bool, starred: bool, reset: action(), manage: action()):
   view:
     section testId="empty":
       if filtered || starred:
@@ -263,52 +230,71 @@ component DateSection(period: Period, searching: bool):
         text period.name testId="periodName"
         text period.range testId="range"
       for g in period.groups key=g.id:
-        SavedGroup(g=g, searching=searching)
+        GroupSection(g=g, searching=searching)
 
-component SavedGroup(g: Group, searching: bool):
+component GroupSection(g: Group, searching: bool):
   inject:
-    fold: action(string)
-    star: action(string)
-    lock: action(string)
-    rename: action(string, string)
-    menu: action(string, string, bool, bool)
-    openGroup: action(string)
+    groupFold: action(string)
+    groupStar: action(string)
+    groupLock: action(string)
+    groupRenameOpen: action(GroupRenameTarget)
+    groupMenuOpen: action(GroupSelection)
+    groupRestoreOpen: action(string)
+  derive renameTarget = GroupRenameTarget(groupId=g.id, name=g.rawName)
+  derive selection = GroupSelection(groupId=g.id, name=g.rawName, label=g.name, locked=g.locked, partial=g.partial)
   view:
     section testId="group" id=`group-${g.id}`:
       row testId="head":
-        button width=30 height=30 testId="fold" aria-label=(g.folded ? "Expand group" : "Collapse group") aria-expanded=(!g.folded) disabled=searching press=fold(g.id)
-        button width=30 height=30 testId="star" aria-label=(g.starred ? "Unstar group" : "Star group") aria-pressed=g.starred press=star(g.id)
-        button g.name testId="name" aria-label="Rename group" title="Rename group" press=rename(g.id,g.rawName)
+        button width=30 height=30 testId="fold" aria-label=(g.folded ? "Expand group" : "Collapse group") aria-expanded=(!g.folded) disabled=searching press=groupFold(g.id)
+        button width=30 height=30 testId="star" aria-label=(g.starred ? "Unstar group" : "Star group") aria-pressed=g.starred press=groupStar(g.id)
+        button g.name testId="name" aria-label="Rename group" title="Rename group" press=groupRenameOpen(renameTarget)
         text g.count testId="count"
         text g.date testId="date"
-        button (g.partial ? "Restore matches" : "Restore all") testId="restore" press=openGroup(g.id)
-        button width=30 height=30 testId="lock" aria-label=(g.locked ? "Unlock group" : "Protect from removal") aria-pressed=g.locked press=lock(g.id)
-        button width=30 height=30 testId="more" aria-label="Group options" title="Group options" press=menu(g.id,g.rawName,g.locked,g.partial)
+        button (g.partial ? "Restore matches" : "Restore all") testId="restore" press=groupRestoreOpen(g.id)
+        button width=30 height=30 testId="lock" aria-label=(g.locked ? "Unlock group" : "Protect from removal") aria-pressed=g.locked press=groupLock(g.id)
+        button width=30 height=30 testId="more" aria-label="Group options" title="Group options" press=groupMenuOpen(selection)
       column testId="entries":
         for t in g.tabs key=t.id:
           TabRow(t=t, groupId=g.id, locked=g.locked)
 
 component TabRow(t: Tab, groupId: string, locked: bool):
   inject:
-    query: string
-    openTab: action(TabTarget)
-    copyTab: action(TabTarget)
-    askRemove: action(Removal, string)
-  derive target = TabTarget(groupId=groupId, tabId=t.id, query=query)
+    filterQuery: string
+    tabRestoreOpen: action(TabTarget)
+    tabDuplicateOpen: action(TabTarget)
+    removalAsk: action(Removal)
+  derive target = TabTarget(groupId=groupId, tabId=t.id, query=filterQuery)
   view:
     row testId="tab" id=`tab-${t.id}`:
       view testId="grip"
       view testId="favicon":
         image t.icon alt="" width=18 height=18
-      button t.title testId="link" title=t.url press=openTab(target)
+      button t.title testId="link" title=t.url press=tabRestoreOpen(target)
       text t.domain testId="domain"
-      button width=30 height=30 testId="openCopy" aria-label="Open and keep saved" title="Open and keep saved" press=copyTab(target)
-      button width=30 height=30 testId="removeTab" aria-label="Remove saved tab" title="Remove saved tab" disabled=locked press=askRemove(Removal.SingleTab(target), t.title)
+      button width=30 height=30 testId="openCopy" aria-label="Open and keep saved" title="Open and keep saved" press=tabDuplicateOpen(target)
+      button width=30 height=30 testId="removeTab" aria-label="Remove saved tab" title="Remove saved tab" disabled=locked press=removalAsk(Removal.TabRemove(target, t.title))
 
-component DatePanel(sections: Period[], draftStart: string, draftEnd: string, dateError: string,
-  fromDay: action(string), throughDay: action(string), resetDates: action(), applyDates: action()):
+component DatePanel(sections: Period[], applied: DateRange, apply: action(DateRange), clear: action()):
+  state draft: DateRange? = none
+  state submitted = false
+  derive range = draft ?? applied
+  derive reversed = range.startDay != "" && range.endDay != "" && range.startDay > range.endDay
+  derive error = submitted && reversed ? "The end date must be on or after the start date." : ""
+  action draftStart(value: string):
+    draft = some(range with { startDay: value })
+  action draftEnd(value: string):
+    draft = some(range with { endDay: value })
+  action draftApply:
+    if reversed:
+      submitted = true
+    else:
+      apply(range)
+  action panelToggle(event: ToggleEvent):
+    if event.newState == "closed":
+      draft = none
+      submitted = false
   view:
-    view id="datePanel" popover="auto":
+    view id="datePanel" popover="auto" toggle=panelToggle:
       text "Jump to" id="jumpLabel"
       select value="choose" id="jump" aria-labelledby="jumpLabel":
         option "Choose a section or group…" value="choose"
@@ -321,27 +307,49 @@ component DatePanel(sections: Period[], draftStart: string, draftEnd: string, da
       row id="dateBounds":
         column:
           text "From" id="fromLabel"
-          input type="date" id="fromDate" value=draftStart input=fromDay aria-labelledby="fromLabel"
+          input type="date" id="fromDate" value=range.startDay input=draftStart aria-labelledby="fromLabel"
         column:
           text "Through" id="toLabel"
-          input type="date" id="toDate" value=draftEnd input=throughDay aria-labelledby="toLabel"
-      text dateError role="alert"
+          input type="date" id="toDate" value=range.endDay input=draftEnd aria-labelledby="toLabel"
+      text error role="alert"
       row id="dateActions":
-        button "Clear dates" id="clearDates" press=resetDates
-        button "Apply" id="applyDates" press=applyDates
+        button "Clear dates" id="clearDates" press=clear
+        button "Apply" id="applyDates" press=draftApply
 
-component GroupMenu(partial: bool, protectedGroup: bool, menuEdit: action(), menuOpen: action(), deleteGroup: action()):
+component GroupMenu(interaction: GroupInteraction, toggled: action(ToggleEvent), rename: action(), duplicate: action(), remove: action()):
+  derive partial = match interaction { case Menu(group) => group.partial, case _ => false }
+  derive removeDisabled = match interaction { case Menu(group) => group.locked || group.partial, case _ => true }
   view:
-    view id="groupMenu" popover="auto":
-      button "Rename group" id="rename" press=menuEdit
-      button (partial ? "Open and keep matches" : "Open and keep all") id="duplicate" press=menuOpen
-      button "Delete group" id="removeGroup" disabled=(protectedGroup || partial) press=deleteGroup
+    view id="groupMenu" popover="auto" toggle=toggled:
+      button "Rename group" id="rename" press=rename
+      button (partial ? "Open and keep matches" : "Open and keep all") id="duplicate" press=duplicate
+      button "Delete group" id="removeGroup" disabled=removeDisabled press=remove
 
-component TransferDialog(paste: string, importing: bool, importError: string, updatePaste: action(string),
-  exportJSON: action(), exportText: action(), load: action(), dismiss: action(string)):
+component TransferDialog(exportJSON: action(), exportText: action(), imported: action(string)):
+  state importText = ""
+  state importError = ""
+  mutation importResult as shape Reply then importCompleted
+  action importEdit(value: string):
+    importText = value
+    importError = ""
+  action importSubmit:
+    send importResult = libraryImport(importText)
+  action importCompleted:
+    match importResult
+      case some(reply)
+        if reply.ok:
+          close("manage")
+          imported(reply.message)
+        else:
+          importError = reply.message
+      case none
+  action importReset:
+    importEdit("")
+  action dismiss:
+    close("manage")
   view:
-    dialog id="manage" aria-labelledby="transferTitle":
-      button width=30 height=30 aria-label="Close" title="Close" testId="close" press=dismiss("manage")
+    dialog id="manage" close=importReset aria-labelledby="transferTitle":
+      button width=30 height=30 aria-label="Close" title="Close" testId="close" press=dismiss
       h3 "Import & export" id="transferTitle"
       p "JSON keeps group names, dates, stars and locks. OneTab text keeps titles and URLs grouped by blank lines. Both include full URLs in plain text."
       button "Download JSON" id="json" press=exportJSON
@@ -349,56 +357,80 @@ component TransferDialog(paste: string, importing: bool, importError: string, up
       hr
       h4 "Import groups"
       input id="file" aria-label="Open local backup" type="file"
-      textarea id="paste" value=paste input=updatePaste rows=6 placeholder="Or paste OneTab text or Tabfold JSON" aria-label="Import text" spellcheck=false autocomplete="off"
+      textarea id="paste" value=importText input=importEdit rows=6 placeholder="Or paste OneTab text or Tabfold JSON" aria-label="Import text" spellcheck=false autocomplete="off"
       p "Imports add groups to this library. Only HTTP and HTTPS links without embedded credentials are accepted."
-      button "Add groups" id="load" disabled=importing press=load
+      button "Add groups" id="load" disabled=pending(importResult) press=importSubmit
       text importError role="alert"
 
-component SettingsDialog(copy: bool, keep: bool, busy: bool, settingsError: string,
-  toggleCopy: action(bool), toggleKeep: action(bool), dismiss: action(string)):
+component SettingsDialog(copy: bool, keep: bool, busy: bool):
   inject:
-    askRemove: action(Removal, string)
+    removalAsk: action(Removal)
+  state settingsError = ""
+  mutation settingsResult as shape Reply queue then settingsCompleted
+  derive settingsBusy = busy || pending(settingsResult)
+  action settingsCopyChange(value: bool):
+    send settingsResult = settingsCopySet(value)
+  action settingsKeepChange(value: bool):
+    send settingsResult = settingsKeepSet(value)
+  action settingsCompleted:
+    match settingsResult
+      case some(reply)
+        settingsError = reply.ok ? "" : reply.message
+      case none
+  action settingsReset:
+    settingsError = ""
+  action dismiss:
+    close("prefs")
   view:
-    dialog id="prefs" aria-labelledby="prefsTitle":
-      button width=30 height=30 aria-label="Close" title="Close" testId="close" press=dismiss("prefs")
+    dialog id="prefs" close=settingsReset aria-labelledby="prefsTitle":
+      button width=30 height=30 aria-label="Close" title="Close" testId="close" press=dismiss
       h3 "Settings & privacy" id="prefsTitle"
       row testId="setting":
         text "Leave tabs open after saving" id="copyLabel"
-        input type="checkbox" role="switch" id="copy" disabled=busy checked=copy change=toggleCopy aria-labelledby="copyLabel"
+        input type="checkbox" role="switch" id="copy" disabled=settingsBusy checked=copy change=settingsCopyChange aria-labelledby="copyLabel"
       row testId="setting":
         text "Keep saved entries after restoring" id="keepLabel"
-        input type="checkbox" role="switch" id="keep" disabled=busy checked=keep change=toggleKeep aria-labelledby="keepLabel"
+        input type="checkbox" role="switch" id="keep" disabled=settingsBusy checked=keep change=settingsKeepChange aria-labelledby="keepLabel"
       hr
       p "Saved tabs stay in this browser profile. No sync or analytics."
-      button "Erase library and reset settings" id="clear" press=askRemove(Removal.EraseLibrary, "All saved tabs, including locked groups, will be deleted. This cannot be undone.")
+      button "Erase library and reset settings" id="clear" press=removalAsk(Removal.LibraryErase)
       text settingsError role="alert"
 
-component RenameDialog(groupName: string, edit: action(string), recordName: action(), dismiss: action(string)):
+component GroupRenameDialog(interaction: GroupInteraction, save: action(string), closed: action()):
+  state draft: string? = none
+  derive original = match interaction { case Renaming(target) => target.name, case _ => "" }
+  derive name = draft ?? original
+  action edit(value: string):
+    draft = some(value)
+  action submit:
+    save(name)
+  action dismiss:
+    close("editGroup")
+  action reset:
+    draft = none
+    closed()
   view:
-    dialog id="editGroup" aria-labelledby="editTitle":
+    dialog id="editGroup" close=reset aria-labelledby="editTitle":
       h3 "Rename group" id="editTitle"
-      input type="text" id="groupName" value=groupName input=edit submit=recordName autocomplete="off" aria-label="Group name"
+      input type="text" id="groupName" value=name input=edit submit=submit autocomplete="off" aria-label="Group name"
       row id="editActions":
-        button "Cancel" id="cancelEdit" press=dismiss("editGroup")
-        button "Save" id="saveName" press=recordName
+        button "Cancel" id="cancelEdit" press=dismiss
+        button "Save" id="saveName" press=submit
 
-component ConfirmDialog(removal: Removal, details: string, cancel: action(), confirm: action()):
-  derive title = match removal {
-    case EraseLibrary => "Erase library and reset settings?",
-    case WholeGroup(_) => "Delete entire group?",
-    case SingleTab(_) => "Remove saved tab?",
-    case Cancelled => "",
-  }
-  derive label = match removal {
-    case EraseLibrary => "Erase library",
-    case WholeGroup(_) => "Delete group",
-    case SingleTab(_) => "Remove",
-    case Cancelled => "",
+component RemovalDialog(removal: Removal, closed: action(), confirm: action()):
+  action cancel:
+    close("confirmAction")
+  derive prompt = match removal {
+    case LibraryErase => RemovalPrompt(title="Erase library and reset settings?", label="Erase library",
+      details="All saved tabs, including locked groups, will be deleted. This cannot be undone."),
+    case GroupRemove(_, name) => RemovalPrompt(title="Delete entire group?", details=name, label="Delete group"),
+    case TabRemove(_, title) => RemovalPrompt(title="Remove saved tab?", details=title, label="Remove"),
+    case Cancelled => RemovalPrompt(title="", details="", label=""),
   }
   view:
-    dialog id="confirmAction" aria-labelledby="actionTitle" aria-describedby="actionDetails":
-      h3 title id="actionTitle"
-      p details id="actionDetails"
+    dialog id="confirmAction" close=closed aria-labelledby="actionTitle" aria-describedby="actionDetails":
+      h3 prompt.title id="actionTitle"
+      p prompt.details id="actionDetails"
       row id="confirmActions":
         button "Cancel" id="cancelAction" press=cancel
-        button label id="acceptAction" press=confirm
+        button prompt.label id="acceptAction" press=confirm

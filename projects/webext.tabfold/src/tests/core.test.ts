@@ -315,22 +315,22 @@ test('Exact follows local changes, rejects hidden or locked removals and release
     removeListener: (fn: Listener) => listeners.delete(fn)
   }});
   const {implementation} = await import('../ui/app.ts');
-  const {observe,removeGroup,removeTab} = implementation();
+  const {libraryObserve,groupRemove,tabRemove} = implementation();
   const query = 'url:"/2"';
-  const reader = observe(query,false,'','').getReader();
+  const reader = libraryObserve(query,false,{startDay:'',endDay:''}).getReader();
   try {
     const first = (await reader.read()).value!.sections[0].groups[0];
     assert.equal(first.partial,true);
     assert.deepEqual(first.tabs.map(t=>t.url),[second.url]);
     assert.equal(listeners.size,1);
     const groupId = original.id;
-    assert.equal((await removeGroup({groupId,query})).ok,false);
-    assert.equal((await removeTab({groupId,tabId:original.tabs[0].id,query})).ok,false);
-    assert.equal((await removeTab({groupId,tabId:'',query:''})).ok,false);
+    assert.equal((await groupRemove({groupId,query})).ok,false);
+    assert.equal((await tabRemove({groupId,tabId:original.tabs[0].id,query})).ok,false);
+    assert.equal((await tabRemove({groupId,tabId:'',query:''})).ok,false);
     original.locked = true;
     for (const listener of listeners) listener({},'local');
     assert.ok((await reader.read()).value!.sections[0].groups[0].locked);
-    assert.equal((await removeTab({groupId,tabId:original.tabs[1].id,query})).ok,false);
+    assert.equal((await tabRemove({groupId,tabId:original.tabs[1].id,query})).ok,false);
     assert.equal(stored.groups[0].tabs.length,2);
   } finally {
     await reader.cancel();
@@ -342,14 +342,14 @@ test('Exact settings carry booleans and reject string values without changing st
   const {stored} = mock();
   Object.assign(mockApi,{runtime:{getManifest:()=>({permissions:[]})}});
   const {implementation} = await import('../ui/app.ts');
-  const {setCopy,setKeep} = implementation();
-  assert.ok((await setCopy(true)).ok);
-  assert.ok((await setKeep(true)).ok);
-  assert.ok((await setCopy(false)).ok);
+  const {settingsCopySet,settingsKeepSet} = implementation();
+  assert.ok((await settingsCopySet(true)).ok);
+  assert.ok((await settingsKeepSet(true)).ok);
+  assert.ok((await settingsCopySet(false)).ok);
   assert.equal(stored.copy,false);
   assert.equal(stored.keep,true);
   // @ts-expect-error The former string protocol must fail both checks.
-  assert.equal((await setKeep('false')).ok,false);
+  assert.equal((await settingsKeepSet('false')).ok,false);
   assert.equal(stored.keep,true);
 });
 
@@ -361,14 +361,14 @@ test('Exact copy and restore commands act only on their typed targets', async ()
   mockApi.tabs.create = async ({url}) => { opened.push(url); };
   Object.assign(mockApi,{runtime:{getManifest:()=>({permissions:[]})},windows:{getCurrent:async () => ({id:1})}});
   const {implementation} = await import('../ui/app.ts');
-  const {duplicateGroup,duplicateTab,restoreGroup,restoreTab} = implementation();
+  const {groupDuplicate,tabDuplicate,groupRestore,tabRestore} = implementation();
   const target = {groupId:original.id,query:'url:"/2"'};
-  assert.ok((await duplicateGroup(target)).ok);
-  assert.ok((await duplicateTab({...target,tabId:original.tabs[1].id})).ok);
+  assert.ok((await groupDuplicate(target)).ok);
+  assert.ok((await tabDuplicate({...target,tabId:original.tabs[1].id})).ok);
   assert.equal(stored.groups[0].tabs.length,2);
   // @ts-expect-error A missing tab ID must never turn a tab restore into a group restore.
-  assert.equal((await restoreTab(target)).ok,false);
-  assert.ok((await restoreGroup(target)).ok);
+  assert.equal((await tabRestore(target)).ok,false);
+  assert.ok((await groupRestore(target)).ok);
   assert.deepEqual(opened,[second.url,second.url,second.url]);
   assert.deepEqual(stored.groups[0].tabs.map(t=>t.url),[tab.url]);
 });

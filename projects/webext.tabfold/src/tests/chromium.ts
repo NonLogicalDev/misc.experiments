@@ -184,6 +184,7 @@ try {
   await rows(5);
   assert.ok(await bg('chrome.tabs.query({}).then(ts=>ts.filter(t=>t.url.startsWith("http")).length===3)'));
   await click('#settings');
+  await waitFor(() => ui('!document.querySelector("#keep").disabled'));
   await click('#keep');
   await waitFor(() => bg('chrome.storage.local.get("keep").then(d=>d.keep===true)'));
   await click('#clear');
@@ -192,6 +193,21 @@ try {
   await click('#acceptAction');
   await rows(0);
   assert.deepEqual(await bg('chrome.storage.local.get(null)'),{});
+  // A failed library command must not set the error in the settings dialog.
+  await click('#settings');
+  await click('#json');
+  await waitFor(() => ui('document.querySelector("#notice").textContent==="The library is empty."'));
+  assert.equal(await ui('document.querySelector("#prefs [role=alert]").textContent'),'');
+  await click('#prefs [data-testid=close]');
+  await click('#transfer');
+  await input('#paste','invalid import');
+  await click('#load');
+  await waitFor(() => ui('!!document.querySelector("#manage [role=alert]").textContent'));
+  await ui('document.querySelector("#manage").close()');
+  await waitFor(() => ui('!document.querySelector("#paste").value'));
+  await click('#transfer');
+  assert.equal(await ui('document.querySelector("#manage [role=alert]").textContent'),'');
+  await click('#manage [data-testid=close]');
   console.log('PASS: JSON download and reimport, leave-open setting, confirmed full erasure.');
   {
     const {groups} = await import('./preview.ts');
@@ -263,6 +279,8 @@ try {
     await click('#dates');
     assert.equal(await panelOpen(),false);
     await click('#dates');
+    assert.equal(await ui('document.querySelector("#datePanel [role=alert]").textContent'),'');
+    assert.equal(await ui('document.querySelector("#fromDate").value'),'');
     await setRange('2026-12-15','2026-12-17');
     assert.equal(await ui('document.querySelector("#jump").selectedOptions[0].textContent'),'Choose a section or group…');
     await screenshot('-dates');
@@ -271,6 +289,14 @@ try {
     await rows(6);
     assert.deepEqual(await groupNames(),['Fonts & typography','Steam Deck mods']);
     assert.equal(await ui('document.querySelector("#results").textContent'),'20 tabs');
+    await click('#dates');
+    await setRange('2026-01-01','2026-02-01');
+    await rows(6);
+    await ui('document.querySelector("#datePanel").hidePopover()');
+    await waitFor(() => ui('document.querySelector("#fromDate").value==="2026-12-15"'));
+    await click('#dates');
+    assert.equal(await ui('document.querySelector("#toDate").value'),'2026-12-17');
+    await click('#dates');
     await search('github CSS');
     await rows(1);
     assert.equal(await ui('document.querySelector("[data-testid=link]").textContent'),'Variable fonts in CSS — Examples and tools');
@@ -335,6 +361,12 @@ try {
       assert.ok(await ui('document.documentElement.scrollWidth<=innerWidth'), 'Overflow at '+w);
     }
     await click('[data-testid=name]');
+    await input('#groupName','Discard this draft');
+    await click('#cancelEdit');
+    await waitFor(() => ui('document.querySelector("#groupName").value===""'));
+    await click('[data-testid=more]');
+    await click('#rename');
+    assert.equal(await ui('document.querySelector("#groupName").value'),'Long title '.repeat(30));
     await input('#groupName','Renamed group');
     await ui('document.querySelector("#groupName").focus()');
     for (const type of ['keyDown','keyUp']) {
@@ -343,6 +375,7 @@ try {
     await waitFor(() => ui('document.querySelector("[data-testid=name]").textContent==="Renamed group"'));
     await ui('document.querySelector("[data-testid=removeTab]").focus()');
     await click('[data-testid=removeTab]');
+    assert.equal(await ui('document.querySelector("#actionDetails").textContent'),'More words '.repeat(40));
     await click('#cancelAction');
     assert.ok(await ui('document.activeElement.matches("[data-testid=removeTab]")'));
     await rows(18);
@@ -365,6 +398,7 @@ try {
     await waitFor(() => ui('!document.querySelector("[data-testid=removeTab]").disabled'));
     await click('[data-testid=more]');
     await click('#removeGroup');
+    assert.equal(await ui('document.querySelector("#actionDetails").textContent'),'Renamed group');
     assert.equal(await ui('document.querySelector("#acceptAction").textContent'),'Delete group');
     await click('#acceptAction');
     await rows(10);

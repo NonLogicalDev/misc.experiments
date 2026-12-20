@@ -9,3 +9,5 @@
 [Plan 04 — Build extensions with Nix and install dist separately](completed/plan-04%20Build%20extensions%20with%20Nix%20and%20install%20dist%20separately.md) is complete. The default Nix package now contains both extensions and ZIPs. The installer updated dist after both browser suites passed. The installed copies match the store output.
 
 [Plan 05 — Type library commands and split Exact components](completed/plan-05%20Type%20library%20commands%20and%20split%20Exact%20components.md) is complete. The build now checks handlers against generated Exact declarations. All 22 tests, both browser suites and the repeat build passed. The installer updated dist.
+
+[Plan 06 — Model library state in Exact](completed/plan-06%20Model%20library%20state%20in%20Exact.md) is complete. Exact owns local drafts and typed group interactions. The Nix rebuild, installer checks, 22 core tests and both browser suites passed. The installed output matches the package.

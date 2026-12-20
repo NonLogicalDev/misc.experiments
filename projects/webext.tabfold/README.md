@@ -53,9 +53,11 @@ Full URLs can contain private searches, invitation links or access tokens. Tabfo
 
 ## Inspect the code
 
-[Expo Exact](https://github.com/expo/exact) runs the [interactive library](src/ui/app.contract). The root component owns the library stream and shared state. The toolbar, filters, date sections, groups, tab rows, menus and dialogs are components in the same file. Keyed lists update when storage changes.
+[Expo Exact](https://github.com/expo/exact) runs the [interactive library](src/ui/app.contract). The root component owns the library stream, applied filters, group interaction, notices and pending removal. The toolbar, filters, date sections, groups, tab rows, menus and dialogs are components in the same file. Keyed lists update when storage changes.
 
-- Each command takes only the values it needs. For example, `setCopy(value)` takes a boolean and `removeTab(target)` takes a group ID, a tab ID and the current query. The confirmation dialog uses the `Removal` enum to distinguish a tab, a group and the entire library.
+- The date panel, rename dialog and import dialog keep their drafts locally. Dismissing a panel discards its edits. Settings and imports each handle their own errors.
+- The `GroupInteraction` enum distinguishes the menu selection from the group being renamed. Each `Removal` variant carries the target and information needed to confirm the action.
+- Command names start with the subject so related operations sort together. For example, `settingsCopySet(value)` takes a boolean and `tabRemove(target)` takes a group ID, a tab ID and the current query.
 - The [TypeScript app module](src/ui/app.ts) streams local data into Exact and runs commands against the current library. It uses [search](src/lib/search.ts) to select and rank matching tabs. It checks the selection and group locks again before removal.
 - The [browser integration](src/ui/library.ts) handles native file selection, drag and drop, focus, scrolling, keyboard shortcuts, icon fallback and messages from the toolbar.
 - The [build adapter](src/build/exact-ui.ts) puts Exact’s activation script in a packaged file and preserves its position in the page. It removes generated inline styles so [local CSS](src/ui/library.css) controls the layout. It requires an empty HTTP source table, replaces the compiler’s unused network call with a rejected promise and checks the remaining imports and scripts. [Vite](src/build/vite.config.ts) packages the result for both browsers.
