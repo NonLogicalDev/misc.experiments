@@ -1,0 +1,43 @@
+routes nav:
+  home "/" render=build
+
+component App:
+  view:
+    column id="library":
+      header:
+        row id="bar":
+          strong "Tabfold"
+          text "●  This browser only" id="local"
+          button "Save window" id="save"
+      view id="layout":
+        aside:
+          h2 "Library"
+          button id="all" aria-pressed=true:
+            text "All tabs"
+            text "0" id="total"
+          button id="stars" aria-pressed=false:
+            text "Starred"
+            text "0" id="starCount"
+          h2 "Manage"
+          button "Import & export" id="transfer"
+          button "Settings & privacy" id="settings"
+        main:
+          row id="heading":
+            h1 "Saved tabs"
+            text "0 groups" id="count"
+          input type="text" id="search" aria-label="Search saved tabs" placeholder="Search titles, URLs and groups    /"
+          view id="groups"
+      section id="groupTemplate":
+        row:
+          button "☆" id="star" aria-label="Star group"
+          button "Name" id="name" aria-label="Rename group"
+          text "Date" id="date"
+          row id="actions":
+            button "Restore all" id="restore" aria-label="Restore entire group"
+            button "Lock" id="lock" aria-label="Protect from removal"
+            button "Delete group" id="removeGroup"
+      row id="tabTemplate":
+        text "A" id="initial"
+        button "Page title" id="link"
+        text "Domain" id="domain"
+        button "×" id="removeTab" aria-label="Delete saved tab"

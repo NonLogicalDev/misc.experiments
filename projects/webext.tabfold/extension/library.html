@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tabfold</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="library.css">
+  <script type="module" src="library.js"></script>
+</head>
+<body>
+<!-- exact-ui -->
+<div role="status" id="status" hidden></div>
+<dialog id="manage">
+  <button class="close" aria-label="Close">×</button>
+  <h3>Import &amp; export</h3>
+  <p>JSON keeps group names, stars and locks. OneTab text keeps titles and URLs grouped by blank lines. Both include full URLs in plain text.</p>
+  <button id="json">Download JSON</button> <button id="txt">Download OneTab text</button>
+  <hr>
+  <h4>Import groups</h4>
+  <input id="file" aria-label="Open local backup" type="file" accept=".txt,.json">
+  <textarea id="paste" rows="6" placeholder="Or paste OneTab text or Tabfold JSON" aria-label="Import text" spellcheck="false" autocomplete="off"></textarea>
+  <p>Imports add groups to this library. Existing entries stay in place. Only HTTP and HTTPS links without embedded credentials are accepted.</p>
+  <button id="load" class="primary">Add groups</button>
+  <p role="alert"></p>
+</dialog>
+<dialog id="prefs">
+  <button class="close" aria-label="Close">×</button>
+  <h3>Settings &amp; privacy</h3>
+  <label><input type="checkbox" id="copy"> Leave tabs open after saving</label>
+  <label><input type="checkbox" id="keep"> Keep saved entries after restoring</label>
+  <p>The toolbar button saves this window and closes saved tabs by default. Select multiple tabs to save just those. Pinned, audible, private and browser pages stay open. Save your work first. Form contents and page state are lost.</p>
+  <p>Tabfold stores titles, full URLs, group details and preferences in this profile without extra encryption. No sync or analytics. Restoring tabs visits those sites. Back up before uninstalling.</p>
+  <p>Press Alt+Shift+1 to browse without saving. Drag tabs between groups. Click a group title to rename it.</p>
+  <button id="clear" class="danger">Erase library and reset settings</button>
+  <p role="alert"></p>
+</dialog>
+</body>
+</html>

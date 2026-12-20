@@ -8,6 +8,9 @@ Use [uv](https://docs.astral.sh/uv/) for Python environments, dependencies, and 
 
 ## Projects
 
+- [webext.tabfold](projects/webext.tabfold)
+  - Save, organize and restore tabs locally in Chrome and Firefox. Built with Vite and Expo Exact.
+
 - [tool.spheredim](projects/tool.spheredim)
   - Native 360-degree camera tracking and pose export.
 
