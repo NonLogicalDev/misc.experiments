@@ -21,15 +21,16 @@
           rust-bin = inputs.rust-overlay.lib.mkRustBin {} pkgs;
         };
         tabfold = pkgs.callPackage ./default.nix {inherit exact;};
-        installer = {
+        app = executable: {
           type = "app";
-          program = pkgs.lib.getExe tabfold.install;
-          inherit (tabfold.install) meta;
+          program = pkgs.lib.getExe executable;
+          inherit (executable) meta;
         };
       in {
         packages.default = tabfold;
-        apps.default = installer;
-        apps.install = installer;
+        apps.default = app tabfold.install;
+        apps.run-webext-build = app tabfold.run-webext-build;
+        apps.install = app tabfold.install;
         checks.install = tabfold.tests.install;
         packages.exact = exact;
         formatter = pkgs.alejandra;

@@ -250,11 +250,11 @@ component Toolbar(query: string, starred: bool, dated: bool, invalid: bool, copy
         button "All tabs" id="all" aria-pressed=(!starred) press=starredChange(false)
         button "Starred" id="stars" aria-pressed=starred press=starredChange(true)
         view id="searchBox":
-          input type="search" id="search" value=query input=search keydown=queryKey title="Fuzzy search, newest first. Try title:\"guide\" AND url:\"/docs\" AND before:2026/02/23" spellcheck=false autocomplete="off" aria-label="Search saved tabs" aria-invalid=invalid aria-describedby="searchError" placeholder="Search tab titles, domains, groups…     /"
+          input type="search" id="search" value=query input=search keydown=queryKey title="Fuzzy search, newest first. Try title:\"guide\" AND url:\"/docs\" AND before:2026/02/23" spellcheck=false autocomplete="off" aria-label="Search saved tabs" aria-invalid=invalid aria-describedby="searchError" placeholder="Search saved tabs"
         button width=30 height=30 id="dates" aria-pressed=dated aria-label="Jump to or filter by date" title="Jump to or filter by date" press=datesToggle
         button width=30 height=30 id="transfer" aria-label="Import & export" title="Import & export" press=manage
         button width=30 height=30 id="settings" aria-label="Settings & privacy" title="Settings & privacy" press=preferences
-        button (copy ? "Copy window" : "Save & close tabs") id="save" disabled=busy press=save
+        button (copy ? "Copy window" : "Save & close tabs") id="save" title=(copy ? "Copy window" : "Save & close tabs") disabled=busy press=save
 
 component Filters(total: string, searching: bool, dated: bool, range: string, queryClear: action(), datesClear: action()):
   view:
@@ -305,7 +305,7 @@ component GroupSection(g: Group, searching: bool):
         button g.name testId="name" id=`name-${g.id}` aria-label="Rename group" title="Rename group" press=groupRenameOpen(renameTarget)
         text g.count testId="count"
         text g.date testId="date"
-        button (g.partial ? "Restore matches" : "Restore all") testId="restore" press=groupRestoreOpen(g.id)
+        button (g.partial ? "Restore matches" : "Restore all") testId="restore" title=(g.partial ? "Restore matches" : "Restore all") press=groupRestoreOpen(g.id)
         button width=30 height=30 testId="lock" aria-label=(g.locked ? "Unlock group" : "Protect from removal") aria-pressed=g.locked press=groupLock(g.id)
         button width=30 height=30 testId="more" aria-expanded=(groupMenuId == g.id) aria-label="Group options" title="Group options" press=groupMenuOpen(selection)
       column testId="entries":

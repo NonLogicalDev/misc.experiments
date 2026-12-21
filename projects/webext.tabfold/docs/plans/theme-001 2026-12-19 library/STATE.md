@@ -13,3 +13,9 @@
 [Plan 06 — Model library state in Exact](completed/plan-06%20Model%20library%20state%20in%20Exact.md) is complete. Exact owns local drafts and typed group interactions. The Nix rebuild, installer checks, 22 core tests and both browser suites passed. The installed output matches the package.
 
 [Plan 07 — Remove the parallel library controller](completed/plan-07%20Remove%20the%20parallel%20library%20controller.md) is complete. Exact owns the interactions, restores keep saved entries by default and both browsers passed the checks. The illustrated guide and extension were published to main over SSH.
+
+[Plan 08 — Match the web extension build command](completed/plan-08%20Match%20the%20web%20extension%20build%20command.md) is complete. The named Nix app supports custom destinations and preserves existing Chrome registrations.
+
+[Plan 09 — Tighten the library layout](completed/plan-09%20Tighten%20the%20library%20layout.md) is complete. The centered library and tighter grip spacing passed responsive layout checks.
+
+[Plan 10 — Open the library in browser sidebars](completed/plan-10%20Open%20the%20library%20in%20browser%20sidebars.md) is complete. Chrome and Firefox displayed the shared library beside the current page.

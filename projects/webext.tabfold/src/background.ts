@@ -24,13 +24,26 @@ async function run(tab: chrome.tabs.Tab | undefined, mode: string) {
   }
 }
 
+// Both APIs need the original user gesture. Open before awaiting any tab lookup.
+function sidebarOpen(windowId: number) {
+  const {sidebarAction} = api as typeof api & {sidebarAction?: {open(): Promise<void>}};
+  if (sidebarAction) return sidebarAction.open();
+  return api.sidePanel.open({windowId});
+}
+
 api.runtime.onInstalled.addListener(async () => {
   await api.contextMenus.removeAll();
   api.contextMenus.create({id: 'library', title: 'Open Tabfold', contexts: ['action']});
+  if ('sidebarAction' in api || typeof api.sidePanel?.open === 'function') {
+    api.contextMenus.create({id: 'sidebar', title: 'Open Tabfold in sidebar', contexts: ['action']});
+  }
 });
 
 api.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'library') return run(tab, 'library');
+  if (info.menuItemId === 'sidebar' && tab && !tab.incognito) {
+    return sidebarOpen(tab.windowId).catch(() => api.action.setBadgeText({text:'!'}));
+  }
 });
 
 api.action.onClicked.addListener(tab => run(tab, 'window'));

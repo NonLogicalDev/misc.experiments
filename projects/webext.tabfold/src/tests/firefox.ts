@@ -12,7 +12,7 @@ type Request = {context: string | null, request: {url: string}};
 type Storage = {keep?: boolean, copy?: boolean, groups: {starred: boolean, locked: boolean, tabs: {url: string, title: string}[]}[]};
 
 const executable = process.env.FIREFOX || "firefox";
-const directory = resolve(process.env.OUT_DIR || "dist","firefox");
+const extensionPath = resolve(process.env.OUT_DIR || "dist","tabfold-firefox.zip");
 const id = "tabfold@local.invalid";
 const uuid = "0b4830f6-8bee-43bc-8953-8efe36b2408a";
 const prefs = {
@@ -105,7 +105,7 @@ try {
   const first = (await tree())[0].context;
   await visit(first,base+'/first');
   await newTab(base+'/second');
-  const installed = await call<{extension: string}>("webExtension.install", {extensionData:{type:"path",path:directory}});
+  const installed = await call<{extension: string}>("webExtension.install", {extensionData:{type:"path",path:extensionPath}});
   assert.equal(installed.extension, id);
   await call('script.addPreloadScript',{functionDeclaration:`() => {
     globalThis.cspViolations = [];
@@ -163,6 +163,17 @@ try {
   const key = (value: string) => call('input.performActions',{context:library,actions:[{
     type:'key',id:'keyboard',actions:[{type:'keyDown',value},{type:'keyUp',value}]
   }]});
+  await wait(() => evaluate('browser.contextMenus.update("sidebar",{enabled:true}).then(()=>true,()=>false)'));
+  assert.equal(await evaluate('browser.sidebarAction.isOpen({})'),false);
+  await evaluate('window.addEventListener("keydown",()=>browser.sidebarAction.open(),{once:true})');
+  await key('v');
+  await wait(() => evaluate('browser.sidebarAction.isOpen({})'));
+  await wait(() => evaluate('browser.extension.getViews({type:"sidebar"}).some(w=>w.document.querySelectorAll("[data-testid=tab]").length===2)'));
+  assert.ok(await evaluate('browser.extension.getViews({type:"sidebar"}).every(w=>w.document.documentElement.scrollWidth<=w.innerWidth)'));
+  await evaluate('window.addEventListener("keydown",()=>browser.sidebarAction.close(),{once:true})');
+  await key('v');
+  await wait(async () => !(await evaluate('browser.sidebarAction.isOpen({})')));
+  console.log('PASS: native Firefox sidebar displays the saved library.');
   await evaluate('document.querySelector("#all").focus()');
   await key('/');
   await wait(() => evaluate('document.activeElement.id==="search"'));

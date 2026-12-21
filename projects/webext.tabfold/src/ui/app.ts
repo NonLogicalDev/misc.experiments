@@ -292,6 +292,6 @@ export function implementation() {
       document.getElementById(id)?.scrollIntoView({block:'start'});
     }),
     viewportReset: command(async () => { window.scrollTo(0,0); }),
-    windowSave: command(async () => capture(await windowId(),null,() => {}))
+    windowSave: command(async () => capture(await windowId(),null))
   } satisfies AppSources;
 }

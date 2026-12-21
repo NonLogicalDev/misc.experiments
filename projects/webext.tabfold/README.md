@@ -15,18 +15,27 @@ Start with Git and a flake-enabled Nix installation on Linux. The [flake](flake.
 ```sh
 git clone git@github.com:NonLogicalDev/misc.experiments.git
 cd misc.experiments/projects/webext.tabfold
-nix run .#install
-sha256sum -c docs/SHA256SUMS
+nix run .#run-webext-build ./dist
 ```
 
-The installer creates `dist/` in the project directory. Finish in your browser.
+Nix builds and tests both extensions. The command prints the unpacked Chrome directory and the Firefox ZIP path. You can leave off `./dist` to use that default or choose another dedicated directory. Updates replace its contents.
 
 | Browser | Load Tabfold | After an update |
 | --- | --- | --- |
-| Chrome or Chromium | Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/chrome/`. | Keep the folder in place. Click **Reload** on the extension card and refresh open Tabfold pages. |
-| Firefox 140+ | Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select `dist/tabfold-firefox.zip`. | Load the new ZIP. A temporary installation ends when Firefox restarts. Export a backup first. |
+| Chrome or Chromium | Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/`. | Keep the folder in place. Click **Reload** on the extension card and refresh open Tabfold pages. |
+| Firefox 140+ | Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select the ZIP printed after **Firefox**. | Load the new ZIP. A temporary installation ends when Firefox restarts. Export a backup first. |
+
+Already loaded `dist/chrome/`? Keep using that folder and click **Reload**. The installer updates it alongside the new root so Chrome keeps your existing extension identity and library.
 
 See the [Chrome unpacked extension guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) and [Firefox temporary installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/). Permanent installation in standard Firefox requires [Mozilla signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/). The build runs locally and never submits the package.
+
+## Open the sidebar
+
+Right-click the Tabfold toolbar icon and choose **Open Tabfold in sidebar**. Chrome opens its [side panel](https://developer.chrome.com/docs/extensions/reference/api/sidePanel) and Firefox opens its [sidebar](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/sidebar_action). Both show the same saved groups as the full library in that browser profile. Opening the sidebar leaves the current page alone.
+
+![Tabfold in the native Chromium side panel with the search field above the compact list](docs/preview-sidebar.png)
+
+Search and restore a page without leaving the sidebar. Use the browser’s close control to dismiss it. If a save would close every page in the window, Tabfold opens a replacement tab first so the window stays open.
 
 ## Save a window and come back to it
 
@@ -47,7 +56,7 @@ You can assign a shortcut for saving only the active tab or change a conflicting
 Press **/** to search and **Escape** to clear the field. Plain words search titles, URLs and group names. Try `sbgrd` or `subgird` to find “Subgrid”. Newer groups come first. Within each group, literal matches rank above abbreviations and typos.
 
 ```text
-title:"CSS Subgrid" AND url:"mozilla.org/4" AND before:2026/12/20
+title:"CSS" url:"/4" before:2026/12/20
 ```
 
 ![The title, URL and date query finds one of eight Browser internals tabs. Restore matches opens only CSS Subgrid.](docs/preview-search.png)
@@ -95,7 +104,8 @@ The [save operation](src/lib/core.ts) writes the group before closing anything. 
 | --- | --- |
 | `tabs` | Read titles and URLs in response to your actions and reopen saved pages. This permission can read other open tabs. |
 | `storage` | Save groups and preferences locally in this browser profile. |
-| `contextMenus` | Add **Open Tabfold** to the toolbar menu. |
+| `contextMenus` | Open the library in a tab or beside the current page from the toolbar menu. |
+| `sidePanel` (Chrome) | Show the local library beside the current page. |
 | `favicon` (Chrome) | Look up [icons in the browser](https://developer.chrome.com/docs/extensions/how-to/ui/favicons). Both builds can use browser-provided raster data, [bundled icons](assets/icons/) and a generic fallback. |
 
 The [manifest](src/manifest.json) requests no site access. The extension has no content scripts or history listener. Its content security policy blocks network connections and permits local images and data URLs. Tabfold never contacts an external favicon service. Opening a saved page visits its URL normally. Browser telemetry, other extensions and local access to the profile are outside Tabfold’s control.
@@ -120,8 +130,9 @@ sha256sum -c docs/SHA256SUMS
 ```
 
 - `nix build .` builds and tests the [extension package](default.nix) in the Nix store. The `result` symlink contains `chrome/`, `firefox/`, `tabfold-chrome.zip` and `tabfold-firefox.zip`. Building leaves the checkout’s `dist/` and `node_modules/` alone.
-- `nix run .#install` builds the package if needed, then runs the [installer](src/build/install.ts). The shorter `nix run .` does the same thing. The installer stages writable copies, verifies them against the store and replaces `dist/` in one filesystem operation. Chrome keeps its existing path. Reload Tabfold after an update.
-- Treat both browser folders in `dist/` as generated output. An update removes stale files inside them. The installer refuses to replace a symlink or an unexpected top-level entry in `dist/`. Existing installations require a filesystem that supports atomic directory exchange.
+- `nix run .#run-webext-build ./dist` copies the Chrome extension directly to the requested folder. On a fresh build it prints the Firefox ZIP in the Nix store. To keep a separate copy, save that ZIP before garbage collection.
+- `nix run .#install` and `nix run .` copy both unpacked browsers and ZIPs into `dist/` for checksum verification. Switching between commands keeps existing load paths up to date.
+- The [installer](src/build/install.ts) accepts a new or empty directory or a previous Tabfold build. It verifies writable copies against the Nix package before replacing the output. Updates need a filesystem that supports atomic directory exchange. Keep unrelated files outside the output folder.
 
 The [flake](flake.nix) pins the toolchain. Nix fetches the [Bun lockfile](bun.lock) dependencies into a fixed-output cache and builds the [Exact and Contract tools](src/build/exact.nix) from pinned source. The extension build installs from that cache offline with lifecycle scripts disabled, checks TypeScript, compiles Exact and Vite, and runs the core tests. When the dependencies change, refresh the cache hash in [default.nix](default.nix) by building with `outputHash = lib.fakeHash;` and reviewing the hash Nix reports.
 
@@ -144,7 +155,7 @@ To regenerate checked-in assets, enter `nix develop`, run `bun install --offline
 Install Chromium on PATH and set `FIREFOX` if the Firefox executable is outside PATH.
 
 ```sh
-FIREFOX=/path/to/firefox nix run .#install -- --browsers
+FIREFOX=/path/to/firefox nix run .#run-webext-build -- ./dist --browsers
 ```
 
-Both [browser suites](src/tests/) must pass against the store package before this command updates `dist/`. They use disposable profiles, a loopback server and synthetic pages. Firefox enables WebDriver system access only for the test process. The tests watch for HTTP and HTTPS requests from the monitored extension contexts during the tested interactions.
+Both [browser suites](src/tests/) must pass against the staged Chrome folder and packaged Firefox ZIP before this command updates `dist/`. They use disposable profiles, a loopback server and synthetic pages. Firefox enables WebDriver system access only for the test process. The tests watch for HTTP and HTTPS requests from the monitored extension contexts during the tested interactions.

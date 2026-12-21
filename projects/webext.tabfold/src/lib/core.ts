@@ -105,14 +105,13 @@ export function change<T>(edit: Edit<T>) {
   });
 }
 
-export async function capture(windowId: number, onlyId: number | null, showLibrary: () => void | Promise<void>) {
+export async function capture(windowId: number, onlyId: number | null, showLibrary?: () => void | Promise<void>) {
   const all: BrowserTab[] = await api.tabs.query({windowId});
   const selected = all.filter(t => t.highlighted);
   const candidates = onlyId != null ? all.filter(t => t.id === onlyId)
     : selected.length > 1 ? selected : all;
   const tabs = candidates.filter(eligible);
-  // Ensure there's a safe tab left before closing the window's last web page.
-  await showLibrary();
+  await showLibrary?.();
   if (!tabs.length) return 'No eligible tabs to save.';
   return transaction(async data => {
     const saved = group(tabs);
@@ -123,6 +122,8 @@ export async function capture(windowId: number, onlyId: number | null, showLibra
     // Commit before closing anything, even if a later API call fails.
     await api.storage.local.set({groups: data.groups});
     if (data.copy) return 'Saved a copy. Tabs left open.';
+    // The sidebar is not a tab. Keep its window alive when saving every page.
+    if (!showLibrary && tabs.length === all.length) await api.tabs.create({windowId});
     let skipped = 0;
     for (const original of tabs) {
       try {

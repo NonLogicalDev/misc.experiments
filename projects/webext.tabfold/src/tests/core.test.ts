@@ -63,6 +63,25 @@ test('save first, then recheck navigation, pinning and window changes before clo
     assert.deepEqual(Object.keys(stored.groups![0].tabs[0]).sort(),['id','title','url']);
   }
 });
+test('sidebar save keeps the window open and leaves originals intact if a new tab fails', async () => {
+  const opened: unknown[] = [];
+  mockApi.tabs.create = async props => { opened.push(props); };
+  const {stored,removed} = mock();
+  stored.copy = true;
+  await capture(1,null);
+  stored.copy = false;
+  await capture(1,1);
+  assert.deepEqual(opened,[]);
+  await capture(1,null);
+  assert.deepEqual(opened,[{windowId:1}]);
+  assert.deepEqual(removed,[1,1,2]);
+  const failure = mock();
+  mockApi.tabs.create = async () => { throw Error('window'); };
+  await assert.rejects(capture(1,null),/window/);
+  assert.deepEqual(failure.removed,[]);
+  assert.equal(failure.stored.groups?.[0].tabs.length,2);
+});
+
 test('skips sensitive or ineligible tabs', () => {
   for (const field of ['incognito','audible','hidden','pinned','pendingUrl','cookieStoreId']) {
     assert.equal(eligible({...tab,[field]:true}),false);
@@ -129,7 +148,15 @@ test('privacy regression checks on both builds', () => {
     const read = (file: string) => readFileSync(dist+'/'+browser+'/'+file,'utf8');
     const manifest = JSON.parse(read('manifest.json'));
     const expected = ['storage','tabs','contextMenus'];
-    if (browser === 'chrome') expected.push('favicon');
+    if (browser === 'chrome') {
+      expected.push('favicon','sidePanel');
+      assert.deepEqual(manifest.side_panel,{default_path:'library.html'});
+      assert.ok(!manifest.sidebar_action);
+    } else {
+      assert.equal(manifest.sidebar_action.default_panel,'library.html');
+      assert.equal(manifest.sidebar_action.open_at_install,false);
+      assert.ok(!manifest.side_panel);
+    }
     assert.deepEqual(manifest.permissions,expected);
     assert.equal(manifest.incognito,'not_allowed');
     for (const key of ['host_permissions','content_scripts','externally_connectable','update_url','optional_permissions']) {
@@ -180,7 +207,9 @@ test('both ZIPs match the installed files and contain the compiled Exact views',
 });
 
 test('Open Tabfold only opens or focuses the current window’s library', async () => {
-  let installed!: () => Promise<void>, clicked!: OnClick, item!: Menu;
+  let installed!: () => Promise<void>, clicked!: OnClick;
+  const items: Menu[] = [];
+  const panels: unknown[] = [];
   const url = 'chrome-extension://test/library.html';
   const tabs = [tab, second, {id:3, windowId:2, url}];
   const {removed,stored} = mock(tabs);
@@ -189,9 +218,10 @@ test('Open Tabfold only opens or focuses the current window’s library', async 
       getURL: () => url,
       onInstalled: {addListener(fn: typeof installed) { installed = fn; }}
     },
+    sidePanel: {open: async (opts: unknown) => { panels.push(opts); }},
     contextMenus: {
       removeAll: async () => {},
-      create(menu: Menu) { item = menu; },
+      create(menu: Menu) { items.push(menu); },
       onClicked: {addListener(fn: OnClick) { clicked = fn; }}
     },
     action: {setBadgeText: async () => {}, onClicked: {addListener() {}}},
@@ -202,6 +232,15 @@ test('Open Tabfold only opens or focuses the current window’s library', async 
   mockApi.tabs.update = async (...args) => { updates.push(args); };
   await import('../background.ts');
   await installed();
+  const [item,sidebar] = items;
+  assert.deepEqual(sidebar,{id:'sidebar',title:'Open Tabfold in sidebar',contexts:['action']});
+  await clicked({menuItemId:sidebar.id},tab);
+  Object.assign(mockApi,{sidebarAction:{open:async () => { panels.push('Firefox'); }}});
+  await clicked({menuItemId:sidebar.id},second);
+  await clicked({menuItemId:sidebar.id},{...tab,incognito:true});
+  assert.deepEqual(panels,[{windowId:1},'Firefox']);
+  assert.equal(tabs.length,3);
+  assert.deepEqual(updates,[]);
   assert.deepEqual(item, {id:'library',title:'Open Tabfold',contexts:['action']});
   await clicked({menuItemId:item.id},tab);
   assert.deepEqual(tabs[3],{id:4,windowId:1,url});

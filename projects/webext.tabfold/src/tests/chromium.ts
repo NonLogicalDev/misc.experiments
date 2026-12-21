@@ -13,7 +13,7 @@ type Target = {targetId: string, type: string, url: string};
 type Evaluation = {result: {value: unknown}, exceptionDetails?: {exception?: {description: string}}};
 type Reply = (result: unknown, error?: {message: string}) => void;
 
-const dir = resolve(process.env.OUT_DIR || 'dist','chrome');
+const dir = process.env.CHROME_UNPACKED || resolve(process.env.OUT_DIR || 'dist','chrome');
 const profile = mkdtempSync(join(tmpdir(),'tabfold-'));
 let hits = 0;
 const server = createServer((req,res) => {
@@ -72,8 +72,8 @@ async function attach(targetId: string) {
   const {sessionId} = await send<{sessionId: string}>('Target.attachToTarget',{targetId,flatten:true});
   await send('Runtime.enable',{},sessionId);
   await send('Network.enable',{},sessionId);
-  const evaluate = async (expression: string) => {
-    const result = await send<Evaluation>('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},sessionId);
+  const evaluate = async (expression: string,userGesture = false) => {
+    const result = await send<Evaluation>('Runtime.evaluate',{expression,userGesture,awaitPromise:true,returnByValue:true},sessionId);
     if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? 'Evaluation failed');
     return result.result.value;
   };
@@ -87,6 +87,7 @@ try {
   assert.equal(await bg('chrome.contextMenus.onClicked.hasListeners()'),true);
   // Updating an existing item by ID fails if installation never registered it.
   await waitFor(() => bg('chrome.contextMenus.update("library",{enabled:true}).then(()=>true,()=>false)'));
+  await waitFor(() => bg('chrome.contextMenus.update("sidebar",{enabled:true}).then(()=>true,()=>false)'));
   const url = new URL('library.html',sw.url).href;
   for (const path of ['/a','/b','/pinned']) await bg('chrome.tabs.create({url:"'+base+path+'",pinned:'+ (path==='/pinned') +'}).then(t=>t.id)');
   const {targetId} = await send<{targetId: string}>('Target.createTarget',{url:'about:blank'});
@@ -344,6 +345,20 @@ try {
     };
     await mouse('mouseMoved',{x:1,y:1});
     await screenshot('');
+    const sample = await ui('chrome.storage.local.get("groups")');
+    for (const width of [820,1024,1487,1920,2560]) {
+      await viewport(width,940);
+      assert.ok(await ui(`{
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const bar = rect('#bar'), grip = rect('[data-testid=grip]'), title = rect('[data-testid=link]');
+        const groupTitle = document.querySelector('[data-testid=name]');
+        const start = groupTitle.getBoundingClientRect().left + parseFloat(getComputedStyle(groupTitle).paddingLeft);
+        bar.width <= 1200 && Math.abs(2*bar.x + bar.width - document.documentElement.clientWidth) < 2 &&
+          Math.abs(start-title.x)<2 && title.left-grip.right <= 32 && grip.width >= 24 &&
+          rect('[data-testid=tab]').height===28 && rect('[data-testid=domain]').width<=270
+      }`),'List alignment and density at '+width);
+    }
+    await viewport(1487,1058);
     await click('#settings');
     assert.ok(await ui('document.querySelector("#keep").ariaChecked==="true" && document.querySelector("#copy").ariaChecked==="false"'));
     await screenshot('-settings','#prefs');
@@ -397,6 +412,7 @@ try {
     assert.equal(await ui('document.querySelector("#fromDate").value'),'');
     await setRange('2026-12-15','2026-12-17');
     assert.equal(await ui('document.querySelector("#jump").selectedOptions[0].textContent'),'Choose a section or group…');
+    assert.ok(await ui('Math.abs(document.querySelector("#datePanel").getBoundingClientRect().right-document.querySelector("#save").getBoundingClientRect().right)<2'));
     await screenshot('-dates','#datePanel');
     await click('#applyDates');
     assert.equal(await panelOpen(),false);
@@ -427,11 +443,12 @@ try {
     await rows(18);
     assert.equal(await ui('document.querySelector("#resetDates") === null'),true);
     // Start each query from the full list so a previous match cannot satisfy the next assertion.
-    for (const query of ['sbgrd','subgird','title:"CSS Subgrid" AND url:"mozilla.org/4" AND before:2026/12/20']) {
+    const example = 'title:"CSS" url:"/4" before:2026/12/20';
+    for (const query of ['sbgrd','subgird',example,'title:"CSS Subgrid" AND url:"mozilla.org/4" AND before:2026/12/20']) {
       await search(query);
       await rows(1);
       assert.equal(await ui('document.querySelector("[data-testid=link]").textContent'),'CSS Subgrid — MDN');
-      if (query.startsWith('title:')) await screenshot('-search');
+      if (query === example) await screenshot('-search');
       await click('#clearSearch');
       await rows(18);
     }
@@ -526,9 +543,29 @@ try {
     await ui('chrome.storage.local.get("groups").then(({groups}) => { const g=groups.find(g=>!g.folded); g.tabs = Array.from({length:250},(_,i)=>({...g.tabs[0],id:String(i)})); return chrome.storage.local.set({groups:[g]}); })');
     await rows(250);
     assert.ok(await ui('document.querySelector("[data-testid=group]").clientHeight>=250*28'));
-    console.log('PASS: folding, search, date jumps, date range and reset, menu, alignment, remove, lock, star filter, 250 tabs, widths 320–1487.');
+    console.log('PASS: folding, search, date jumps, date range and reset, menu, alignment, remove, lock, star filter, 250 tabs, widths 320–2560.');
 
+    await ui('chrome.storage.local.set('+JSON.stringify(sample)+')');
   }
+  await rows(18);
+  const panelContexts = () => bg('chrome.runtime.getContexts({contextTypes:["SIDE_PANEL"]}).then(c=>c.length)');
+  assert.equal(await panelContexts(),0);
+  const windowId = await ui('chrome.windows.getCurrent().then(w=>w.id)');
+  await ui('chrome.sidePanel.open({windowId:'+windowId+'})',true);
+  await waitFor(async () => await panelContexts()===1);
+  const panel = await waitFor(async () => (await targets()).find(t=>t.url===url && t.targetId!==targetId));
+  const {evaluate:side,sessionId:panelSession} = await attach(panel.targetId);
+  await waitFor(() => side('document.querySelectorAll("[data-testid=tab]").length===18'));
+  assert.ok(await side('document.documentElement.scrollWidth<=innerWidth'));
+  if (process.env.SCREENSHOT) {
+    await side('document.fonts.ready.then(()=>true)');
+    await waitFor(() => side('Array.from(document.images).every(i=>i.complete)'));
+    const shot = await send<{data:string}>('Page.captureScreenshot',{},panelSession);
+    writeFileSync(process.env.SCREENSHOT.replace('.png','-sidebar.png'),Buffer.from(shot.data,'base64'));
+  }
+  await click('[data-testid=fold]');
+  await waitFor(() => side('document.querySelectorAll("[data-testid=tab]").length===10'));
+  console.log('PASS: native Chrome side panel shares live groups with the library.');
   assert.deepEqual(network,[]);
   await checkPolicy();
   assert.deepEqual(errors,[]);

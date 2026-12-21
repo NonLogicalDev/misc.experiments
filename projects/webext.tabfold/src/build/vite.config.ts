@@ -26,13 +26,20 @@ const {version} = JSON.parse(readFileSync('package.json','utf8'));
 function packageExtension(browser: string, bundle: import('rolldown').OutputBundle) {
   const settings = {...manifest, version};
   if (browser === 'firefox') {
+    settings.sidebar_action = {
+      default_panel: 'library.html', default_title: manifest.name,
+      default_icon: manifest.icons, open_at_install: false
+    };
     settings.background = {scripts: ['background.js'], type: 'module'};
     settings.browser_specific_settings = {gecko: {
       id: 'tabfold@local.invalid', strict_min_version: '140.0',
       data_collection_permissions: {required: ['none']}
     }};
   }
-  if (browser === 'chrome') settings.permissions = [...manifest.permissions, 'favicon'];
+  if (browser === 'chrome') {
+    settings.permissions = [...manifest.permissions, 'favicon', 'sidePanel'];
+    settings.side_panel = {default_path:'library.html'};
+  }
   const files: Record<string, Buffer> = {...media, ...runtime, 'manifest.json': Buffer.from(JSON.stringify(settings, null, 2) + '\n')};
   for (const item of Object.values(bundle)) {
     if (!['background.js','library.html','library.css'].includes(item.fileName)
