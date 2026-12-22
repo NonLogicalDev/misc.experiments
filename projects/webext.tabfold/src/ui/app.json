@@ -2,7 +2,7 @@
   "name": "Tabfold",
   "lang": "en",
   "modules": ["app-sources"],
-  "data": ["group", "tab", "movable"],
+  "data": ["group", "tab", "movable", "color"],
   "web_shortcuts": {"when_hidden": ["searchShortcut"]},
   "web_mounted_references": true,
   "app": { "id": "dev.nonlogical.tabfold", "name": "Tabfold" }

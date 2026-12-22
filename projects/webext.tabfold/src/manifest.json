@@ -3,6 +3,7 @@
   "name": "Tabfold",
   "description": "Save tabs in local groups and restore them later. Press Alt+Shift+1 to browse without saving.",
   "permissions": ["storage", "tabs", "contextMenus"],
+  "optional_permissions": ["tabGroups"],
   "incognito": "not_allowed",
   "icons": {"128": "assets/icons/icon.png"},
   "action": {"default_title": "Save this window to Tabfold and close saved tabs", "default_icon": "assets/icons/icon.png"},

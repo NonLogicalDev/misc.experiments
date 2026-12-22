@@ -3,7 +3,7 @@ import type {
   Notice, Picked, Reply, ResourceSource, Result, Sources, TabMove, TabTarget
 } from './app.contract.d.ts';
 import {
-  api, capture, change, localIcon, parseBackup, plainText, readLibrary, restore,
+  api, capture, change, localIcon, parseBackup, plainText, readLibrary, restore, tabGroupsEnabled, tabGroupsSet,
   type Group, type Library, type SavedTab
 } from '../lib/core.ts';
 import {byPeriod, inRange, timestamp} from '../lib/dates.ts';
@@ -41,13 +41,14 @@ function groupRow(group: Group, matches: SavedTab[], searching: boolean) {
   const label = (partial ? matches.length + ' of ' : '') + tabCount(group.tabs.length);
   const folded = !!group.folded && !searching;
   return {
-    id:group.id, name:group.name || label, rawName:group.name, count:group.name ? label : '',
+    id:group.id, name:group.name || (group.browserGroup ? 'Untitled group' : label), rawName:group.name,
+    color:group.browserGroup?.color ?? '', count:group.name || group.browserGroup ? label : '',
     date:timestamp.format(group.created), starred:group.starred, locked:group.locked, folded, partial,
     tabs:folded ? [] : matches.map(tabRow)
   };
 }
 
-function libraryProject(data: Library, query: string, stars: boolean, {startDay: from, endDay: to}: DateRange) {
+function libraryProject(data: Library, respectGroups: boolean, query: string, stars: boolean, {startDay: from, endDay: to}: DateRange) {
   const candidates = data.groups.filter(g => (!stars || g.starred) && inRange(g.created,from,to));
   let matches: Map<Group,SavedTab[]>;
   let error = '';
@@ -77,7 +78,7 @@ function libraryProject(data: Library, query: string, stars: boolean, {startDay:
     const neighbor = rows[index+1] ?? rows[index-1];
     if (neighbor) row.focusAfter = 'link-' + neighbor.id;
   });
-  return {iconFallback, sections, total:tabCount(total), error, copy:data.copy, keep:data.keep, empty:!matches.size, range};
+  return {iconFallback, respectGroups, sections, total:tabCount(total), error, copy:data.copy, keep:data.keep, empty:!matches.size, range};
 }
 
 function libraryObserve(query: string, stars: boolean, dates: DateRange) {
@@ -90,8 +91,8 @@ function libraryObserve(query: string, stars: boolean, dates: DateRange) {
         // Ignore reads superseded by a storage change or a retired Exact resource.
         const current = ++revision;
         try {
-          const data = await readLibrary();
-          if (current === revision) controller.enqueue(libraryProject(data,query.trim(),stars,dates));
+          const [data,respectGroups] = await Promise.all([readLibrary(),tabGroupsEnabled()]);
+          if (current === revision) controller.enqueue(libraryProject(data,respectGroups,query.trim(),stars,dates));
         } catch (error) {
           if (current !== revision) return;
           dispose();
@@ -113,8 +114,12 @@ function libraryObserve(query: string, stars: boolean, dates: DateRange) {
         revision++;
         clearTimeout(midnight);
         api.storage.onChanged.removeListener(onChange);
+        api.permissions.onAdded.removeListener(refresh);
+        api.permissions.onRemoved.removeListener(refresh);
       };
       api.storage.onChanged.addListener(onChange);
+      api.permissions.onAdded.addListener(refresh);
+      api.permissions.onRemoved.addListener(refresh);
       schedule();
       void refresh();
     },
@@ -208,7 +213,7 @@ function groupOpen(target: GroupTarget, keep: boolean) {
 function tabOpen(target: TabTarget, keep: boolean) {
   return change(async data => {
     const {group,tab} = tabSelection(data,target);
-    return restore(data,group,await windowId(),new Set([tab.id]),keep);
+    return restore(data,group,await windowId(),new Set([tab.id]),keep,'tab');
   });
 }
 
@@ -272,7 +277,10 @@ export function implementation() {
     libraryDownloadJSON: command(() => download('json')),
     libraryDownloadText: command(() => download('txt')),
     libraryErase: command(async () => {
-      await navigator.locks.request('tabfold',() => api.storage.local.clear());
+      await navigator.locks.request('tabfold',async () => {
+        await tabGroupsSet(false);
+        await api.storage.local.clear();
+      });
       return 'Library erased.';
     }),
     libraryImport: command(async (text: string) => {
@@ -283,6 +291,7 @@ export function implementation() {
     libraryObserve,
     settingsCopySet: command((value: boolean) => settingsSet('copy',value)),
     settingsKeepSet: command((value: boolean) => settingsSet('keep',value)),
+    settingsTabGroupsSet: command(tabGroupsSet),
     tabDuplicate: command((target: TabTarget) => tabOpen(target,true)),
     tabMove: command(({sourceId,targetId,tabId,beforeId}: TabMove) =>
       change(data => tabMove(data,sourceId,targetId,tabId,beforeId))),

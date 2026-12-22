@@ -171,6 +171,16 @@ h2,[data-testid=name] { scroll-margin-top: 55px; }
   border-radius: 3px;
   cursor: default;
 }
+[data-testid=head][data-color=blue] { --group-color: #8ab4f8; }
+[data-testid=head][data-color=red] { --group-color: #fc9088; }
+[data-testid=head][data-color=yellow] { --group-color: #fdd663; }
+[data-testid=head][data-color=green] { --group-color: #81c995; }
+[data-testid=head][data-color=pink] { --group-color: #ff8bcb; }
+[data-testid=head][data-color=purple] { --group-color: #c58af9; }
+[data-testid=head][data-color=cyan] { --group-color: #78d9ec; }
+[data-testid=head][data-color=orange] { --group-color: #fcad70; }
+[data-testid=head][data-color=grey] { --group-color: #bdc1c6; }
+[data-testid=head] { box-shadow: inset 3px 0 var(--group-color, transparent); }
 [data-testid=group] + [data-testid=group] [data-testid=head] { border-top: 1px solid #383e58; }
 [data-testid=head] button { height: 32px; padding: 0 10px; }
 [data-testid=name] {

@@ -1,3 +1,4 @@
+import {checkTabGroups} from './tab-groups.ts';
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -314,6 +315,7 @@ try {
   await rows(2);
   assert.equal((await state()).groups.length,2);
   await checkPolicy();
+  await checkTabGroups(base,evaluate,()=>key('\uE007'));
   assert.ok(requests.some(r => r.context === first && r.request.url === urls[0]), "Fixture traffic was not observed");
   assert.deepEqual(requests.filter(r => r.context === library).map(r => r.request.url), []);
   console.log('PASS: Firefox '+session.capabilities.browserVersion+

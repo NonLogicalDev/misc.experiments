@@ -10,7 +10,14 @@ import {readFileSync, readdirSync} from 'node:fs';
 type Fixture = BrowserTab & {id: number; windowId: number; url: string};
 type Menu = {id: string; title: string; contexts: string[]};
 type OnClick = (info: {menuItemId: string}, tab: Fixture) => Promise<void>;
+const permissionEvent = {addListener() {},removeListener() {}};
 const mockApi = {
+  permissions: {
+    contains: async () => false,
+    request: async () => false,
+    remove: async () => true,
+    onAdded:permissionEvent,onRemoved:permissionEvent
+  },
   tabs: {
     async create(_props: {url: string; windowId: number}) {},
     async update(_id: number, _props: {active: boolean}) {},
@@ -28,6 +35,7 @@ const tab = {url:'https://example.org/a?b=c#d', title:'A | B', id:1, windowId:1}
 const second = {...tab, id:2, url:'https://example.org/2'};
 
 function mock(tabs: Fixture[] = [tab,second]) {
+  mockApi.permissions.contains = async () => false;
   const stored: Partial<Library> = {};
   const removed: number[] = [];
   Object.assign(mockApi.storage.local, {
@@ -38,7 +46,7 @@ function mock(tabs: Fixture[] = [tab,second]) {
     query: async ({windowId}: {windowId: number}) => tabs.filter(t => t.windowId === windowId),
     get: async (id: number) => tabs.find(t => t.id === id)!,
     remove: async (id: number) => {
-      if (!stored.groups![0].tabs.some(t => t.url === tabs.find(t => t.id === id)!.url)) throw Error('not committed');
+      if (!stored.groups!.some(g => g.tabs.some(t => t.url === tabs.find(t => t.id === id)!.url))) throw Error('not committed');
       removed.push(id);
     }
   });
@@ -158,8 +166,9 @@ test('privacy regression checks on both builds', () => {
       assert.ok(!manifest.side_panel);
     }
     assert.deepEqual(manifest.permissions,expected);
+    assert.deepEqual(manifest.optional_permissions,['tabGroups']);
     assert.equal(manifest.incognito,'not_allowed');
-    for (const key of ['host_permissions','content_scripts','externally_connectable','update_url','optional_permissions']) {
+    for (const key of ['host_permissions','content_scripts','externally_connectable','update_url']) {
       assert.ok(!(key in manifest));
     }
     const policy = manifest.content_security_policy.extension_pages;
@@ -448,4 +457,85 @@ test('Exact copy and restore commands act only on their typed targets', async ()
   assert.ok((await groupRestore(target)).ok);
   assert.deepEqual(opened,[second.url,second.url,second.url]);
   assert.deepEqual(stored.groups[0].tabs.map(t=>t.url),[tab.url]);
+});
+
+test('grouped capture keeps separate same-name groups and never widens a selection', async () => {
+  const pages = [tab,{...second,groupId:0},{...tab,id:3,groupId:9},{...second,id:4,groupId:-1}];
+  const {stored,removed} = mock(pages);
+  mockApi.permissions.contains = async () => true;
+  Object.assign(mockApi,{tabGroups:{get:async (id: number)=>({
+    id,windowId:1,title:'Project',color:id===0?'green':'blue',collapsed:id===0
+  })}});
+  await capture(1,null,show);
+  const groups = stored.groups!;
+  assert.deepEqual(groups.map(g=>[g.name,g.tabs.length,g.browserGroup]),[
+    ['',2,undefined],['Project',1,{color:'green',collapsed:true}],['Project',1,{color:'blue',collapsed:false}]
+  ]);
+  assert.equal(new Set(groups.map(g=>g.created)).size,1);
+  assert.deepEqual(removed,[1,2,3,4]);
+  await capture(1,3,show);
+  assert.equal(stored.groups!.length,4);
+  assert.equal(stored.groups![0].tabs.length,1);
+  assert.equal(stored.groups![0].browserGroup?.color,'blue');
+  mockApi.permissions.contains = async () => false;
+  await capture(1,null,show);
+  assert.equal(stored.groups![0].tabs.length,4);
+  assert.equal(stored.groups![0].browserGroup,undefined);
+});
+
+test('metadata failures do not close any tabs and group changes prevent closing a moved tab', async () => {
+  const pages = [{...tab,groupId:1},second];
+  const {stored,removed} = mock(pages);
+  mockApi.permissions.contains = async () => true;
+  Object.assign(mockApi,{tabGroups:{get:async () => { throw Error('group unavailable'); }}});
+  await assert.rejects(capture(1,null,show),/group unavailable/);
+  assert.deepEqual(removed,[]);
+  assert.deepEqual(stored,{});
+  Object.assign(mockApi,{tabGroups:{get:async () => ({windowId:1,color:'blue',collapsed:false})}});
+  mockApi.tabs.get = async id => id===tab.id ? {...tab,groupId:2} : second;
+  await capture(1,null,show);
+  assert.deepEqual(removed,[2]);
+  assert.deepEqual(stored.groups![0].browserGroup,{color:'blue',collapsed:false});
+});
+
+test('native group backups preserve only supported color and collapse metadata', () => {
+  const entry = group([tab],'Local');
+  const backup = (browserGroup: unknown) => JSON.stringify({format:'tabfold-1',groups:[{...entry,browserGroup}]});
+  const meta = {color:'purple',collapsed:true};
+  const [parsed] = parseBackup(backup({...meta,id:4,shared:true}));
+  assert.deepEqual(parsed.browserGroup,meta);
+  assert.equal(parseBackup(backup(undefined))[0].browserGroup,undefined);
+  assert.throws(()=>parseBackup(backup({...meta,color:'unknown'})),/Invalid backup/);
+  assert.throws(()=>parseBackup(backup({...meta,collapsed:'false'})),/Invalid backup/);
+});
+
+test('group restore uses only newly opened matching IDs and retains the group if setup fails', async () => {
+  const {stored} = mock();
+  mockApi.permissions.contains = async () => true;
+  const original = group([tab,second],'Renamed');
+  original.browserGroup = {color:'blue',collapsed:true};
+  stored.groups = [original];
+  stored.keep = false;
+  const calls: unknown[] = [];
+  Object.assign(mockApi.tabs,{
+    create:async () => ({id:91}),
+    group:async (options: unknown) => { calls.push(options); return 82; }
+  });
+  Object.assign(mockApi,{
+    tabGroups:{update:async (...args: unknown[]) => { calls.push(args); }},
+    runtime:{getManifest:()=>({permissions:[]})},windows:{getCurrent:async () => ({id:1})}
+  });
+  const {implementation} = await import('../ui/app.ts');
+  const app = implementation();
+  const target = {groupId:original.id,query:'url:"/2"'};
+  await app.tabDuplicate({...target,tabId:original.tabs[1].id});
+  assert.deepEqual(calls,[]);
+  await app.groupDuplicate(target);
+  assert.deepEqual(calls,[{tabIds:[91],createProperties:{windowId:1}},[82,{title:'Renamed',color:'blue',collapsed:true}]]);
+  Object.assign(mockApi.tabs,{group:async () => { throw Error('cannot group'); }});
+  assert.match((await app.groupRestore(target)).message,/Saved entries were kept/);
+  assert.equal(stored.groups[0].tabs.length,2);
+  mockApi.permissions.contains = async () => false;
+  await app.groupRestore(target);
+  assert.equal(stored.groups[0].tabs.length,1);
 });

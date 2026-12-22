@@ -19,3 +19,7 @@
 [Plan 09 — Tighten the library layout](completed/plan-09%20Tighten%20the%20library%20layout.md) is complete. The centered library and tighter grip spacing passed responsive layout checks.
 
 [Plan 10 — Open the library in browser sidebars](completed/plan-10%20Open%20the%20library%20in%20browser%20sidebars.md) is complete. Chrome and Firefox displayed the shared library beside the current page.
+
+[Plan 11 — Respect browser tab groups](completed/plan-11%20Respect%20browser%20tab%20groups.md) is complete. Chromium and Firefox both saved and restored a named group with optional access.
+
+[Plan 12 — Refine the narrow sidebar](active/plan-12%20Refine%20the%20narrow%20sidebar.md) is active. Refine the second concept and verify the chosen layout at 220–320 px.

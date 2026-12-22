@@ -1,6 +1,7 @@
+import {checkTabGroups} from './tab-groups.ts';
 // Run against an unpacked build, using a new disposable profile and loopback fixtures.
 import {Readable, Writable} from 'node:stream';
-import {spawn} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve, join} from 'node:path';
@@ -12,6 +13,18 @@ import {setTimeout as sleep} from 'node:timers/promises';
 type Target = {targetId: string, type: string, url: string};
 type Evaluation = {result: {value: unknown}, exceptionDetails?: {exception?: {description: string}}};
 type Reply = (result: unknown, error?: {message: string}) => void;
+
+// Chrome's optional permission dialog is browser UI, outside the DevTools page.
+// Run the entire fixture on a private X server. Never send keys to a host display.
+if (!process.argv.includes('--virtual-display')) {
+  const {WAYLAND_DISPLAY, DISPLAY, XAUTHORITY, ...env} = process.env;
+  const child = spawnSync('xvfb-run',['-a','-s','-screen 0 1280x960x24 -nolisten tcp',
+    process.execPath,import.meta.path,'--virtual-display'],{env,stdio:'inherit'});
+  if (child.error) throw child.error;
+  process.exit(child.status ?? 1);
+}
+assert.match(process.env.DISPLAY ?? '',/^:\d+$/);
+assert.match(process.env.XAUTHORITY ?? '',/\/xvfb-run\.[^/]+\/Xauthority/);
 
 const dir = process.env.CHROME_UNPACKED || resolve(process.env.OUT_DIR || 'dist','chrome');
 const profile = mkdtempSync(join(tmpdir(),'tabfold-'));
@@ -26,7 +39,7 @@ await once(server,'listening');
 const address = server.address();
 assert.ok(address && typeof address !== 'string');
 const base = 'http://127.0.0.1:' + address.port;
-const child = spawn('chromium', ['--headless','--disable-background-networking','--no-first-run',
+const child = spawn('chromium', ['--ozone-platform=x11','--disable-gpu','--disable-background-networking','--no-first-run',
   '--disable-default-apps','--no-default-browser-check','--remote-debugging-pipe',
   '--user-data-dir='+profile, '--disable-extensions-except='+dir, '--load-extension='+dir, 'about:blank'],
   {stdio:['ignore','ignore','inherit','pipe','pipe']});
@@ -566,6 +579,18 @@ try {
   await click('[data-testid=fold]');
   await waitFor(() => side('document.querySelectorAll("[data-testid=tab]").length===10'));
   console.log('PASS: native Chrome side panel shares live groups with the library.');
+  await send('Target.activateTarget',{targetId});
+  await checkTabGroups(base,ui,async enabling => {
+    const point = await center('#respectGroups');
+    await mouse('mousePressed',point);
+    await mouse('mouseReleased',point);
+    if (enabling) {
+      await waitFor(() => ui('!document.hasFocus() && document.querySelector("#respectGroups").disabled'));
+      // Wait for the prompt's click protection, then move from Deny to Allow.
+      await sleep(900);
+      execFileSync('xdotool',['key','Tab','Return']);
+    }
+  });
   assert.deepEqual(network,[]);
   await checkPolicy();
   assert.deepEqual(errors,[]);

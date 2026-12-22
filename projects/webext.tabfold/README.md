@@ -51,6 +51,14 @@ If you turn off **Keep saved entries after restoring**, Tabfold removes an entry
 
 You can assign a shortcut for saving only the active tab or change a conflicting shortcut at `chrome://extensions/shortcuts` or in Firefox under **Manage Extension Shortcuts**.
 
+### Keep browser tab groups
+
+Turn on **Settings & privacy → Respect browser tab groups** to grant optional access. It starts off. Turning it off releases access and leaves previously saved groups intact.
+
+- Saving creates one entry per browser group, plus one for ungrouped tabs. Selecting several tabs limits the save to those tabs, even within a group.
+- **Restore all** recreates the group with its current name, original color and collapsed state. **Restore matches** groups only the search results. Clicking a single title opens that page on its own.
+- JSON backups preserve these details. Text exports keep the groups separate but lose their names, colors and collapsed states.
+
 ## Find a page
 
 Press **/** to search and **Escape** to clear the field. Plain words search titles, URLs and group names. Try `sbgrd` or `subgird` to find “Subgrid”. Newer groups come first. Within each group, literal matches rank above abbreviations and typos.
@@ -96,13 +104,14 @@ Full URLs can contain private searches, invitation links or access tokens. Tabfo
 
 ## What stays local
 
-Tabfold saves HTTP and HTTPS addresses and titles. It skips private, pinned, hidden and audible tabs, pending navigations reported by the browser, URLs with embedded credentials and nondefault Firefox cookie stores when identified. Unsaved form contents, scroll positions, browser history, native tab groups and container identity cannot be restored.
+Tabfold saves HTTP and HTTPS addresses and titles. It skips private, pinned, hidden and audible tabs, pending navigations reported by the browser, URLs with embedded credentials and nondefault Firefox cookie stores when identified. Unsaved form contents, scroll positions, browser history and container identity cannot be restored.
 
-The [save operation](src/lib/core.ts) writes the group before closing anything. It rechecks each tab’s URL, window and eligibility before closing it. If the toolbar shows **!**, check your open tabs and export a backup before troubleshooting.
+The [save operation](src/lib/core.ts) writes all groups before closing anything. It rechecks each tab’s URL, window and eligibility before closing it. If the toolbar shows **!**, check your open tabs and export a backup before troubleshooting.
 
 | Permission | How Tabfold uses it |
 | --- | --- |
 | `tabs` | Read titles and URLs in response to your actions and reopen saved pages. This permission can read other open tabs. |
+| `tabGroups` (optional) | Read group names, colors and collapsed states and recreate groups on restore. |
 | `storage` | Save groups and preferences locally in this browser profile. |
 | `contextMenus` | Open the library in a tab or beside the current page from the toolbar menu. |
 | `sidePanel` (Chrome) | Show the local library beside the current page. |
@@ -152,7 +161,7 @@ To regenerate checked-in assets, enter `nix develop`, run `bun install --offline
 
 ### Test in real browsers
 
-Install Chromium on PATH and set `FIREFOX` if the Firefox executable is outside PATH.
+Put Chromium, Xvfb, `xvfb-run`, `xauth` and `xdotool` on PATH. The Chromium test handles the permission prompt on a private virtual display. Set `FIREFOX` if the Firefox executable is outside PATH.
 
 ```sh
 FIREFOX=/path/to/firefox nix run .#run-webext-build -- ./dist --browsers
