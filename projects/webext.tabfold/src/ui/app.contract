@@ -1,5 +1,5 @@
 type Tab = { id: string, title: string, domain: string, url: string, icon: string, focusAfter: string }
-type Group = { id: string, name: string, rawName: string, color: string, count: string, date: string, starred: bool, locked: bool, folded: bool, partial: bool, tabs: Tab[] }
+type Group = { id: string, name: string, rawName: string, color: string, count: string, shortCount: string, date: string, starred: bool, locked: bool, folded: bool, partial: bool, tabs: Tab[] }
 type Period = { id: string, name: string, range: string, groups: Group[] }
 type Library = { iconFallback: string, sections: Period[], total: string, error: string, copy: bool, keep: bool, respectGroups: bool, empty: bool, range: string }
 type Reply = { ok: bool, message: string }
@@ -122,6 +122,12 @@ component App:
         case Menu(_)
           groupInteraction = GroupInteraction.Idle
         case _
+  action groupMenuLock:
+    hidePopover("groupMenu")
+    match groupInteraction
+      case Menu(group)
+        groupLock(group.groupId)
+      case _
   action groupMenuDuplicate:
     hidePopover("groupMenu")
     match groupInteraction
@@ -227,7 +233,7 @@ component App:
       footer:
         text "Local only" id="local"
       DatePanel(sections=library.sections, applied=filterDates, apply=filterDatesApply, clear=filterDatesClear)
-      GroupMenu(interaction=groupInteraction, toggled=groupMenuToggle, rename=groupMenuRename, duplicate=groupMenuDuplicate, remove=groupMenuRemove)
+      GroupMenu(interaction=groupInteraction, toggled=groupMenuToggle, rename=groupMenuRename, lock=groupMenuLock, duplicate=groupMenuDuplicate, remove=groupMenuRemove)
       view id="status" role="status":
         text libraryNotice.message id="notice"
       TransferDialog(exportJSON=libraryExportJSON, exportText=libraryExportText, imported=libraryImported)
@@ -239,6 +245,14 @@ component Toolbar(query: string, starred: bool, dated: bool, invalid: bool, copy
   starredChange: action(bool), search: action(string), datesToggle: action(), manage: action(), preferences: action(), save: action()):
   inject:
     filterQueryClear: action()
+  action optionsToggle:
+    togglePopover("saveOptions")
+  action optionsManage:
+    hidePopover("saveOptions")
+    manage()
+  action optionsPreferences:
+    hidePopover("saveOptions")
+    preferences()
   action queryKey(key: string, event: KeyboardEvent):
     if key == "Escape" && !event.isComposing && query != "":
       preventDefault()
@@ -255,6 +269,10 @@ component Toolbar(query: string, starred: bool, dated: bool, invalid: bool, copy
         button width=30 height=30 id="transfer" aria-label="Import & export" title="Import & export" press=manage
         button width=30 height=30 id="settings" aria-label="Settings & privacy" title="Settings & privacy" press=preferences
         button (copy ? "Copy window" : "Save & close tabs") id="save" title=(copy ? "Copy window" : "Save & close tabs") disabled=busy press=save
+        button width=40 height=40 id="saveMore" aria-label="More save options" title="More save options" press=optionsToggle
+        view id="saveOptions" popover="auto":
+          button "Import & export" id="saveManage" press=optionsManage
+          button "Save settings" id="savePreferences" press=optionsPreferences
 
 component Filters(total: string, searching: bool, dated: bool, range: string, queryClear: action(), datesClear: action()):
   view:
@@ -298,12 +316,13 @@ component GroupSection(g: Group, searching: bool):
   derive renameTarget = GroupRenameTarget(groupId=g.id, name=g.rawName)
   derive selection = GroupSelection(groupId=g.id, name=g.rawName, label=g.name, locked=g.locked, partial=g.partial)
   view:
-    section testId="group" data-group=g.id data-movable=(searching ? "no" : "yes") id=`group-${g.id}`:
-      row testId="head" data-color=g.color:
+    section testId="group" data-color=g.color data-group=g.id data-movable=(searching ? "no" : "yes") id=`group-${g.id}`:
+      row testId="head":
         button width=30 height=30 testId="fold" aria-label=(g.folded ? "Expand group" : "Collapse group") aria-expanded=(!g.folded) disabled=searching press=groupFold(g.id)
         button width=30 height=30 testId="star" aria-label=(g.starred ? "Unstar group" : "Star group") aria-pressed=g.starred press=groupStar(g.id)
-        button g.name testId="name" id=`name-${g.id}` aria-label="Rename group" title="Rename group" press=groupRenameOpen(renameTarget)
+        button g.name testId="name" id=`name-${g.id}` aria-label=("Rename group " + g.name) title=g.name press=groupRenameOpen(renameTarget)
         text g.count testId="count"
+        text g.shortCount testId="shortCount" title=g.count
         text g.date testId="date"
         button (g.partial ? "Restore matches" : "Restore all") testId="restore" title=(g.partial ? "Restore matches" : "Restore all") press=groupRestoreOpen(g.id)
         button width=30 height=30 testId="lock" aria-label=(g.locked ? "Unlock group" : "Protect from removal") aria-pressed=g.locked press=groupLock(g.id)
@@ -386,12 +405,14 @@ component DatePanel(sections: Period[], applied: DateRange, apply: action(DateRa
         button "Clear dates" id="clearDates" press=clear
         button "Apply" id="applyDates" press=draftApply
 
-component GroupMenu(interaction: GroupInteraction, toggled: action(ToggleEvent), rename: action(), duplicate: action(), remove: action()):
+component GroupMenu(interaction: GroupInteraction, toggled: action(ToggleEvent), rename: action(), lock: action(), duplicate: action(), remove: action()):
   derive partial = match interaction { case Menu(group) => group.partial, case _ => false }
-  derive removeDisabled = match interaction { case Menu(group) => group.locked || group.partial, case _ => true }
+  derive locked = match interaction { case Menu(group) => group.locked, case _ => true }
+  derive removeDisabled = locked || partial
   view:
     view id="groupMenu" popover="auto" toggle=toggled:
       button "Rename group" id="rename" press=rename
+      button (locked ? "Unlock group" : "Protect from removal") id="groupLock" press=lock
       button (partial ? "Open and keep matches" : "Open and keep all") id="duplicate" press=duplicate
       button "Delete group" id="removeGroup" disabled=removeDisabled press=remove
 

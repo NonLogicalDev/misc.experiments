@@ -171,6 +171,11 @@ try {
   await wait(() => evaluate('browser.sidebarAction.isOpen({})'));
   await wait(() => evaluate('browser.extension.getViews({type:"sidebar"}).some(w=>w.document.querySelectorAll("[data-testid=tab]").length===2)'));
   assert.ok(await evaluate('browser.extension.getViews({type:"sidebar"}).every(w=>w.document.documentElement.scrollWidth<=w.innerWidth)'));
+  assert.ok(await evaluate(`browser.extension.getViews({type:"sidebar"}).some(w=>{
+    const rect=s=>w.document.querySelector(s).getBoundingClientRect();
+    const title=rect('[data-testid=link]'), domain=rect('[data-testid=domain]');
+    return title.left===domain.left && title.bottom<=domain.top && rect('#save').bottom===w.innerHeight;
+  })`));
   await evaluate('window.addEventListener("keydown",()=>browser.sidebarAction.close(),{once:true})');
   await key('v');
   await wait(async () => !(await evaluate('browser.sidebarAction.isOpen({})')));

@@ -495,6 +495,73 @@ try {
     await rows(0);
     await click('#clearSearch');
     await rows(18);
+    // Chromium rounds the viewport to CSS pixels but returns fractional DOM rectangles.
+    // Allow a subpixel difference where fixed and flex boxes meet viewport edges.
+    const heading = `[...document.querySelector('[data-testid=head]').children]
+      .filter(el=>el.offsetWidth).map(el=>[el.dataset.testid,el.offsetLeft,el.offsetWidth,el.offsetHeight])`;
+    for (const width of [220,240,280,320,360,390,580]) {
+      await viewport(width,610);
+      await screenshot('-'+width);
+      assert.ok(await ui(`{
+        const rect = s=>document.querySelector(s).getBoundingClientRect();
+        const name = document.querySelector('[data-testid=name] > div') || document.querySelector('[data-testid=name]');
+        const title = rect('[data-testid=link]'), domain = rect('[data-testid=domain]');
+        const bar = rect('#save');
+        document.documentElement.scrollWidth<=innerWidth && name.scrollWidth<=name.clientWidth &&
+          rect('header').height<80 && Math.abs(bar.bottom-innerHeight)<1 && Math.abs(bar.right-rect('#saveMore').left)<1 &&
+          title.left===domain.left && title.bottom<=domain.top &&
+          getComputedStyle(document.querySelector('[data-testid=domain]')).textAlign==='left' &&
+          rect('[data-testid=removeTab]').right<=document.documentElement.clientWidth &&
+          ['fold','star','name','restore','more'].every(key=>{
+            const control=rect('[data-testid='+key+']');
+            return control.width>0 && control.top+1>=rect('[data-testid=head]').top &&
+              control.right<=rect('[data-testid=head]').right+1;
+          })
+      }`),'Narrow sidebar at '+width);
+    }
+    await viewport(280,700);
+    const expanded = await ui(heading);
+    await click('[data-testid=fold]');
+    await rows(10);
+    assert.deepEqual(await ui(heading),expanded);
+    await click('[data-testid=fold]');
+    await rows(18);
+    await viewport(220,440);
+    for (const locked of [true,false]) {
+      await click('[data-testid=more]');
+      assert.ok(await ui(`{
+        const button=document.querySelector('#groupLock').getBoundingClientRect();
+        button.width>0 && button.left>=0 && button.right<=innerWidth && button.bottom<=innerHeight
+      }`));
+      await click('#groupLock');
+      await waitFor(() => ui('document.querySelector("[data-testid=removeTab]").disabled==='+locked));
+    }
+    for (const [action,panel] of [['#savePreferences','#prefs'],['#saveManage','#manage'],['#dates','#datePanel']]) {
+      if (action!=='#dates') await click('#saveMore');
+      await click(action);
+      assert.ok(await ui(`{
+        const el=document.querySelector('${panel}');
+        el.clientWidth>0 && el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth
+      }`),'Narrow '+panel);
+      if (action==='#dates') await click(action);
+      else await click(panel+' [data-testid=close]');
+    }
+    await ui('window.scrollTo(0,document.documentElement.scrollHeight)');
+    assert.ok(await ui('document.querySelector("main").getBoundingClientRect().bottom<=document.querySelector("#save").getBoundingClientRect().top'));
+    await ui('window.scrollTo(0,0)');
+    if (process.env.SCREENSHOT) {
+      await viewport(280,700);
+      await ui(`chrome.storage.local.get('groups').then(({groups})=>{
+        groups[0].created=Date.now();
+        for (const group of groups.slice(1)) group.folded=true;
+        return chrome.storage.local.set({groups:groups.slice(0,6)});
+      })`);
+      await rows(8);
+      await ui('document.querySelector("#search").focus()');
+      await screenshot('-compact');
+      await ui('chrome.storage.local.set('+JSON.stringify(sample)+')');
+      await rows(18);
+    }
     await viewport(390,844);
     await screenshot('-narrow');
     // A failed image must not switch unrelated rows to the globe.
@@ -506,7 +573,7 @@ try {
     assert.ok(await ui('document.querySelector("[data-testid=removeTab]").getBoundingClientRect().right<=innerWidth'));
     await bg('chrome.storage.local.get("groups").then(({groups})=>{groups[0].name="Long title ".repeat(30); groups[0].tabs[0].title="More words ".repeat(40); return chrome.storage.local.set({groups});})');
     await waitFor(() => ui('document.querySelector("[data-testid=name]").textContent.startsWith("Long title")'));
-    for (const w of [320,390,580,620,800,812,1024,1440]) {
+    for (const w of [220,240,280,320,390,580,620,800,812,1024,1440]) {
       await viewport(w,820);
       assert.ok(await ui('document.documentElement.scrollWidth<=innerWidth'), 'Overflow at '+w);
     }
@@ -556,7 +623,7 @@ try {
     await ui('chrome.storage.local.get("groups").then(({groups}) => { const g=groups.find(g=>!g.folded); g.tabs = Array.from({length:250},(_,i)=>({...g.tabs[0],id:String(i)})); return chrome.storage.local.set({groups:[g]}); })');
     await rows(250);
     assert.ok(await ui('document.querySelector("[data-testid=group]").clientHeight>=250*28'));
-    console.log('PASS: folding, search, date jumps, date range and reset, menu, alignment, remove, lock, star filter, 250 tabs, widths 320–2560.');
+    console.log('PASS: folding, search, date jumps, date range and reset, menu, alignment, remove, lock, star filter, 250 tabs, widths 220–2560.');
 
     await ui('chrome.storage.local.set('+JSON.stringify(sample)+')');
   }

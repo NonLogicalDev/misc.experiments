@@ -40,9 +40,11 @@ function groupRow(group: Group, matches: SavedTab[], searching: boolean) {
   const partial = matches.length < group.tabs.length;
   const label = (partial ? matches.length + ' of ' : '') + tabCount(group.tabs.length);
   const folded = !!group.folded && !searching;
+  const showCount = !!group.name || !!group.browserGroup;
   return {
     id:group.id, name:group.name || (group.browserGroup ? 'Untitled group' : label), rawName:group.name,
-    color:group.browserGroup?.color ?? '', count:group.name || group.browserGroup ? label : '',
+    color:group.browserGroup?.color ?? '', count:showCount ? label : '',
+    shortCount:showCount ? (partial ? matches.length + '/' : '') + group.tabs.length : '',
     date:timestamp.format(group.created), starred:group.starred, locked:group.locked, folded, partial,
     tabs:folded ? [] : matches.map(tabRow)
   };

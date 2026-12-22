@@ -22,4 +22,4 @@
 
 [Plan 11 — Respect browser tab groups](completed/plan-11%20Respect%20browser%20tab%20groups.md) is complete. Chromium and Firefox both saved and restored a named group with optional access.
 
-[Plan 12 — Refine the narrow sidebar](active/plan-12%20Refine%20the%20narrow%20sidebar.md) is active. Refine the second concept and verify the chosen layout at 220–320 px.
+[Plan 12 — Refine the narrow sidebar](completed/plan-12%20Refine%20the%20narrow%20sidebar.md) is complete. All narrow groups share one header layout. Chromium and Firefox passed the sidebar tests. See the [280 px capture](../../preview-compact.png).

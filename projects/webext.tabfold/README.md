@@ -35,6 +35,12 @@ Right-click the Tabfold toolbar icon and choose **Open Tabfold in sidebar**. Chr
 
 ![Tabfold in the native Chromium side panel with the search field above the compact list](docs/preview-sidebar.png)
 
+In a narrow sidebar, each domain sits under its title. The group heading keeps the same controls when you fold it.
+
+- Click the triangle to restore a group without expanding it. Open **…** to lock, rename or delete it.
+- Use **×** to remove a tab. Hover over a row or focus it with the keyboard to reveal **Open and keep saved**.
+- The save button stays at the bottom. Its arrow opens **Import & export** and **Save settings**.
+
 Search and restore a page without leaving the sidebar. Use the browser’s close control to dismiss it. If a save would close every page in the window, Tabfold opens a replacement tab first so the window stays open.
 
 ## Save a window and come back to it
@@ -89,7 +95,7 @@ Separate conditions with spaces or uppercase `AND`. Title and URL conditions mus
 <details>
 <summary>See the library in a 390-pixel window</summary>
 
-![A narrow window with each domain on its own line below the page title](docs/preview-narrow.png)
+![A narrow window with each domain aligned to the left edge of its title](docs/preview-narrow.png)
 
 </details>
 
