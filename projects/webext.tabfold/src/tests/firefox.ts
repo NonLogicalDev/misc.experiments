@@ -10,7 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 type Context = {context: string, url: string};
 type Request = {context: string | null, request: {url: string}};
-type Storage = {keep?: boolean, copy?: boolean, groups: {starred: boolean, locked: boolean, tabs: {url: string, title: string}[]}[]};
+type Storage = {keep?: boolean, copy?: boolean, groups: {name: string, starred: boolean, locked: boolean, tabs: {url: string, title: string}[]}[]};
 
 const executable = process.env.FIREFOX || "firefox";
 const extensionPath = resolve(process.env.OUT_DIR || "dist","tabfold-firefox.zip");
@@ -154,6 +154,8 @@ try {
   await wait(async () => !(await endpoints()).length);
   const groups = (await state()).groups;
   assert.equal(groups.length,1);
+  const savedName = groups[0].name;
+  assert.match(savedName,/^([A-Z])[a-z]+ \1[a-z]+$/);
   assert.deepEqual(groups[0].tabs.map(t => t.url),urls);
   assert.deepEqual(groups[0].tabs.map(t => t.title),['Fixture /first','Fixture /second']);
   await checkPolicy();
@@ -183,6 +185,11 @@ try {
   await evaluate('document.querySelector("#all").focus()');
   await key('/');
   await wait(() => evaluate('document.activeElement.id==="search"'));
+  assert.equal(await evaluate('document.querySelector("[data-testid=name]").textContent'),savedName);
+  await input('#search','"missing stack"');
+  await rows(0);
+  await input('#search','"'+savedName+'"');
+  await rows(2);
   await input('#search','fixture first');
   await rows(1);
   await key('\uE00C'); // WebDriver Escape
@@ -262,7 +269,7 @@ try {
     Math.abs(menu.right-opener.right)<2 && Math.abs(menu.top-opener.bottom)<2
   }`),'Group menu should anchor to its opener');
   await click('#removeGroup');
-  assert.equal(await evaluate('document.querySelector("#actionDetails").textContent'),'2 tabs');
+  assert.equal(await evaluate('document.querySelector("#actionDetails").textContent'),savedName);
   await click('#cancelAction');
   await click('[data-testid=name]');
   await input('#groupName','Temporary name');
@@ -270,7 +277,7 @@ try {
   await wait(() => evaluate('document.querySelector("#groupName").value===""'));
   await click('[data-testid=more]');
   await click('#rename');
-  assert.equal(await evaluate('document.querySelector("#groupName").value'),'');
+  assert.equal(await evaluate('document.querySelector("#groupName").value'),savedName);
   await input('#groupName','Firefox fixtures');
   await click('#saveName');
   await wait(() => evaluate('document.querySelector("[data-testid=name]").textContent==="Firefox fixtures"'));

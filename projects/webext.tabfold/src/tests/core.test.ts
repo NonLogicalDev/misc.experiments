@@ -1,6 +1,7 @@
 import {join,relative} from 'node:path';
 import {test} from 'bun:test';
 import type {BrowserTab, Library} from '../lib/core.ts';
+import {nameCapturedGroups} from '../lib/group-names.ts';
 import {searchTabs} from '../lib/search.ts';
 import {byPeriod, inRange, period} from '../lib/dates.ts';
 import {activation} from '../build/exact-ui.ts';
@@ -459,6 +460,48 @@ test('Exact copy and restore commands act only on their typed targets', async ()
   assert.deepEqual(stored.groups[0].tabs.map(t=>t.url),[tab.url]);
 });
 
+test('new stacks get stable, searchable names without changing existing or imported stacks', async () => {
+  const {stored} = mock();
+  stored.copy = true;
+  stored.groups = [group([tab],''),group([second],'My notes')];
+  await capture(1,null);
+  const name = stored.groups[0].name;
+  assert.match(name,/^([A-Z])[a-z]+ \1[a-z]+$/);
+  await capture(1,tab.id);
+  const {groups} = await readLibrary();
+  assert.notEqual(groups[0].name,name);
+  assert.deepEqual(groups.slice(1).map(g=>g.name),[name,'','My notes']);
+  assert.equal(searchTabs(groups,'"'+name+'"').get(groups[1])?.length,2);
+  const backup = JSON.stringify({format:'tabfold-1',groups});
+  assert.deepEqual(parseBackup(backup).map(g=>g.name),groups.map(g=>g.name));
+  assert.equal(parseBackup(tab.url)[0].name,'');
+});
+
+test('name allocation reserves manual names and exhausts distinct pairs before numbering', () => {
+  const saved = Array.from({length:1000},()=>({name:''}));
+  saved.push({name:'Quiet Quail'});
+  nameCapturedGroups(saved,[{name:'  BRISK badger '}]);
+  const names = saved.map(g=>g.name.toLowerCase());
+  assert.equal(new Set(names).size,names.length);
+  assert.ok(!names.includes('brisk badger'));
+  assert.equal(saved.at(-1)!.name,'Quiet Quail');
+  const numbered = names.findIndex(name=>name.endsWith(' 2'));
+  assert.ok(numbered>500);
+  assert.ok(names.slice(numbered,-1).every(name=>name.endsWith(' 2')));
+});
+
+test('one save names untitled browser groups and ungrouped tabs separately', async () => {
+  const {stored} = mock([{...tab,groupId:1},second,{...tab,id:3,groupId:2}]);
+  mockApi.permissions.contains = async () => true;
+  Object.assign(mockApi,{tabGroups:{get:async (id: number)=>({
+    id,windowId:1,title:id===1?'  ':undefined,color:'green',collapsed:false
+  })}});
+  await capture(1,null,show);
+  const names = stored.groups!.map(g=>g.name);
+  assert.equal(new Set(names).size,3);
+  for (const name of names) assert.match(name,/^([A-Z])[a-z]+ \1[a-z]+$/);
+});
+
 test('grouped capture keeps separate same-name groups and never widens a selection', async () => {
   const pages = [tab,{...second,groupId:0},{...tab,id:3,groupId:9},{...second,id:4,groupId:-1}];
   const {stored,removed} = mock(pages);
@@ -468,8 +511,11 @@ test('grouped capture keeps separate same-name groups and never widens a selecti
   })}});
   await capture(1,null,show);
   const groups = stored.groups!;
-  assert.deepEqual(groups.map(g=>[g.name,g.tabs.length,g.browserGroup]),[
-    ['',2,undefined],['Project',1,{color:'green',collapsed:true}],['Project',1,{color:'blue',collapsed:false}]
+  assert.ok(groups[0].name);
+  assert.equal(groups[0].tabs.length,2);
+  assert.equal(groups[0].browserGroup,undefined);
+  assert.deepEqual(groups.slice(1).map(g=>[g.name,g.tabs.length,g.browserGroup]),[
+    ['Project',1,{color:'green',collapsed:true}],['Project',1,{color:'blue',collapsed:false}]
   ]);
   assert.equal(new Set(groups.map(g=>g.created)).size,1);
   assert.deepEqual(removed,[1,2,3,4]);

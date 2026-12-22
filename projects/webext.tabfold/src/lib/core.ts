@@ -1,3 +1,5 @@
+import {nameCapturedGroups} from './group-names.ts';
+
 export const api = globalThis.browser ?? globalThis.chrome;
 
 export interface SavedTab {
@@ -166,6 +168,7 @@ export async function capture(windowId: number, onlyId: number | null, showLibra
   return transaction(async data => {
     const respectGroups = await tabGroupsEnabled();
     const saved = await captureGroups(tabs,windowId,respectGroups);
+    nameCapturedGroups(saved,data.groups);
     data.groups.unshift(...saved);
     // Commit before closing anything, even if a later API call fails.
     await api.storage.local.set({groups: data.groups});

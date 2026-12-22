@@ -157,6 +157,8 @@ try {
   const before = hits;
   await click('#save');
   await rows(2);
+  const savedName = String(await bg('chrome.storage.local.get("groups").then(d=>d.groups[0].name)'));
+  assert.match(savedName,/^([A-Z])[a-z]+ \1[a-z]+$/);
   await waitFor(() => bg('chrome.tabs.query({}).then(ts=>ts.filter(t=>t.url.startsWith("http")).length===1 && ts.some(t=>t.pinned))'));
   await ui('globalThis.originalTab = document.querySelector("[data-testid=tab]"); true');
   await click('[data-testid=star]');
@@ -171,7 +173,8 @@ try {
   await icons();
   await click('[data-testid=fold]');
   await rows(0);
-  await input('#search','fixture');
+  assert.equal(await ui('document.querySelector("[data-testid=name]").textContent'),savedName);
+  await input('#search','"'+savedName+'"');
   await rows(2);
   await input('#search','');
   await rows(0);

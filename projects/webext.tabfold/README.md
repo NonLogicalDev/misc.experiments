@@ -48,12 +48,14 @@ Search and restore a page without leaving the sidebar. Use the browser’s close
 **To look around without closing anything**, right-click the toolbar icon and choose **Open Tabfold**, or press **Alt+Shift+1**. This opens or focuses the library in the current window.
 
 1. Save any unfinished work. **Clicking the toolbar icon saves and closes eligible tabs by default.** Select several tabs first to save just those. To leave the originals open, enable **Leave tabs open after saving** in **Settings & privacy**.
-2. Click the new group’s name to rename it. Star it for quick access or lock it to prevent removal.
+2. Tabfold gives unnamed groups a random name like **Brisk Badger** or **Lunar Lynx**. Click the name to change it. Star the group for quick access or lock it to prevent removal.
 3. Click a title to open one page, or **Restore all** to open the group. **Tabfold keeps saved entries after restoring by default.** Existing profiles retain their stored setting.
 
 ![Default settings with Leave tabs open after saving off and Keep saved entries after restoring on](docs/preview-settings.png)
 
 If you turn off **Keep saved entries after restoring**, Tabfold removes an entry once the browser creates its tab. The page may still fail to load. Locked groups and entries the browser could not open stay saved. Ctrl-click or Command-click a title to keep it for that restore.
+
+Tabfold [picks names locally](src/lib/group-names.ts) without reading page content. It avoids names already in your library and keeps browser group names when **Respect browser tab groups** is on. Existing groups and imports keep their original names.
 
 You can assign a shortcut for saving only the active tab or change a conflicting shortcut at `chrome://extensions/shortcuts` or in Firefox under **Manage Extension Shortcuts**.
 
