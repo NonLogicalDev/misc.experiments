@@ -1,6 +1,6 @@
 # Tabfold library review
 
-The [Chromium capture](preview.png) at 1487 × 1058 CSS pixels uses seven sample groups, four folded groups and 18 visible entries. The latest capture shows This week, December and November. The Today section appears only when it contains groups. The [fixture](../src/tests/preview.ts) contains synthetic tabs.
+The [Chromium capture](preview.png) at 1487 × 1058 CSS pixels uses seven sample groups, four folded groups and 18 visible entries. The latest capture shows December and November. The Today section appears only when it contains groups. The [fixture](../src/tests/preview.ts) contains synthetic tabs.
 
 ## Visual checks
 
@@ -17,7 +17,7 @@ Chromium and Firefox verified that starring a group preserves the existing tab e
 
 ## Product Design review
 
-1. **Scan the list at 1920 px.** The previous full-width rows separated titles from domains and made the grip hard to associate with its tab. The toolbar and list now share a centered 1200 px limit. The distance from grip center to title fell from about 92 px to 42 px. The grip column stays 24 px wide on desktop.
+1. **Scan the list at 1920 px.** The previous full-width rows separated titles from domains and made the grip hard to associate with its tab. The toolbar and list now share a centered 1200 px limit. Group names and tab titles now start 64 px from the group edge, down from 102 px. The grip column remains 24 px wide. In narrow views, the favicon sits 3 px from the group stripe.
 2. **Search at 820 px.** The old placeholder clipped mid-word. The shorter hint and separate shortcut fit. The domain column now scales with the list and stops growing at 270 px. The longest sample domain fits at this width.
 3. **Use a narrow window at 390 px.** The domain sits directly below the title. The remove button stays at the right. Hover or focus reveals Open and keep saved. Long titles truncate.
 4. **Open the native panel.** Chromium loaded the sample library in a real side panel and reflected a fold from the full library. Firefox showed two fixture tabs in its native sidebar and closed on a second gesture. Neither panel overflowed horizontally.
