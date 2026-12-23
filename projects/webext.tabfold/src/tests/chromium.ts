@@ -370,7 +370,8 @@ try {
         const groupTitle = document.querySelector('[data-testid=name]');
         const start = groupTitle.getBoundingClientRect().left + parseFloat(getComputedStyle(groupTitle).paddingLeft);
         bar.width <= 1200 && Math.abs(2*bar.x + bar.width - document.documentElement.clientWidth) < 2 &&
-          Math.abs(start-title.x)<2 && title.left-grip.right <= 32 && grip.width >= 24 &&
+          Math.abs(start-title.x)<2 && Math.abs(title.left-rect('[data-testid=head]').left-64)<1 &&
+          title.left-grip.right <= 32 && grip.width >= 24 &&
           rect('[data-testid=tab]').height===28 && rect('[data-testid=domain]').width<=270
       }`),'List alignment and density at '+width);
     }
@@ -513,6 +514,7 @@ try {
         document.documentElement.scrollWidth<=innerWidth && name.scrollWidth<=name.clientWidth &&
           rect('header').height<80 && Math.abs(bar.bottom-innerHeight)<1 && Math.abs(bar.right-rect('#saveMore').left)<1 &&
           title.left===domain.left && title.bottom<=domain.top &&
+          Math.abs(rect('[data-testid=favicon]').left-rect('[data-testid=tab]').left-3)<1 &&
           getComputedStyle(document.querySelector('[data-testid=domain]')).textAlign==='left' &&
           rect('[data-testid=removeTab]').right<=document.documentElement.clientWidth &&
           ['fold','star','name','restore','more'].every(key=>{

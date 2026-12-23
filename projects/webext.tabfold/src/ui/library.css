@@ -183,6 +183,7 @@ h2,[data-testid=name] { scroll-margin-top: 55px; }
 [data-testid=head] { box-shadow: inset 3px 0 var(--group-color, transparent); }
 [data-testid=group] + [data-testid=group] [data-testid=head] { border-top: 1px solid #383e58; }
 [data-testid=head] button { height: 32px; padding: 0 10px; }
+[data-testid=head] :is([data-testid=fold],[data-testid=star]) { width: 30px; padding-inline: 0; }
 [data-testid=name] {
   display: block;
   text-align: left;
@@ -191,7 +192,7 @@ h2,[data-testid=name] { scroll-margin-top: 55px; }
   min-width: 0;
   letter-spacing: -.024em;
 }
-[data-testid=head] [data-testid=name] { margin: 0 18px 0 4px; }
+[data-testid=head] [data-testid=name] { margin-right: 18px; padding-left: 0; }
 [data-testid=count], [data-testid=date] { white-space: nowrap; }
 [data-testid=date] { color: #e4e4f5; }
 [data-testid=restore] { margin-left: auto; font-size: 15px; }
@@ -203,8 +204,8 @@ h2,[data-testid=name] { scroll-margin-top: 55px; }
   align-items: center;
   margin: 0 7px;
   height: 28px;
-  /* Align tab titles with the group name after the grip, favicon and two gaps. */
-  padding-left: 41px;
+  /* The margin, inset, grip, favicon and gaps total 64px, matching the group name. */
+  padding-left: 3px;
   border-bottom: 1px solid var(--line);
   cursor: default;
 }
@@ -350,7 +351,7 @@ hr { border: none; border-top: 1px solid #3b4259; margin: 16px 0; }
   #search { font-size: 14px; }
   strong { margin-right: 6px; font-size: 19px; gap: 4px; }
   #all,#stars,#save { font-size: 14px; padding-inline: 7px; }
-  [data-testid=tab] { padding-left: 21px; grid-template-columns: 24px 18px minmax(0,1fr) 26% 24px 24px; }
+  [data-testid=tab] { grid-template-columns: 24px 18px minmax(0,1fr) 26% 24px 24px; }
   [data-testid=tab] [data-testid=link] { font-size: 14px; }
   [data-testid=head] button { padding-inline: 6px; }
   [data-testid=head] [data-testid=name] { margin-right: 5px; font-size: 16px; }
@@ -429,7 +430,6 @@ hr { border: none; border-top: 1px solid #3b4259; margin: 16px 0; }
     grid-template-rows: 20px 16px;
     height: 37px;
     margin: 0;
-    padding: 0 0 0 8px;
     column-gap: 8px;
   }
   [data-testid=grip] { display: none; }
@@ -455,7 +455,7 @@ hr { border: none; border-top: 1px solid #3b4259; margin: 16px 0; }
   [data-testid=head] { height: 28px; }
   [data-testid=head] [data-testid=name] { font-size: 12px; margin-inline: 2px; }
   [data-testid=count] { font-size: 11px; }
-  [data-testid=tab] { padding-left: 6px; column-gap: 6px; }
+  [data-testid=tab] { column-gap: 6px; }
 }
 @media (max-width: 275px) {
   main { margin-inline: 2px; }
@@ -465,7 +465,7 @@ hr { border: none; border-top: 1px solid #3b4259; margin: 16px 0; }
   [data-testid=range],[data-testid=count] { display: none; }
   [data-testid=shortCount] { display: block; margin-right: 2px; }
   [data-testid=head] button,[data-testid=head] [data-testid=restore] { flex-basis: 21px; --size: 15px; }
-  [data-testid=tab] { padding-left: 4px; column-gap: 5px; }
+  [data-testid=tab] { column-gap: 5px; }
   #datePanel { padding: 9px; }
   #dateActions { gap: 4px; }
   #dateActions button { padding-inline: 6px; }

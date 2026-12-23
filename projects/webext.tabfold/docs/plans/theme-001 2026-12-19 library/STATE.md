@@ -25,3 +25,5 @@
 [Plan 12 — Refine the narrow sidebar](completed/plan-12%20Refine%20the%20narrow%20sidebar.md) is complete. All narrow groups share one header layout. Chromium and Firefox passed the sidebar tests. See the [280 px capture](../../preview-compact.png).
 
 [Plan 13 — Name new stacks locally](completed/plan-13%20Name%20new%20stacks%20locally.md) is complete. New unnamed stacks get a locally generated name on save. Both browser suites passed.
+
+[Plan 14 — Tighten the list indent](completed/plan-14%20Tighten%20the%20list%20indent.md) is complete. Desktop titles align 64 px from the group edge. Sidebar favicons sit 3 px from the stripe.
