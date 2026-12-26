@@ -147,3 +147,7 @@ Active `/root/trainer_profile`: implement and test a bounded four-worker source 
 - Active `/root` handles trainer telemetry, publishing, integration and visual checks. The running trainer remains independent of the viewer.
 
 - Completed `/root/viewer112` and `/root/dock` implementation. Completed `/root` integration, data publication and layout checks. The live viewer switched to the 6,000-step fine preview while training continued independently.
+
+- Completed `/root/dock` and `/root` compact desktop layout. Verified the dock, timeline, camera track toggle and field of view on the live viewer. Two-finger drag rotates around the camera or pivot. Pinch and wheel zoom change the vertical field of view. All 14 viewer suites and the production build passed. Physical touch testing remains open.
+
+- Verified on-demand source decoding across the four rig profiles. The current sample supplies both lens timestamps and the masks. The reference viewport follows camera orientation, alignment, aspect ratio and zoom. The full panorama remains available. Fifteen viewer test suites passed.

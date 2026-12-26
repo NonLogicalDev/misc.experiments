@@ -1,3 +1,4 @@
+import {referenceServer} from './reference.mjs';
 import {defineConfig} from 'vite';
 import {createReadStream, readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ function sendFile(res,file) {
   const stream=createReadStream(file);stream.on('error',()=>{if(!res.headersSent){res.statusCode=404;res.end('Not available');}else res.destroy();});stream.pipe(res);
 }
 async function sendReferenceVideo(req,res) {
-  const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);const referenceFile=loaded?.resolveScene(loaded.scene.reference?.file);
+  const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);const referenceFile=loaded?.scene.reference?.dataset ? null : loaded?.resolveScene(loaded.scene.reference?.file);
   let size;try{if(!referenceFile)throw Error();const s=await stat(referenceFile);if(!s.isFile())throw Error();size=s.size}catch{res.statusCode=404;return res.end('Not available')}
   res.setHeader('Accept-Ranges','bytes');res.setHeader('Content-Type','video/mp4');res.setHeader('Cache-Control','no-store');
   let start=0,end=size-1;const range=req.headers.range;
@@ -27,6 +28,11 @@ async function sendReferenceVideo(req,res) {
   res.setHeader('Content-Length',Math.max(0,end-start+1));if(req.method==='HEAD'||size===0)return res.end();const stream=createReadStream(referenceFile,{start,end});stream.on('error',()=>res.destroy());stream.pipe(res);
 }
 export default defineConfig({server:{host,port,strictPort:true,fs:{strict:true,allow:[path.dirname(fileURLToPath(import.meta.url))]}},plugins:[{name:'local-reconstruction',configureServer(server){
+  const frames=referenceServer(reader);
+  server.httpServer?.once('close',frames.close);
+  server.middlewares.use('/api/reference-frame',(req,res)=>{
+    frames.send(req,res).catch(()=>{res.statusCode=503;res.end()});
+  });
   server.middlewares.use('/api/reference-video',(req,res)=>{sendReferenceVideo(req,res).catch(()=>{if(!res.headersSent){res.statusCode=500;res.end()}else res.destroy()})});
   server.middlewares.use('/api/state',async (req,res)=>{
     try {

@@ -1,3 +1,4 @@
+import {referenceRequest} from './reference.mjs';
 import {readFile, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -41,7 +42,8 @@ export function stateReader(stateFile) {
   data.meshAvailable=!!ms?.isFile();data.meshVersion=ms?`${ms.size}:${ms.mtimeMs}`:null;data.densePoints=await cached(dense,async()=>parsePLY(await readFile(dense,'utf8')));data.denseVersion=cache.get(dense)?.key||null;
   data.denseLabel=a.dense?.label;data.denseSpace=a.dense?.space==='train'?'train':'world';data.worldFromTrain=null;
   try{const t=JSON.parse(await readFile(resolveScene(a.splat?.transform),'utf8'));const m=t?.world_from_train?.matrix_4x4;if(Array.isArray(m)&&m.length===4&&m.every(r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)))data.worldFromTrain=m}catch{}
-  data.initialView=initialViewForPoseCount(validateInitialView(scene.initialView),data.trajectoryFilter?.cutIndex ?? data.cameraPoses.length);data.referenceVideoAvailable=!!rs?.isFile();data.referenceVideoLabel=scene.reference?.label;data.up=Array.isArray(scene.up)&&scene.up.length===3&&scene.up.every(Number.isFinite)?scene.up:null;data.sceneId=selected?.id||null;data.scenes=scenes.map(({id,label})=>({id,label}));
+  data.referenceFramesAvailable=!!referenceRequest(loaded,0);
+  data.initialView=initialViewForPoseCount(validateInitialView(scene.initialView),data.trajectoryFilter?.cutIndex ?? data.cameraPoses.length);data.referenceVideoAvailable=!data.referenceFramesAvailable&&!!rs?.isFile();data.referenceVideoLabel=scene.reference?.label;data.up=Array.isArray(scene.up)&&scene.up.length===3&&scene.up.every(Number.isFinite)?scene.up:null;data.sceneId=selected?.id||null;data.scenes=scenes.map(({id,label})=>({id,label}));
   data.stages=Array.isArray(scene.stages)?scene.stages:[];data.currentActivity=Number.isInteger(scene.currentActivity)?scene.currentActivity:null;data.logs=await Promise.all((Array.isArray(scene.logs)?scene.logs:[]).map(async l=>({name:l.name,lines:await readLogTail(resolveScene(l.file))})));data.details=Array.isArray(scene.details)?scene.details:[];
   // A poll for job progress need not transfer the entire point cloud again.
   // Include the scene and cut so even profiles sharing files switch atomically.

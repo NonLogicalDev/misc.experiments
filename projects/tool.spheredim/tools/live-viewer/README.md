@@ -6,6 +6,8 @@ The version 1 state contains `trajectory` (`poses`, `points`, and optional `filt
 
 The header shows the selected reconstruction and the current job separately. Choose a representation beside Copy view. Scrub the timeline by dragging it or using the arrow keys. Follow Track places the camera at the selected sample and keeps the viewing direction. Use Scene controls to change rotation, speed and point size, or hide the path and grid under View options.
 
+Drag with one or two fingers to rotate. Point View keeps the camera in place. Pivot View rotates around the pivot. Pinch, mouse-wheel zoom and the Field of view slider adjust the vertical viewing angle without moving the camera. Reset restores 55°. Use the eye on the timeline to hide the camera track and keep scrubbing.
+
 The bottom dock opens on desktop. Current job shows the selected stage and its log tail. History lists stages and details for the selected reconstruction. Logs lets you switch sources. On smaller screens, select a dock tab to expand it. The header meter stays visible when the dock is closed.
 
 ### Job measurements
@@ -41,3 +43,26 @@ A scene state may provide `initialView` containing the JSON object from Copy vie
 `/parity-fixture.html` is a display-only comparison fixture using the viewer's installed Spark renderer. Supply a URL-encoded JSON object in the fragment with `scene` (a catalog scene ID) and `matrix` (16 finite numbers, row-major OpenGL camera-to-world). Keep private case values outside the repository. The scene must point to the PLY being compared; check its hash and transform separately.
 
 The fixture renders 512×512 pixels at DPR 1 with a 55° vertical field of view, near/far 0.1/1000, black background, Spark defaults, sRGB output and ACES filmic tone mapping. Wait for `Ready` after 180 frames before capturing the canvas. It uses the standard viewer PLY endpoint and does not apply scene gravity alignment or the scene transform; supply a camera and model in the same coordinate frame. The fixture omits the app's controls, overlays and adaptive DPR, so matching it does not establish full-app parity. Native and Spark color, encoding and filtering may still differ.
+
+### Follow Track reference
+
+The resizable Reference frame panel reads the selected camera sample. For an X5 rig it matches the viewer’s rotation, field of view and aspect ratio. Choose 360° for the whole panorama. In Free Roam the reference stays at the selected sample even when you move away.
+
+For a synchronized, constant-rate dual-stream INSV, set the following fields in the scene profile. Relative paths resolve alongside that profile.
+
+```json
+{
+  "trajectory": { "poses": "poses.json" },
+  "reference": {
+    "file": "recording.insv",
+    "dataset": "training",
+    "calibration": "calibration.json"
+  }
+}
+```
+
+The local server needs FFmpeg, ffprobe and uv. Prepare the offline environment once with `uv run --no-project --python 3.14 --with numpy==2.5.4 --with scipy==1.18.1 --with opencv-python-headless==5.0.0.93 python -V`. The dataset must contain the native spherical lens images, masks and sparse/0/images.txt with frame numbers and lens indexes in the filenames. The pose file must use the same Z-up frame and include fps and source_frame. The calibration file supplies both lens models.
+
+When the recording is mounted the server seeks both lens streams to the requested timestamp, projects observed pixels with the recorded calibration and applies the training masks. When unmounted it reads the prepared lens images instead. The server keeps twelve recent previews in memory. Changing direction or zoom only reprojects the current texture. Overlapping views use one lens per ray, so near objects can show parallax at the seam.
+
+For an existing panoramic MP4, set only reference.file and optionally reference.label. The viewer seeks by timestamp and displays the full video frame.

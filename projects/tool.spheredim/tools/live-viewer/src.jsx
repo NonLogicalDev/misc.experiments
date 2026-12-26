@@ -1,9 +1,10 @@
 import '@fontsource-variable/inter';
-import {Globe, CaretRight, Copy, SlidersHorizontal, CaretDown, DotsNine, X} from '@phosphor-icons/react';
+import {Globe, Eye, EyeSlash, CaretRight, Copy, SlidersHorizontal, CaretDown, DotsNine, X} from '@phosphor-icons/react';
+import {createReferenceView} from './reference-view.mjs';
 import {JobDock, JobMeter} from './job-dock.jsx';
 import {reuseSceneData,reconcileSceneChoice} from './scene-cache.mjs';
 import {copyText} from './clipboard.mjs';
-import {touchGesture} from './touch-gesture.mjs';
+import {touchGesture, pairedMotion, wheelMotion, rotateView, zoomFov, defaultFov, minFov, maxFov} from './touch-gesture.mjs';
 import {serializeViewInfo,initialViewReady} from './view-info.mjs';
 import React, {useState,useEffect,useMemo,useRef,useCallback,useLayoutEffect} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -61,19 +62,160 @@ function KeyboardNavigation({keys,viewMode,targetRef,speed}) {
   useFrame((_,delta)=>{const k=keys.current;if(!k.size)return;invalidate();camera.getWorldDirection(forward);const move=acceleratedStep(forward,camera.up,k,performance.now(),speed,delta);if(move.lengthSq()===0)return;const target=controls?.target??targetRef.current;camera.position.add(move);if(viewMode!=='track')target.add(move);if(controls?.target)controls.update()});
   return null;
 }
-function ReferenceFrame({sceneId,time,visible,onToggle,label}) {
-  const video=useRef(null), target=useRef(time);
-  const [size,setSize]=useState(32);
-  useEffect(()=>{target.current=time;const el=video.current;if(el&&Number.isFinite(time)&&el.readyState>=1){try{el.currentTime=Math.max(0,Math.min(time,el.duration||time))}catch{}}},[time]);
-  return <div className={`reference-panel${visible?' is-open':''}`} style={{width:`${size}%`,height:`${size*.85}%`}} onPointerDown={e=>e.stopPropagation()}><div className="reference-header"><div className="pip-actions" hidden={!visible}><button type="button" aria-label="Make reference frame smaller" onClick={()=>setSize(v=>Math.max(20,v-8))}>−</button><button type="button" aria-label="Make reference frame larger" onClick={()=>setSize(v=>Math.min(72,v+8))}>+</button></div><button type="button" className="reference-anchor" aria-expanded={visible} aria-controls="reference-content" onClick={onToggle}>Reference frame <span aria-hidden="true">{visible?'▴':'▾'}</span></button></div><div className="reference-content" id="reference-content" hidden={!visible}><div className="pip-label">{label}</div><video ref={video} preload="metadata" muted playsInline onLoadedMetadata={e=>{if(Number.isFinite(target.current))e.currentTarget.currentTime=Math.max(0,Math.min(target.current,e.currentTarget.duration))}} src={'/api/reference-video?scene='+encodeURIComponent(sceneId??'')}/><div className="pip-resize">Drag lower-right corner to resize</div></div></div>;
+function ReferenceImage({ sceneId, frame, preview, panorama }) {
+  const canvas = useRef(null);
+  const [status, setStatus] = useState('Loading frame…');
+  useLayoutEffect(() => {
+    const view = createReferenceView(canvas.current);
+    preview.current = view;
+    preview.invalidate?.();
+    return () => {
+      preview.current = null;
+      view.dispose();
+    };
+  }, [preview]);
+  useLayoutEffect(() => preview.current.panorama(panorama), [preview, panorama]);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    let objectUrl;
+    setStatus('Loading frame…');
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ scene: sceneId ?? '', frame: String(frame) });
+        const response = await fetch('/api/reference-frame?' + params, { signal: controller.signal });
+        if (!response.ok) throw Error('Unavailable');
+        const basis = JSON.parse(response.headers.get('X-Reference-Basis'));
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.src = objectUrl;
+        await img.decode();
+        if (controller.signal.aborted) return;
+        preview.current.image(img, basis);
+        canvas.current.title =
+          response.headers.get('X-Reference-Source') === 'video'
+            ? 'Decoded from recording'
+            : 'Prepared lens images';
+        setStatus('');
+      } catch {
+        if (!controller.signal.aborted) setStatus('Frame unavailable');
+      }
+    }, 100);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [sceneId, frame, preview]);
+  return (
+    <>
+      <canvas
+        ref={canvas}
+        aria-label={'Source frame ' + frame}
+        style={{ visibility: status ? 'hidden' : 'visible' }}
+      />
+      {status && <span role="status">{status}</span>}
+    </>
+  );
+}
+function ReferenceSync({ preview, alignment }) {
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    preview.invalidate = invalidate;
+    return () => {
+      delete preview.invalidate;
+    };
+  }, [preview, invalidate]);
+  useFrame(({ camera }) => preview.current?.update(camera, alignment));
+  return null;
+}
+function ReferenceFrame({ sceneId, time, frame, visible, onToggle, label, preview }) {
+  const [panorama, setPanorama] = useState(false);
+  const video = useRef(null);
+  const [size, setSize] = useState(32);
+  const seek = () => {
+    const el = video.current;
+    if (el && Number.isFinite(time) && el.readyState >= 1)
+      el.currentTime = Math.min(time, el.duration || time);
+  };
+  useEffect(seek, [time, visible]);
+  return (
+    <div
+      className={'reference-panel' + (visible ? ' is-open' : '')}
+      style={{ width: size + '%' }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="reference-header">
+        {visible && (
+          <>
+            <span className="reference-index" title={label}>
+              {Number.isInteger(frame) ? '#' + frame : label}
+            </span>
+            <div className="pip-actions">
+              {Number.isInteger(frame) && (
+                <button
+                  className="panorama-toggle"
+                  type="button"
+                  aria-pressed={panorama}
+                  title={panorama ? 'Match viewer rotation' : 'Show full panorama'}
+                  onClick={() => setPanorama((v) => !v)}
+                >
+                  360°
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Make reference frame smaller"
+                onClick={() => setSize((v) => Math.max(20, v - 8))}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                aria-label="Make reference frame larger"
+                onClick={() => setSize((v) => Math.min(72, v + 8))}
+              >
+                +
+              </button>
+            </div>
+          </>
+        )}
+        <button
+          type="button"
+          className="reference-anchor"
+          aria-expanded={visible}
+          aria-controls="reference-content"
+          onClick={onToggle}
+        >
+          Reference frame <span aria-hidden="true">{visible ? '▴' : '▾'}</span>
+        </button>
+      </div>
+      <div className="reference-content" id="reference-content" hidden={!visible}>
+        {visible &&
+          (Number.isInteger(frame) ? (
+            <ReferenceImage preview={preview} panorama={panorama} sceneId={sceneId} frame={frame} />
+          ) : (
+            <video
+              ref={video}
+              preload="metadata"
+              muted
+              playsInline
+              onLoadedMetadata={seek}
+              src={'/api/reference-video?scene=' + encodeURIComponent(sceneId ?? '')}
+            />
+          ))}
+      </div>
+    </div>
+  );
 }
 function QuaternionOrbit({targetRef}) {
   const {camera,gl}=useThree();
   useEffect(()=>{const el=gl.domElement;let previous=null,pan=false;
     const down=e=>{if(e.button!==0&&e.button!==1&&e.button!==2)return;e.preventDefault();previous={x:e.clientX,y:e.clientY};pan=e.button!==0||e.shiftKey;el.setPointerCapture(e.pointerId)};
     const move=e=>{if(!previous)return;const rect=el.getBoundingClientRect();if(pan){const dx=(e.clientX-previous.x)/Math.max(rect.width,1),dy=(e.clientY-previous.y)/Math.max(rect.height,1),d=Math.max(camera.position.distanceTo(targetRef.current),.1),right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion),up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion),offset=right.multiplyScalar(-dx*d*2).addScaledVector(up,dy*d*2);camera.position.add(offset);targetRef.current.add(offset)}else{const old=camera.quaternion.clone(),next=composeFreeLook(old,arcballPoint(previous.x,previous.y,rect),arcballPoint(e.clientX,e.clientY,rect)),world=next.clone().multiply(old.clone().invert());camera.position.sub(targetRef.current).applyQuaternion(world).add(targetRef.current);camera.quaternion.copy(next)}camera.updateMatrixWorld();previous={x:e.clientX,y:e.clientY}};
-    const end=()=>{previous=null},noMenu=e=>e.preventDefault(),wheel=e=>{e.preventDefault();const offset=camera.position.clone().sub(targetRef.current).multiplyScalar(Math.exp(Math.max(-2,Math.min(2,e.deltaY*.001))));if(offset.lengthSq()>1e-8)camera.position.copy(targetRef.current).add(offset)};
-    el.addEventListener('pointerdown',down);el.addEventListener('pointermove',move);el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);el.addEventListener('contextmenu',noMenu);el.addEventListener('wheel',wheel,{passive:false});return()=>{el.removeEventListener('pointerdown',down);el.removeEventListener('pointermove',move);el.removeEventListener('pointerup',end);el.removeEventListener('pointercancel',end);el.removeEventListener('contextmenu',noMenu);el.removeEventListener('wheel',wheel)};
+    const end=()=>{previous=null},noMenu=e=>e.preventDefault();
+    el.addEventListener('pointerdown',down);el.addEventListener('pointermove',move);el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);el.addEventListener('contextmenu',noMenu);return()=>{el.removeEventListener('pointerdown',down);el.removeEventListener('pointermove',move);el.removeEventListener('pointerup',end);el.removeEventListener('pointercancel',end);el.removeEventListener('contextmenu',noMenu);};
   },[camera,gl,targetRef]);return null;
 }
 function PivotMarker({targetRef}) {
@@ -120,7 +262,7 @@ function TrackCamera({pose,up,pivotDistance,rotationMode,targetRef,onDisengage,c
 function CameraSession({saved,initialView,viewMode,selectedIndex,targetRef,ready,rotationMode,centerMode,keys}) {
   const {camera,controls,invalidate}=useThree(),restored=useRef(false),pending=useRef(null),latest=useRef(null);
   useEffect(()=>()=>{clearTimeout(pending.current);if(latest.current)try{sessionStorage.setItem('spheredim.camera',latest.current)}catch{}},[]);
-  useEffect(()=>{if(restored.current||!ready)return;if(initialView){if(!initialViewReady(initialView,viewMode,rotationMode,centerMode,selectedIndex))return;const c=initialView.camera;if(viewMode!=='track')camera.position.fromArray(c.position);camera.quaternion.fromArray(c.quaternion_xyzw);camera.up.fromArray(c.up);camera.fov=c.fov_degrees;camera.near=c.near;camera.far=c.far;camera.updateProjectionMatrix();targetRef.current.fromArray(initialView.controls.target);camera.updateMatrixWorld();if(controls?.target)controls.target.copy(targetRef.current);restored.current=true;invalidate();return}if(saved?.mode==='orbit'&&viewMode==='orbit'&&!saved.used){if(centerMode==='pivot'&&rotationMode==='turntable'&&!controls)return;camera.position.fromArray(saved.position);camera.quaternion.fromArray(saved.quaternion).normalize();targetRef.current.fromArray(saved.target);camera.updateMatrixWorld();if(controls?.target){controls.target.copy(targetRef.current);controls.update()}saved.used=true;invalidate()}restored.current=true},[camera,controls,ready,saved,initialView,viewMode,selectedIndex,rotationMode,centerMode,targetRef,invalidate]);
+  useEffect(()=>{if(restored.current||!ready)return;if(initialView){if(!initialViewReady(initialView,viewMode,rotationMode,centerMode,selectedIndex))return;const c=initialView.camera;if(viewMode!=='track')camera.position.fromArray(c.position);camera.quaternion.fromArray(c.quaternion_xyzw);camera.up.fromArray(c.up);camera.near=c.near;camera.far=c.far;camera.updateProjectionMatrix();targetRef.current.fromArray(initialView.controls.target);camera.updateMatrixWorld();if(controls?.target)controls.target.copy(targetRef.current);restored.current=true;invalidate();return}if(saved?.mode==='orbit'&&viewMode==='orbit'&&!saved.used){if(centerMode==='pivot'&&rotationMode==='turntable'&&!controls)return;camera.position.fromArray(saved.position);camera.quaternion.fromArray(saved.quaternion).normalize();targetRef.current.fromArray(saved.target);camera.updateMatrixWorld();if(controls?.target){controls.target.copy(targetRef.current);controls.update()}saved.used=true;invalidate()}restored.current=true},[camera,controls,ready,saved,initialView,viewMode,selectedIndex,rotationMode,centerMode,targetRef,invalidate]);
   useFrame(()=>{if(!ready||!restored.current)return;const next=JSON.stringify({mode:viewMode,index:selectedIndex,position:camera.position.toArray(),quaternion:camera.quaternion.toArray(),target:targetRef.current.toArray()});if(next===latest.current)return;latest.current=next;clearTimeout(pending.current);pending.current=setTimeout(()=>{try{sessionStorage.setItem('spheredim.camera',latest.current)}catch{}},300)});return null;
 }
 function readCamera(){try{const s=JSON.parse(sessionStorage.getItem('spheredim.camera'));return s&&['orbit','track'].includes(s.mode)&&[s.position,s.quaternion,s.target].every((v,i)=>Array.isArray(v)&&v.length===(i===1?4:3)&&v.every(Number.isFinite))?s:null}catch{return null}}
@@ -148,35 +290,147 @@ function TrackMarkers({positions,selected=false}) {
   const uniforms=useMemo(()=>({size:{value:(selected?18:7)*viewport.dpr},selected:{value:selected?1:0}}),[selected,viewport.dpr]);
   return <points renderOrder={selected?101:100} frustumCulled={false}><bufferGeometry><float32BufferAttribute attach="attributes-position" args={[positions,3]}/></bufferGeometry><shaderMaterial uniforms={uniforms} transparent depthTest={false} depthWrite={false} vertexShader={`uniform float size; void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_PointSize=size;}`} fragmentShader={`uniform float selected; void main(){float r=length(gl_PointCoord-vec2(0.5))*2.0;if(r>1.0)discard;vec3 c;if(selected>0.5){c=r>0.88?vec3(0.03,0.07,0.09):r>0.53?vec3(1.0,0.72,0.17):r>0.30?vec3(0.05,0.09,0.1):vec3(1.0);}else{c=r>0.68?vec3(0.03,0.07,0.09):vec3(0.55,1.0,0.91);}gl_FragColor=vec4(c,1.0);}`}/></points>;
 }
-function TouchNavigation({viewMode,rotationMode,centerMode,targetRef,onDisengage,pivotDistance}) {
-  const {camera,gl,get,invalidate}=useThree(),settings=useRef(null);
-  settings.current={viewMode,rotationMode,centerMode,onDisengage,pivotDistance};
-  useEffect(()=>{const el=gl.domElement,gesture=touchGesture();
-    const capture=e=>{if(e.pointerType!=='touch')return false;e.preventDefault();e.stopImmediatePropagation();return true};
-    const down=e=>{if(!capture(e))return;try{el.setPointerCapture(e.pointerId)}catch{}const count=gesture.down(e.pointerId,e.clientX,e.clientY);if(count===2&&settings.current.viewMode==='track')settings.current.onDisengage()};
-    const move=e=>{if(!capture(e))return;const g=gesture.move(e.pointerId,e.clientX,e.clientY);if(!g)return;const rect=el.getBoundingClientRect(),dx=(g.to.x-g.from.x)/Math.max(1,rect.width),dy=(g.to.y-g.from.y)/Math.max(1,rect.height),opt=settings.current;
-      if(g.count>=2){const d=opt.centerMode==='pivot'&&opt.viewMode==='orbit'?Math.max(camera.position.distanceTo(targetRef.current),.1):opt.pivotDistance;const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion),up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion),offset=right.multiplyScalar(-dx*d*2).addScaledVector(up,dy*d*2);camera.position.add(offset);targetRef.current.add(offset);
-        if(g.count===2&&Number.isFinite(g.scale)&&g.scale>0){const scale=Math.max(.8,Math.min(1.25,1/g.scale));if(opt.centerMode==='pivot'&&opt.viewMode==='orbit'){const radius=camera.position.clone().sub(targetRef.current);if(radius.lengthSq()>1e-8)camera.position.copy(targetRef.current).add(radius.multiplyScalar(scale))}else{const forward=new THREE.Vector3();camera.getWorldDirection(forward);const step=d*(1-scale);camera.position.addScaledVector(forward,step);targetRef.current.addScaledVector(forward,step)}}
-        const controls=get().controls;if(controls?.target){controls.target.copy(targetRef.current);controls.update()}}
-      else if(g.count===1){const old=camera.quaternion.clone();let next;if(opt.rotationMode==='turntable'){const sign=opt.viewMode==='track'?1:-1;next=old.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),sign*dx*Math.PI*2));next=turntablePitch(next,sign*dy*Math.PI)}else{const a=arcballPoint(g.from.x,g.from.y,rect),b=arcballPoint(g.to.x,g.to.y,rect);next=composeFreeLook(old,opt.viewMode==='track'?b:a,opt.viewMode==='track'?a:b)}if(opt.viewMode==='orbit'&&opt.centerMode==='pivot'){const world=next.clone().multiply(old.clone().invert());camera.position.sub(targetRef.current).applyQuaternion(world).add(targetRef.current)}camera.quaternion.copy(next)}
-      camera.updateMatrixWorld();invalidate()};
-    const end=e=>{if(!capture(e))return;gesture.up(e.pointerId);try{if(el.hasPointerCapture(e.pointerId))el.releasePointerCapture(e.pointerId)}catch{}};
+function TouchNavigation({ viewMode, rotationMode, centerMode, targetRef, fov, setFov, pivotDistance }) {
+  const { camera, gl, get, invalidate } = useThree(),
+    settings = useRef(null);
+  settings.current = { viewMode, rotationMode, centerMode, pivotDistance };
+  useLayoutEffect(() => {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [camera, fov, invalidate]);
+  useEffect(() => {
+    const el = gl.domElement,
+      gesture = touchGesture();
+    const capture = (e) => {
+      if (e.pointerType !== 'touch') return false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return true;
+    };
+    let pending = 0,
+      pair = pairedMotion(),
+      safariScale = null;
+    const applyMotion = (motion) => {
+      if (motion.scale !== 1) setFov((value) => zoomFov(value, motion.scale));
+      if (!motion.from && !motion.dx && !motion.dy) return;
+      rotateView(camera, targetRef.current, motion, settings.current, el.getBoundingClientRect());
+      const controls = get().controls;
+      if (controls?.target) {
+        controls.target.copy(targetRef.current);
+        controls.update();
+      }
+      camera.updateMatrixWorld();
+      invalidate();
+    };
+    const flush = () => {
+      if (!pending) return;
+      cancelAnimationFrame(pending);
+      pending = 0;
+      applyMotion(pair.take());
+    };
+    const down = (e) => {
+      if (!capture(e)) return;
+      flush();
+      pair = pairedMotion();
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {}
+      gesture.down(e.pointerId, e.clientX, e.clientY);
+    };
+    const move = (e) => {
+      if (!capture(e)) return;
+      const g = gesture.move(e.pointerId, e.clientX, e.clientY);
+      if (!g) return;
+      if (g.count === 2) {
+        pair.add(g);
+        if (!pending) pending = requestAnimationFrame(flush);
+        return;
+      }
+      if (g.count === 1) applyMotion(g);
+    };
+    const end = (e) => {
+      if (!capture(e)) return;
+      if (e.type === 'pointerup') flush();
+      else {
+        cancelAnimationFrame(pending);
+        pending = 0;
+      }
+      pair = pairedMotion();
+      gesture.up(e.pointerId);
+      try {
+        if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      } catch {}
+    };
+    const wheel = (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (safariScale !== null || gesture.ids().length) return;
+      applyMotion(wheelMotion(e));
+    };
+    const safariPinch = (e) => {
+      e.preventDefault();
+      if (e.type === 'gestureend') {
+        safariScale = null;
+        return;
+      }
+      if (gesture.ids().length) return;
+      if (e.type === 'gesturechange' && safariScale > 0)
+        applyMotion({ scale: e.scale / safariScale });
+      safariScale = e.scale;
+    };
     // Safari can still claim scrolling independently of pointer events. Only
     // cancel touches that started on this canvas, never overlay controls.
-    const viewport=el.closest('.viewport'),owned=new Set();
-    const touchStart=e=>{for(const t of e.changedTouches)if(t.target===el)owned.add(t.identifier);if([...e.changedTouches].some(t=>owned.has(t.identifier))&&e.cancelable)e.preventDefault()};
-    const touchMove=e=>{if([...e.changedTouches].some(t=>owned.has(t.identifier))&&e.cancelable)e.preventDefault()};
-    const touchEnd=e=>{for(const t of e.changedTouches)owned.delete(t.identifier)};
-    viewport?.addEventListener('touchstart',touchStart,{capture:true,passive:false});viewport?.addEventListener('touchmove',touchMove,{capture:true,passive:false});viewport?.addEventListener('touchend',touchEnd,true);viewport?.addEventListener('touchcancel',touchEnd,true);
-    for(const [name,fn] of [['pointerdown',down],['pointermove',move],['pointerup',end],['pointercancel',end]])el.addEventListener(name,fn,{capture:true,passive:false});
-    return()=>{viewport?.removeEventListener('touchstart',touchStart,true);viewport?.removeEventListener('touchmove',touchMove,true);viewport?.removeEventListener('touchend',touchEnd,true);viewport?.removeEventListener('touchcancel',touchEnd,true);owned.clear();for(const id of gesture.ids())try{if(el.hasPointerCapture(id))el.releasePointerCapture(id)}catch{}gesture.clear();for(const [name,fn] of [['pointerdown',down],['pointermove',move],['pointerup',end],['pointercancel',end]])el.removeEventListener(name,fn,true)};
-  },[camera,gl,get,invalidate,targetRef]);return null;
+    const viewport = el.closest('.viewport'),
+      owned = new Set();
+    const touchStart = (e) => {
+      for (const t of e.changedTouches) if (t.target === el) owned.add(t.identifier);
+      if ([...e.changedTouches].some((t) => owned.has(t.identifier)) && e.cancelable) e.preventDefault();
+    };
+    const touchMove = (e) => {
+      if ([...e.changedTouches].some((t) => owned.has(t.identifier)) && e.cancelable) e.preventDefault();
+    };
+    const touchEnd = (e) => {
+      for (const t of e.changedTouches) owned.delete(t.identifier);
+    };
+    viewport?.addEventListener('touchstart', touchStart, { capture: true, passive: false });
+    viewport?.addEventListener('touchmove', touchMove, { capture: true, passive: false });
+    viewport?.addEventListener('touchend', touchEnd, true);
+    viewport?.addEventListener('touchcancel', touchEnd, true);
+    const events = {
+      pointerdown: down,
+      pointermove: move,
+      pointerup: end,
+      pointercancel: end,
+      wheel,
+      gesturestart: safariPinch,
+      gesturechange: safariPinch,
+      gestureend: safariPinch,
+    };
+    for (const [name, fn] of Object.entries(events))
+      el.addEventListener(name, fn, { capture: true, passive: false });
+    return () => {
+      cancelAnimationFrame(pending);
+      viewport?.removeEventListener('touchstart', touchStart, true);
+      viewport?.removeEventListener('touchmove', touchMove, true);
+      viewport?.removeEventListener('touchend', touchEnd, true);
+      viewport?.removeEventListener('touchcancel', touchEnd, true);
+      owned.clear();
+      for (const id of gesture.ids())
+        try {
+          if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
+        } catch {}
+      gesture.clear();
+      for (const [name, fn] of Object.entries(events)) el.removeEventListener(name, fn, true);
+    };
+  }, [camera, gl, get, invalidate, targetRef, setFov]);
+  return null;
 }
 function ViewInfoBridge({captureRef,targetRef}) {
   const {camera,gl}=useThree();
   useEffect(()=>{captureRef.current=()=>{camera.updateMatrixWorld();const position=new THREE.Vector3(),quaternion=new THREE.Quaternion();camera.getWorldPosition(position);camera.getWorldQuaternion(quaternion);const rect=gl.domElement.getBoundingClientRect();return {camera:{position:position.toArray(),quaternion_xyzw:quaternion.toArray(),up:camera.up.toArray(),fov_degrees:camera.fov,aspect:camera.aspect,near:camera.near,far:camera.far},target:targetRef.current.toArray(),viewport:{width_css_px:rect.width,height_css_px:rect.height,dpr:gl.getPixelRatio()}}};return()=>{captureRef.current=null}},[camera,gl,captureRef,targetRef]);return null;
 }
-function Scene({captureRef,state,pointSize,representation,showRaw,hidePath,showGrid,onStatus,keys,viewMode,selectedPose,pivotDistance,rotationMode,centerMode,onDisengage,pitch,roll,savedCamera,selectedIndex,movementSpeed,fitScene}) {
+function Scene({captureRef,preview,fov,setFov,state,pointSize,representation,showRaw,hidePath,showGrid,onStatus,keys,viewMode,selectedPose,pivotDistance,rotationMode,centerMode,onDisengage,pitch,roll,savedCamera,selectedIndex,movementSpeed,fitScene}) {
   const targetRef=useRef(new THREE.Vector3());
   const trajectory=showRaw&&Array.isArray(state.rawTrajectory)?state.rawTrajectory:state.trajectory;
   const path=useMemo(()=>{const p=[];for(let i=0;i<trajectory.length;i+=3)p.push(trajectory.slice(i,i+3));return p},[trajectory]);
@@ -188,7 +442,7 @@ function Scene({captureRef,state,pointSize,representation,showRaw,hidePath,showG
   const splatUrl=`/api/splat.ply?scene=${encodeURIComponent(state.sceneId??'')}&v=${encodeURIComponent(state.splatVersion??'latest')}`;
   const meshUrl=`/api/mesh.ply?scene=${encodeURIComponent(state.sceneId??'')}&v=${encodeURIComponent(state.meshVersion??'latest')}`;
   const centers=!state.splatAvailable&&state.splatPoints;
-  return <><ViewInfoBridge captureRef={captureRef} targetRef={targetRef}/><TouchNavigation viewMode={viewMode} rotationMode={rotationMode} centerMode={centerMode} targetRef={targetRef} onDisengage={onDisengage} pivotDistance={pivotDistance}/><color attach="background" args={['#101820']}/><ambientLight intensity={1}/>{showGrid&&<><gridHelper args={[10,20,'#4a6576','#273a46']}/><axesHelper args={[1]}/></>}
+  return <><ReferenceSync preview={preview} alignment={quat}/><ViewInfoBridge captureRef={captureRef} targetRef={targetRef}/><TouchNavigation viewMode={viewMode} rotationMode={rotationMode} centerMode={centerMode} targetRef={targetRef} fov={fov} setFov={setFov} pivotDistance={pivotDistance}/><color attach="background" args={['#101820']}/><ambientLight intensity={1}/>{showGrid&&<><gridHelper args={[10,20,'#4a6576','#273a46']}/><axesHelper args={[1]}/></>}
     {focus&&!savedCamera&&!fitScene&&<Bounds fit clip maxDuration={0} margin={1.5}><mesh position={focus.center}><boxGeometry args={focus.size.toArray()}/><meshBasicMaterial visible={false}/></mesh></Bounds>}
     <group quaternion={quat}>{representation==='sparse'&&state.points?.shownCount>0&&<Cloud data={state.points} pointSize={pointSize}/>}{representation==='dense'&&state.denseSpace!=='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}
       <group matrix={worldFromTrain} matrixAutoUpdate={false}>{representation==='dense'&&state.denseSpace==='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}{representation==='splat'&&state.splatAvailable&&<GaussianSplats url={splatUrl} onStatus={onStatus}/>}{representation==='splat'&&centers?.shownCount>0&&<Cloud data={centers} pointSize={pointSize}/>}{representation==='mesh'&&state.meshAvailable&&<TriangleMesh url={meshUrl} onStatus={onStatus}/>} {representation==='mesh'&&!state.meshAvailable&&state.mesh&&<InlineMesh data={state.mesh}/>}</group>
@@ -214,6 +468,7 @@ function AlignmentControls({pitch,setPitch,roll,setRoll,up}) {
   return <><div className="leva-controls"><LevaPanel store={store} fill flat titleBar={false} hideCopyButton theme={theme}/></div><div className="preset-row"><button type="button" onClick={()=>{setPitch(0);setRoll(0)}}>Reset to IMU</button><button type="button" onClick={copy}>Copy gravity JSON</button></div><p className="help-text" aria-live="polite">{copyState||'Preview only. Copied world-up can be used by the Blender alignment helper.'}</p></>;
 }
 function savedAngle(key){try{const n=Number(sessionStorage.getItem(key));return Number.isFinite(n)&&Math.abs(n)<=90?n:0}catch{return 0}}
+const viewerCamera = { position: [4, 3, 5], fov: defaultFov };
 function App() {
   const [connected, setConnected] = useState(null);
   const [state, setState] = useState({ progress: null, trajectory: [], points: null });
@@ -222,6 +477,7 @@ function App() {
   const [sceneChoice, setSceneChoice] = useState('');
   const [displayDpr] = useState(() => Math.max(1, Math.min(2, window.devicePixelRatio || 1)));
   const [savedCamera] = useState(readCamera);
+  const preview=useMemo(()=>({current:null}),[]);
   const captureRef = useRef(null),
     copyTimer = useRef(null),
     [copyStatus, setCopyStatus] = useState(''),
@@ -236,6 +492,7 @@ function App() {
     [viewMode, setViewMode] = useState(() => readChoice('spheredim.viewMode', ['orbit', 'track'], 'orbit')),
     [trackIndex, setTrackIndex] = useState(() => readNumber('spheredim.trackIndex', 0, 0, 1e7)),
     [showOriginal, setShowOriginal] = useState(() => readFlag('spheredim.showOriginal')),
+    [fov, setFov] = useState(() => readNumber('spheredim.fov', defaultFov, minFov, maxFov)),
     [pivotDistance, setPivotDistance] = useState(() => readNumber('spheredim.viewDistance', 1, 0.05, 20)),
     [settingsOpen, setSettingsOpen] = useState(false),
     [logOpen, setLogOpen] = useState(() => window.matchMedia('(min-width: 851px)').matches),
@@ -259,6 +516,7 @@ function App() {
     setViewMode(v.controls.mode);
     setRotationMode(v.controls.rotation);
     setCenterMode(v.controls.view);
+    setFov(v.camera.fov_degrees);
     setPivotDistance(v.controls.pivot_distance);
     setRepresentation(v.representation);
     if (Number.isInteger(v.track?.index) && v.track.index >= 0) setTrackIndex(v.track.index);
@@ -272,6 +530,9 @@ function App() {
   const disengageTrack = useCallback(() => {
     setViewMode('orbit');
   }, []);
+  useEffect(() => {
+    try { sessionStorage.setItem('spheredim.fov', String(fov)); } catch {}
+  }, [fov]);
   useEffect(() => {
     const dismiss = (e) => {
       if (e.key === 'Escape') {
@@ -497,7 +758,7 @@ function App() {
     <main className="app-shell">
       <header className="app-header">
         <div className="brand">
-          <Globe size={34} weight="thin" aria-hidden="true" />
+          <Globe size={22} weight="thin" aria-hidden="true" />
           <strong>SphereDim</strong>
         </div>
         <div className="header-scene">
@@ -559,7 +820,7 @@ function App() {
             aria-controls="settings-drawer"
             onClick={() => setSettingsOpen((v) => !v)}
           >
-            <SlidersHorizontal size={23} /> <span>Scene controls</span> <CaretDown size={15} />
+            <SlidersHorizontal size={17} /> <span>Scene controls</span> <CaretDown size={12} />
           </button>
           <JobMeter state={state} open={logOpen} onToggle={() => setLogOpen((v) => !v)} />
         </div>
@@ -584,7 +845,7 @@ function App() {
           <div
             className={`viewport${settingsOpen ? ' settings-open' : ''}`}
             tabIndex={0}
-            aria-label="3D viewport. Drag to orbit, scroll to zoom, and use W A S D to move and Q E for vertical movement while focused."
+            aria-label="3D viewport. Drag with one or two fingers to rotate, pinch or use the mouse wheel to zoom, and use W A S D to move and Q E for vertical movement while focused."
             onPointerDown={(e) => {
               if (e.target.tagName === 'CANVAS') e.currentTarget.focus({ preventScroll: true });
             }}
@@ -597,13 +858,16 @@ function App() {
               dpr={displayDpr}
               frameloop="demand"
               gl={{ antialias: false }}
-              camera={{ position: [4, 3, 5], fov: 55 }}
+              camera={viewerCamera}
             >
               <RenderDebug />
               <DemandInteraction />
               <AdaptiveCameraDpr displayDpr={displayDpr} />
               <Scene
                 captureRef={captureRef}
+                preview={preview}
+                fov={fov}
+                setFov={setFov}
                 state={state}
                 pointSize={pointSize}
                 representation={representation}
@@ -626,10 +890,13 @@ function App() {
                 fitScene={!!sceneChoice || Boolean(state.sceneId)}
               />
             </Canvas>
-            {state.referenceVideoAvailable && selectedPose && (
+            {selectedPose && (state.referenceVideoAvailable || (state.referenceFramesAvailable && Number.isInteger(selectedPose.sourceFrame))) && (
               <ReferenceFrame
+                key={"reference-"+state.sceneId}
+                preview={preview}
+                frame={state.referenceFramesAvailable ? selectedPose.sourceFrame : null}
                 sceneId={state.sceneId}
-                label="Reference frame"
+                label={state.referenceVideoLabel || "Reference frame"}
                 time={selectedPose?.timeSeconds}
                 visible={showOriginal}
                 onToggle={() => setShowOriginal((v) => !v)}
@@ -638,7 +905,7 @@ function App() {
             <div className="scene-tools">
               <div className="view-copy">
                 <button type="button" onClick={copyView}>
-                  <Copy size={20} /> Copy view
+                  <Copy size={15} /> Copy view
                 </button>
                 <span role="status">{copyStatus}</span>
                 {manualCopy && (
@@ -652,7 +919,7 @@ function App() {
                 )}
               </div>
               <div className="scene-badge" onPointerDown={(e) => e.stopPropagation()}>
-                <DotsNine size={21} />
+                <DotsNine size={16} />
                 <select
                   aria-label="Viewport representation"
                   value={representation}
@@ -677,7 +944,17 @@ function App() {
         </section>
         <div className="scene-footer">
           <div className="timeline">
-            <label htmlFor="track-frame">Camera timeline</label>
+            <button
+              type="button"
+              className="track-toggle"
+              aria-label="Camera track"
+              aria-pressed={!hidePath}
+              title={hidePath ? 'Show camera track' : 'Hide camera track'}
+              onClick={() => setHidePath((hidden) => !hidden)}
+            >
+              {hidePath ? <EyeSlash size={15} /> : <Eye size={15} />}
+              <span>Camera track</span>
+            </button>
             <div
               className="timeline-ruler"
               style={{ '--position': selectedIndex / Math.max(1, poseCount - 1) }}
@@ -711,7 +988,7 @@ function App() {
               aria-label="Close scene controls"
               onClick={() => setSettingsOpen(false)}
             >
-              <X size={18} />
+              <X size={16} />
             </button>
           </div>
           <section className="control-group">
@@ -763,6 +1040,27 @@ function App() {
                     ? 'Look from the current camera position.'
                     : 'Orbit around an adjustable pivot.'}
               </p>
+            </div>
+            <div className="field-range fov-control">
+              <label htmlFor="camera-fov">
+                Field of view <output htmlFor="camera-fov">{Number(fov.toFixed(1))}°</output>
+              </label>
+              <div>
+                <input
+                  id="camera-fov"
+                  type="range"
+                  min={Math.min(minFov, fov)}
+                  max={Math.max(maxFov, fov)}
+                  step="0.1"
+                  value={fov}
+                  aria-label="Field of view"
+                  aria-valuetext={fov.toFixed(1) + ' degrees'}
+                  onChange={(e) => setFov(Number(e.target.value))}
+                />
+                <button type="button" title="Reset field of view to 55°" onClick={() => setFov(defaultFov)}>
+                  Reset
+                </button>
+              </div>
             </div>
             {centerMode === 'pivot' && viewMode === 'orbit' && (
               <div className="pivot-distance">
