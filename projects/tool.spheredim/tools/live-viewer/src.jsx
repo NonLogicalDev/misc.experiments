@@ -38,12 +38,12 @@ function Cloud({data, pointSize}) {
   useEffect(()=>()=>geom.dispose(),[geom]);
   return <points geometry={geom}><pointsMaterial size={pointSize} vertexColors sizeAttenuation={false}/></points>;
 }
-function GaussianSplats({url,onStatus}) {
+function GaussianSplats({url,format,onStatus}) {
   const {gl,invalidate}=useThree();
-  const spark=useMemo(()=>new SparkRenderer({renderer:gl,onDirty:invalidate}),[gl,invalidate]);
+  const spark=useMemo(()=>new SparkRenderer({renderer:gl,onDirty:invalidate,lodSplatCount:2000000}),[gl,invalidate]);
   const [mesh,setMesh]=useState(null);
   useEffect(()=>()=>spark.dispose(),[spark]);
-  useEffect(()=>{let active=true;setMesh(null);onStatus('Loading Gaussian splats…');const next=new SplatMesh({url,fileName:'splat.ply'});next.initialized.then(()=>{if(active){setMesh(next);onStatus('')}}).catch(e=>{if(active)onStatus(`Splat loading failed: ${e.message||e}`)});return()=>{active=false;next.dispose()}},[url,onStatus]);
+  useEffect(()=>{let active=true;setMesh(null);onStatus('Loading Gaussian splats…');const next=new SplatMesh(format==='rad'?{url,fileName:'splat.rad',fileType:'rad',paged:true}:format==='spz'?{url,fileName:'splat.spz'}:{url,fileName:'splat.ply',lod:true,lodAbove:2000000});next.initialized.then(()=>{if(active){setMesh(next);onStatus('')}}).catch(e=>{if(active)onStatus(`Splat loading failed: ${e.message||e}`)});return()=>{active=false;next.dispose()}},[url,format,onStatus]);
   return <><primitive object={spark}/>{mesh&&<primitive object={mesh}/>}</>;
 }
 function TriangleMesh({url,onStatus}) {
@@ -439,13 +439,14 @@ function Scene({captureRef,preview,fov,setFov,state,pointSize,representation,sho
   const focus=useMemo(()=>{if(!path.length)return null;const core=path.slice(0,Math.max(1,Math.ceil(path.length*.9)));const box=new THREE.Box3();core.forEach(p=>box.expandByPoint(new THREE.Vector3(...p).applyQuaternion(quat)));const center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());size.set(Math.max(size.x,1),Math.max(size.y,1),Math.max(size.z,1));return {center,size}},[path,quat]);
   const last=selectedPose?selectedPose.matrix.map(row=>row[3]):path.at(-1);
   const worldFromTrain=useMemo(()=>{const a=state.worldFromTrain?.flat?.();return Array.isArray(a)&&a.length===16&&a.every(Number.isFinite)?new THREE.Matrix4().set(...a):new THREE.Matrix4()},[state.worldFromTrain]);
-  const splatUrl=`/api/splat.ply?scene=${encodeURIComponent(state.sceneId??'')}&v=${encodeURIComponent(state.splatVersion??'latest')}`;
+  const splatFormat=['rad','spz','ply'].includes(state.splatFormat)?state.splatFormat:'ply';
+  const splatUrl=`/api/splat.${splatFormat}?scene=${encodeURIComponent(state.sceneId??'')}&v=${encodeURIComponent(state.splatVersion??'latest')}`;
   const meshUrl=`/api/mesh.ply?scene=${encodeURIComponent(state.sceneId??'')}&v=${encodeURIComponent(state.meshVersion??'latest')}`;
   const centers=!state.splatAvailable&&state.splatPoints;
   return <><ReferenceSync preview={preview} alignment={quat}/><ViewInfoBridge captureRef={captureRef} targetRef={targetRef}/><TouchNavigation viewMode={viewMode} rotationMode={rotationMode} centerMode={centerMode} targetRef={targetRef} fov={fov} setFov={setFov} pivotDistance={pivotDistance}/><color attach="background" args={['#101820']}/><ambientLight intensity={1}/>{showGrid&&<><gridHelper args={[10,20,'#4a6576','#273a46']}/><axesHelper args={[1]}/></>}
     {focus&&!savedCamera&&!fitScene&&<Bounds fit clip maxDuration={0} margin={1.5}><mesh position={focus.center}><boxGeometry args={focus.size.toArray()}/><meshBasicMaterial visible={false}/></mesh></Bounds>}
     <group quaternion={quat}>{representation==='sparse'&&state.points?.shownCount>0&&<Cloud data={state.points} pointSize={pointSize}/>}{representation==='dense'&&state.denseSpace!=='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}
-      <group matrix={worldFromTrain} matrixAutoUpdate={false}>{representation==='dense'&&state.denseSpace==='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}{representation==='splat'&&state.splatAvailable&&<GaussianSplats url={splatUrl} onStatus={onStatus}/>}{representation==='splat'&&centers?.shownCount>0&&<Cloud data={centers} pointSize={pointSize}/>}{representation==='mesh'&&state.meshAvailable&&<TriangleMesh url={meshUrl} onStatus={onStatus}/>} {representation==='mesh'&&!state.meshAvailable&&state.mesh&&<InlineMesh data={state.mesh}/>}</group>
+      <group matrix={worldFromTrain} matrixAutoUpdate={false}>{representation==='dense'&&state.denseSpace==='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}{representation==='splat'&&state.splatAvailable&&<GaussianSplats url={splatUrl} format={splatFormat} onStatus={onStatus}/>}{representation==='splat'&&centers?.shownCount>0&&<Cloud data={centers} pointSize={pointSize}/>}{representation==='mesh'&&state.meshAvailable&&<TriangleMesh url={meshUrl} onStatus={onStatus}/>} {representation==='mesh'&&!state.meshAvailable&&state.mesh&&<InlineMesh data={state.mesh}/>}</group>
       {!hidePath&&path.length>1&&<><Line points={path} color="#9fe8ca" lineWidth={1.5}/><TrackMarkers positions={trajectory}/></>}{!hidePath&&last&&<TrackMarkers positions={last} selected/>}</group>{centerMode==='pivot'&&viewMode==='orbit'&&<PivotMarker targetRef={targetRef}/>}<RotationTransition rotationMode={rotationMode} targetRef={targetRef}/>{viewMode==='orbit'&&centerMode==='pivot'?<><SceneControls rotationMode={rotationMode} targetRef={targetRef}/><KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/><OrbitDistance distance={pivotDistance} targetRef={targetRef}/></>:<><TrackCamera pose={viewMode==='track'?selectedPose:null} up={state.up} pivotDistance={pivotDistance} rotationMode={rotationMode} targetRef={targetRef} onDisengage={viewMode==='track'?onDisengage:noop} correction={correction} invertLook={viewMode==='track'} savedCamera={state.initialView?null:savedCamera} selectedIndex={selectedIndex}/>{viewMode==='orbit'&&<KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/>}</>}<FitScene points={state.points} trajectory={state.trajectory} alignment={quat} targetRef={targetRef} enabled={fitScene&&!state.initialView} viewMode={viewMode}/><CameraSession initialView={state.initialView} saved={fitScene?null:savedCamera} viewMode={viewMode} selectedIndex={selectedIndex} targetRef={targetRef} ready={state.trajectory.length>0} rotationMode={rotationMode} centerMode={centerMode} keys={keys}/></>;
 }
 function initialPointSize(){try {const saved=sessionStorage.getItem('spheredim.pointSize');if(saved!==null){const n=Number(saved);if(Number.isFinite(n)&&n>=.5&&n<=10)return n}}catch{}return 2}
@@ -623,20 +624,23 @@ function App() {
   ]);
   useEffect(() => {
     const controller = new AbortController();
-    let geometry, timer, lastText;
+    let geometry, timer, lastText, etag;
     async function refresh() {
       try {
         const params = new URLSearchParams({ scene: sceneChoice });
         if (geometry) params.set('geometry', geometry);
-        const options = { cache: 'no-store', signal: controller.signal };
+        const options = { cache: 'no-store', signal: controller.signal, headers: etag ? {'If-None-Match':etag} : {} };
         let response = await fetch('/api/state?' + params, options);
+        if (response.status === 304) { setConnected(true); return; }
         if (!response.ok) throw Error();
+        etag = response.headers.get('ETag');
         let text = await response.text();
         if (text !== lastText) {
           let next = JSON.parse(text);
           if (sceneChoice && next.configError === 'Unknown scene') {
-            response = await fetch('/api/state', options);
+            response = await fetch('/api/state', {cache:'no-store',signal:controller.signal});
             if (!response.ok) throw Error();
+            etag = response.headers.get('ETag');
             text = await response.text();
             next = JSON.parse(text);
           }

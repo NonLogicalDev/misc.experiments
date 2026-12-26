@@ -68,3 +68,31 @@ The local server needs FFmpeg, ffprobe and uv. Prepare the offline environment o
 When the recording is mounted the server seeks both lens streams to the requested timestamp, projects observed pixels with the recorded calibration and applies the training masks. When unmounted it reads the prepared lens images instead. The server keeps twelve recent previews in memory. Changing direction or zoom only reprojects the current texture. Overlapping views use one lens per ray, so near objects can show parallax at the seam.
 
 For an existing panoramic MP4, set only reference.file and optionally reference.label. The viewer seeks by timestamp and displays the full video frame.
+
+## Streaming a large walk
+
+Use a single RAD file for large scenes. Spark fetches the first coarse level and requests more detail as the camera moves. The viewer targets two million visible splats when a hierarchy is available. For the [Spark 2.4 converter](https://github.com/sparkjsdev/spark/tree/v2.4.0/rust/build-lod), run the following from a checkout of that release with Rust installed. Use an absolute path to a finished checkpoint.
+
+```sh
+cargo run --release --locked --manifest-path rust/build-lod/Cargo.toml -- --quality --rad /path/to/splat.ply
+```
+
+After the converter finishes, set `artifacts.splat.radFile` in the scene state to the resulting `splat-lod.rad`. The API serves byte ranges from one file. It requires the single-file format.
+
+For smaller scenes, run the following from the viewer directory and set `artifacts.splat.spzFile` to the output. SPZ compresses the whole model and keeps all splats.
+
+```sh
+node encode-preview.mjs /path/to/splat.ply /path/to/preview.spz
+```
+
+Paths resolve relative to the scene state. The viewer uses the first available file in this order — RAD, SPZ, PLY. When a PLY has more than two million splats, Spark builds the hierarchy in the browser. This can slow the first load.
+
+Publish complete files atomically and update the state after publication. Each file version has its own URL. Replacing a file invalidates the old version. The browser may cache versioned local files and remote PLY responses with a strong ETag. Unchanged status requests return HTTP 304, and the client only requests new geometry when it changes.
+
+For LAN viewing, build the frontend on the same machine as the scene. This keeps the development dependencies off the network. Both servers use the same status, model and reference frame APIs.
+
+```sh
+npm run build
+SPHEREDIM_STATE=/path/to/viewer-state.json SPHEREDIM_HOST=0.0.0.0 SPHEREDIM_PORT=5179 \
+  npx vite preview --configLoader runner
+```

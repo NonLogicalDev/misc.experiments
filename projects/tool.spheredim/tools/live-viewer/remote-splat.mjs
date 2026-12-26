@@ -23,9 +23,10 @@ export function remoteSplatHead(url, request = http.request) {
   });
 }
 
-export function proxyRemoteSplat(req, res, url, request = http.request) {
+export function proxyRemoteSplat(req, res, url, request = http.request, cache = {}) {
   if (!['GET','HEAD'].includes(req.method)) { res.statusCode=405; res.end(); return; }
   const headers={};
+  if(cache.etag)headers['if-match']=cache.etag;
   if (req.headers.range) {
     if (!/^bytes=\d*-\d*$/.test(req.headers.range) || req.headers.range === 'bytes=-') { res.statusCode=416; res.end(); return; }
     headers.range=req.headers.range;
@@ -34,7 +35,8 @@ export function proxyRemoteSplat(req, res, url, request = http.request) {
     if (![200,206,416].includes(response.statusCode)) { response.resume(); res.statusCode=502; res.end('Splat source unavailable'); return; }
     res.statusCode=response.statusCode;
     for (const name of ['content-type','content-length','content-range','accept-ranges']) if(response.headers[name]!==undefined) res.setHeader(name,response.headers[name]);
-    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Cache-Control',cache.version?'private, max-age=31536000, immutable':'no-store');
+    if(cache.version)res.setHeader('ETag',`"${cache.version}"`);
     response.on('error',()=>res.destroy());
     response.pipe(res);
   });

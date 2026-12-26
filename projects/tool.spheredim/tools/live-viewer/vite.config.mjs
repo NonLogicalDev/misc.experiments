@@ -1,7 +1,8 @@
 import {referenceServer} from './reference.mjs';
-import {remoteSplatURL,proxyRemoteSplat} from './remote-splat.mjs';
+import {sendSplat} from './splat-artifact.mjs';
+import {createHash} from 'node:crypto';
 import {defineConfig} from 'vite';
-import {createReadStream, readFileSync} from 'node:fs';
+import {createReadStream} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {stat} from 'node:fs/promises';
@@ -28,7 +29,7 @@ async function sendReferenceVideo(req,res) {
   }
   res.setHeader('Content-Length',Math.max(0,end-start+1));if(req.method==='HEAD'||size===0)return res.end();const stream=createReadStream(referenceFile,{start,end});stream.on('error',()=>res.destroy());stream.pipe(res);
 }
-export default defineConfig({server:{host,port,strictPort:true,fs:{strict:true,allow:[path.dirname(fileURLToPath(import.meta.url))]}},plugins:[{name:'local-reconstruction',configureServer(server){
+function configureViewer(server){
   const frames=referenceServer(reader);
   server.httpServer?.once('close',frames.close);
   server.middlewares.use('/api/reference-frame',(req,res)=>{
@@ -39,14 +40,16 @@ export default defineConfig({server:{host,port,strictPort:true,fs:{strict:true,a
     try {
       const params=new URL(req.url,'http://localhost').searchParams;
       const data=await reader.snapshot(params.get('scene'),params.get('geometry'));
-      res.setHeader('Content-Type','application/json');
-      res.setHeader('Cache-Control','no-store');
-      res.end(JSON.stringify(data));
+      const body=JSON.stringify(data),etag='"'+createHash('sha256').update(body).digest('hex')+'"';
+      res.setHeader('ETag',etag);res.setHeader('Cache-Control','no-cache');
+      if(req.headers['if-none-match']===etag){res.statusCode=304;res.end();return}
+      res.setHeader('Content-Type','application/json');res.end(body);
     } catch(e) {
       res.statusCode=500;
       res.end(JSON.stringify({error:String(e)}));
     }
   });
-  server.middlewares.use('/api/splat.ply',async (req,res)=>{const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);const splat=loaded?.scene.artifacts?.splat;const remote=remoteSplatURL(splat?.remoteUrl);if(splat?.file)sendFile(res,loaded.resolveScene(splat.file));else if(remote)proxyRemoteSplat(req,res,remote);else sendFile(res,null)});
+  for (const format of ['ply','spz','rad']) server.middlewares.use('/api/splat.'+format,async (req,res)=>{const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);await sendSplat(req,res,loaded,format)});
   server.middlewares.use('/api/mesh.ply',async (req,res)=>{const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);sendFile(res,loaded?.resolveScene(loaded.scene.artifacts?.mesh?.file))});
-}}]});
+}
+export default defineConfig({server:{host,port,strictPort:true,fs:{strict:true,allow:[path.dirname(fileURLToPath(import.meta.url))]}},preview:{host,port,strictPort:true},plugins:[{name:'local-reconstruction',configureServer:configureViewer,configurePreviewServer:configureViewer}]});
