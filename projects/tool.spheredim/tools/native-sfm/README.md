@@ -2,6 +2,26 @@
 
 `prepare.py` and `run_sfm.py` prepare and reconstruct a full equirectangular video. The rig experiment instead keeps the two physical lens observations separate, with one rigid body pose per synchronized timestamp. It never extracts perspective views or cube faces.
 
+## Operator masks for a stick-mounted X5
+
+On macOS, `segment_operator.py` uses Apple Vision to find the operator in a paired X5 recording. The crop assumes the grip crosses the bottom center of both sensors. It joins the torso and leg crops for detection, then maps each silhouette back to its own lens. Only the detector sees the joined image.
+
+Run from the SphereDim directory with FFmpeg and the macOS SDK installed. Give the script a fresh output directory and a JSON list of increasing frame numbers. Choose the two video streams from the same recording with synchronized frame indices.
+
+```sh
+work=$(mktemp -d)
+clang -O2 -fobjc-arc -framework Foundation -framework CoreVideo -framework Vision \
+  tools/native-sfm/segment_operator.m -o "$work/vision"
+printf '[0, 9, 18]\n' > "$work/frames.json"
+uv run --no-project --with numpy --with opencv-python-headless \
+  tools/native-sfm/segment_operator.py "$recording" "$work/vision" "$work/masks" \
+  --frames "$work/frames.json"
+```
+
+Inspect the green outlines in `qa-*.jpg` and review frames marked `fallback` in `areas.json`. These use a broader guard because the detector found too little of the torso near the grip. The crop can also include passersby and shadows. Review the framing again if the operator brings the camera close or changes the mount.
+
+The two 1440 × 1440 PNGs per timestamp mark **excluded** sensor pixels in white. Pass each mask to `segment_operator.project_keep` with the corresponding lens-local 2× sampling map and the lens support mask. The returned boolean mask is true where all four samples are usable. Export this result as white for training and keep any larger descriptor margin separate. Never feed the raw exclusion PNGs directly to the trainer.
+
 ## Paired rig experiment
 
 Use `prepare_rig.py` with a manifest produced by `scripts/export_overlap_probes.py`, reviewed operator masks, the matching fused orientation CSV and a fitted rig report. Run `--help` for the positional arguments. Outputs include image validity, separate feature guards, held-out feature regions, mask review sheets and two rig configurations. Inspect operator coverage in both lenses before reconstruction.
