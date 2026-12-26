@@ -1,4 +1,5 @@
 import {referenceServer} from './reference.mjs';
+import {remoteSplatURL,proxyRemoteSplat} from './remote-splat.mjs';
 import {defineConfig} from 'vite';
 import {createReadStream, readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -46,6 +47,6 @@ export default defineConfig({server:{host,port,strictPort:true,fs:{strict:true,a
       res.end(JSON.stringify({error:String(e)}));
     }
   });
-  server.middlewares.use('/api/splat.ply',async (req,res)=>{const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);sendFile(res,loaded?.resolveScene(loaded.scene.artifacts?.splat?.file))});
+  server.middlewares.use('/api/splat.ply',async (req,res)=>{const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);const splat=loaded?.scene.artifacts?.splat;const remote=remoteSplatURL(splat?.remoteUrl);if(splat?.file)sendFile(res,loaded.resolveScene(splat.file));else if(remote)proxyRemoteSplat(req,res,remote);else sendFile(res,null)});
   server.middlewares.use('/api/mesh.ply',async (req,res)=>{const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);sendFile(res,loaded?.resolveScene(loaded.scene.artifacts?.mesh?.file))});
 }}]});

@@ -1,4 +1,5 @@
 import {referenceRequest} from './reference.mjs';
+import {remoteSplatURL,remoteSplatHead} from './remote-splat.mjs';
 import {readFile, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -38,7 +39,9 @@ export function stateReader(stateFile) {
   const data=raw?{...raw}:await readState();const cut=scene.trajectory?.filter?.cutIndex;data.trajectoryFilter=Number.isInteger(cut)&&cut>=0&&cut<data.cameraPoses.length?scene.trajectory.filter:null;data.trajectory=data.trajectoryFilter?data.rawTrajectory.slice(0,cut*3):data.rawTrajectory;data.points=points;data.poseVersion=cache.get(posesFile)?.key||null;data.pointsVersion=cache.get(pointsFile)?.key||null;data.trajectoryVersion=JSON.stringify([data.poseVersion,data.trajectoryFilter]);
   const a=scene.artifacts||{}, splat=resolveScene(a.splat?.file), mesh=resolveScene(a.mesh?.file), dense=resolveScene(a.dense?.file);
   const info=async f=>f?await stat(f).catch(()=>null):null;const [ss,ms,rs]=await Promise.all([info(splat),info(mesh),info(resolveScene(scene.reference?.file))]);
-  data.splatAvailable=!!ss?.isFile();data.splatVersion=ss?`${ss.size}:${ss.mtimeMs}`:null;data.splatRun=a.splat?.run;data.splatCheckpoint=a.splat?.checkpoint;
+  const remote=a.splat?.file ? null : remoteSplatURL(a.splat?.remoteUrl), remoteHeaders=remote ? await remoteSplatHead(remote) : null;
+  const expectedBytes=a.splat?.bytes, remoteReady=!!remoteHeaders&&(!(Number.isSafeInteger(expectedBytes)&&expectedBytes>0)||Number(remoteHeaders['content-length'])===expectedBytes);
+  data.splatAvailable=!!ss?.isFile()||remoteReady;data.splatVersion=ss?`${ss.size}:${ss.mtimeMs}`:remoteReady?createHash('sha256').update(JSON.stringify([remote.href,a.splat?.checkpoint,expectedBytes??remoteHeaders['content-length']])).digest('hex'):null;data.splatRun=a.splat?.run;data.splatCheckpoint=a.splat?.checkpoint;
   data.meshAvailable=!!ms?.isFile();data.meshVersion=ms?`${ms.size}:${ms.mtimeMs}`:null;data.densePoints=await cached(dense,async()=>parsePLY(await readFile(dense,'utf8')));data.denseVersion=cache.get(dense)?.key||null;
   data.denseLabel=a.dense?.label;data.denseSpace=a.dense?.space==='train'?'train':'world';data.worldFromTrain=null;
   try{const t=JSON.parse(await readFile(resolveScene(a.splat?.transform),'utf8'));const m=t?.world_from_train?.matrix_4x4;if(Array.isArray(m)&&m.length===4&&m.every(r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)))data.worldFromTrain=m}catch{}
