@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {lossPoints,chartChoice,lossDelta} from './loss-chart.mjs';
+const samples=lossPoints({samples:[{step:200,value:0.21,smoothed:0.22},{step:100,value:0.3,smoothed:0.3},{step:300,value:null,smoothed:0.1},{step:400,value:0.2,smoothed:null}]});
+assert.deepEqual(samples,[{step:100,value:0.3,smoothed:0.3},{step:200,value:0.21,smoothed:0.22},{step:400,value:0.2,smoothed:null}]);
+assert.deepEqual(lossPoints({samples:'invalid'}),[]);
+assert.equal(chartChoice(null,true,true),'splats');
+assert.equal(chartChoice('splats',true,true),'splats');
+assert.equal(chartChoice('loss',false,true),'splats');
+assert.equal(chartChoice(null,false,false),null);
+assert.equal(lossDelta(null),null);
+assert.equal(lossDelta(-0.015),'−0.015 / 1,000 steps');
+assert.equal(lossDelta(0.01),'+0.01 / 1,000 steps');
+assert.equal(lossDelta(0),'0 / 1,000 steps');
+console.log('loss sample, selection and signed change checks passed');

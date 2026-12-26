@@ -31,6 +31,9 @@ try {
  await writeFile(file,JSON.stringify(catalog));s=await reader.snapshot();assert.equal(s.sceneId,'blue-sky');assert.equal(s.trajectory[0],90);assert.equal(s.logs[0].lines[0],'second');assert.equal(s.stages[0].name,'Meshing');
  s=await reader.snapshot('orchid');assert.equal(s.densePoints.vertices[0],123);assert.equal(s.logs[0].lines[0],'first');assert.equal(s.stages[0].name,'Mapping');
  assert.equal((await reader.snapshot('absent')).configError,'Unknown scene');
+ const comparison={label:'Runs',note:'Same frames',metrics:[{label:'Edge error',higherBetter:false}],rows:[{label:'Baseline',values:[0.5]},{label:'Pending',values:[null],status:'pending'}]};
+ profileA.comparisons=[comparison];await writeFile(path.join(dir,'profiles','a.json'),JSON.stringify(profileA));assert.deepEqual((await reader.snapshot('orchid')).comparisons,[comparison]);
+ profileA.comparisons={invalid:true};await writeFile(path.join(dir,'profiles','a.json'),JSON.stringify(profileA));assert.equal((await reader.snapshot('orchid')).comparisons,undefined);
  const latest=await reader.snapshot('orchid');
  const job={log:'A log',samples:[{step:5,splats:103}]};
  profileA.stages[0].job=job;

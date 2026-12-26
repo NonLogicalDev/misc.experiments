@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {validComparisons,percentChange,signedPercent,comparisonRows} from './comparisons.mjs';
+const group={label:'Comparison',note:'Measured',metrics:[{label:'Edge error',higherBetter:false},{label:'Edge F1',higherBetter:true}],rows:[{label:'Baseline',values:[10,0.5]},{label:'Improved',values:[8,0.6]},{label:'Pending',values:[null,null],status:'pending'},{label:'Later',values:[9,0.55]}]};
+assert.deepEqual(validComparisons([group]),[group]);
+assert.deepEqual(validComparisons({}),[]);
+assert.deepEqual(validComparisons([{...group,rows:[{label:'bad',values:[1]}]}]),[]);
+assert.equal(percentChange(8,10),-20);assert.equal(percentChange(1,0),null);assert.equal(percentChange(null,2),null);
+assert.equal(signedPercent(-20),'−20.00%');assert.equal(signedPercent(2.5),'+2.50%');assert.equal(signedPercent(null),'—');
+const rows=comparisonRows(group,0);assert.equal(rows[0].baseline,true);assert.equal(rows[1].relative,-20);assert.equal(rows[1].previous,-20);assert.equal(rows[1].width,50);assert.equal(rows[2].value,null);assert.equal(rows[3].previous,null);
+const zero={...group,rows:[{label:'Zero',values:[0,0]},{label:'Next',values:[1,1]}]};assert.equal(comparisonRows(zero,0)[1].relative,null);
+console.log('comparison validation, baseline, previous change and missing-value checks passed');

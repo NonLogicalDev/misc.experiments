@@ -6,6 +6,26 @@ from training_job import training_job
 
 
 class TrainingJobTest(unittest.TestCase):
+    def test_loss_trend_and_restart(self):
+        def row(step, metrics):
+            return f"step {step}/9000 (1%) splats 50 [elapsed 00:00:01 | ETA --:--] {metrics}\r"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "trainer.log"
+            state = dict(status="running", current=4001, total=9000)
+            start = row(1, "rgb_loss=0.32 ssim=0 psnr=0")
+            trend = "".join(row(1 + i * 200, f"rgb_loss={30-i}e-3") for i in range(1, 21))
+            log.write_text(start + trend + row(4201, "rgb_loss=0.6"))
+            loss = training_job(state, log, "Fit")["loss"]
+            self.assertEqual(len(loss["samples"]), 20)
+            self.assertAlmostEqual(loss["samples"][-1]["smoothed"], .0145)
+            self.assertAlmostEqual(loss["deltaPer1000"], -.005)
+            log.write_text(trend + start + row(101, "rgb_loss=NaN") +
+                           row(201, "rgb_loss=1e999") + row(301, "rgb_loss=0.07 ssim=.6"))
+            loss = training_job(state, log, "Fit")["loss"]
+            self.assertIsNone(loss["deltaPer1000"])
+            self.assertEqual(loss["samples"], [dict(step=301, value=.07, smoothed=.07)])
+
     def test_recorded_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "trainer.log"

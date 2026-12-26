@@ -96,3 +96,31 @@ npm run build
 SPHEREDIM_STATE=/path/to/viewer-state.json SPHEREDIM_HOST=0.0.0.0 SPHEREDIM_PORT=5179 \
   npx vite preview --configLoader runner
 ```
+
+## Comparing approaches
+
+The **Compare** tab appears when the selected scene provides a `comparisons` array. Put runs in the same group only when they use the same evaluation frames, masks, resolution and scoring method. Use the first row as the baseline. Order the remaining rows to show the effect of each change. The bars show percentage change from the baseline. The last column compares each row with the preceding one.
+
+```json
+{
+  "comparisons": [
+    {
+      "label": "Matched views",
+      "note": "Both models were scored on the same held-out frames.",
+      "metrics": [
+        {"label": "Edge error", "higherBetter": false},
+        {"label": "Edge F1 (%)", "higherBetter": true}
+      ],
+      "rows": [
+        {"label": "Initial", "values": [100, 65]},
+        {"label": "Refined", "values": [90, 72]},
+        {"label": "Next", "values": [null, null], "status": "Evaluating"}
+      ]
+    }
+  ]
+}
+```
+
+Each value corresponds to the metric at the same index. Use `null` for unavailable scores. A zero or missing baseline leaves the percentage undefined. Negative changes indicate an improvement for error metrics. Positive changes indicate an improvement for metrics such as F1.
+
+**Current job** also offers a training loss plot when `stage.job.loss` is available. The native producer reads the trainer's RGB loss, computes a trailing mean over up to ten observations and estimates the change per 1,000 steps from two consecutive windows of ten observations each. The initial placeholder with zero SSIM and PSNR is excluded. Use the held-out comparison to judge how well the model reproduces unseen frames.
