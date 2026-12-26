@@ -1,5 +1,7 @@
 """Infer person masks on synchronized X5 sensor crops. No projected camera views."""
 import argparse
+from contextlib import contextmanager
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -41,11 +43,10 @@ def unpack(mask):
     return sensors
 
 
-
 def operator_cutout(score, margin=14):
     """Return two independent exclusion maps at the 1440 sensor grid."""
     if score.shape != (1520, 960) or score.dtype != np.uint8:
-        raise ValueError("Expected a uint8 Vision mask for the paired strip")
+        raise ValueError("Expected a uint8 mask for the paired strip")
     if not 0 <= margin <= 64:
         raise ValueError("Invalid sensor margin")
     hard = (score >= 65).astype(np.uint8)
@@ -91,7 +92,52 @@ def project_keep(exclude, sensor_xy, support, sensor_width=2880):
     return valid.reshape(h // 2, 2, w // 2, 2).all(axis=(1, 3))
 
 
-def pairs(source, frames):
+PPHUMANSEG_SHA256 = "552d8a984054e59b5d773d24b9b12022b22046ceb2bbc4c9aaeaceb36a9ddf24"
+
+
+def pp_scores(net, strip):
+    """OpenCV Zoo RGB normalization and foreground probability in sensor-strip pixels."""
+    blob = cv2.dnn.blobFromImage(strip, 1 / 127.5, (192, 192), (127.5,) * 3,
+                                 swapRB=True, crop=False)
+    net.setInput(blob)
+    masks = net.forward()
+    if (masks.shape != (1, 2, 192, 192) or not np.isfinite(masks).all()
+            or masks.min() < -1e-5 or masks.max() > 1.00001):
+        raise ValueError("Invalid PP-HumanSeg foreground probabilities")
+    score = cv2.resize(masks[0, 1], strip.shape[1::-1], interpolation=cv2.INTER_LINEAR)
+    return np.rint(score * 255).astype(np.uint8)
+
+
+def infer_pphumanseg(net, strip):
+    # Reduce false positives next to the silhouette. Compare the full strip
+    # with its reflection and a tighter crop around the grip.
+    score = pp_scores(net, strip)
+    detail = pp_scores(net, strip[200:1320, 120:840])
+    center = score[200:1320, 120:840]
+    center[:] = np.minimum(center, detail)
+    return np.minimum(score, pp_scores(net, strip[:, ::-1])[:, ::-1])
+
+
+@contextmanager
+def segmenter(worker, backend):
+    if backend == "pphumanseg":
+        data = worker.read_bytes()
+        if hashlib.sha256(data).hexdigest() != PPHUMANSEG_SHA256:
+            raise ValueError("Wrong PP-HumanSeg model, use scripts/fetch-pphumanseg.sh")
+        net = cv2.dnn.readNetFromONNX(np.frombuffer(data, np.uint8))
+        yield lambda strip: infer_pphumanseg(net, strip)
+    elif backend == "vision":
+        with subprocess.Popen([str(worker.resolve())], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as p:
+            yield lambda strip: infer(p, strip)
+            p.stdin.close()
+            if p.wait():
+                raise RuntimeError("Vision process failed")
+    else:
+        raise ValueError(f"Unknown backend: {backend}")
+
+
+def pairs(source, frames, hwaccel=None):
     # One selection expression for both streams. Limit decoding to this section.
     def select(seq):
         if len(seq) == 1:
@@ -103,7 +149,7 @@ def pairs(source, frames):
         sel = f"gte(n\\,{frames[0]})*not(mod(n-{frames[0]}\\,{frames[1]-frames[0]}))"
     graph = ";".join(f"[0:v:{i}]select={sel},scale=1440:1440[{i}out]" for i in (0, 1))
     graph += ";[0out][1out]hstack,scale=in_color_matrix=bt709:out_range=full"
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-hwaccel", "videotoolbox",
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", *(["-hwaccel", hwaccel] if hwaccel else []),
            "-i", str(source), "-filter_complex", graph, "-frames:v", str(len(frames)),
            "-fps_mode", "passthrough", "-pix_fmt", "bgr24", "-f", "rawvideo", "pipe:1"]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE) as p:
@@ -116,7 +162,7 @@ def pairs(source, frames):
             raise RuntimeError("Pair decoder failed")
 
 
-def run(source, worker, output, frames, progress=None):
+def run(source, worker, output, frames, progress=None, *, backend="vision"):
     if (not isinstance(frames, list) or not frames or any(type(n) is not int or n < 0 for n in frames)
             or frames != sorted(set(frames))):
         raise ValueError("Expected sorted unique source frames")
@@ -130,23 +176,23 @@ def run(source, worker, output, frames, progress=None):
             total=len(frames), unit="pairs", status=status, detail=detail)))
         tmp.replace(progress)
     cv2.setNumThreads(2)
-    report("running", "Starting Vision")
+    report("running", f"Starting {backend}")
     try:
-        process(source, worker, output, frames, records, report)
+        process(source, worker, output, frames, records, report, backend)
     except Exception as error:
         report("failed", str(error))
         raise
     report("complete", "Sensor masks ready for review")
 
 
-def process(source, worker, output, frames, records, report):
-    with subprocess.Popen([str(worker.resolve())], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE) as p:
-        for n, pair in pairs(source, frames):
+def process(source, worker, output, frames, records, report, backend):
+    with segmenter(worker, backend) as predict:
+        accel = "videotoolbox" if backend == "vision" else None
+        for n, pair in pairs(source, frames, accel):
             if shutil.disk_usage(output).free < 35 * 2**30 + 50_000_000:
                 raise RuntimeError("Disk reserve reached")
             strip = sensor_crops(pair)
-            score = infer(p, strip)
+            score = predict(strip)
             sensors, fallback = operator_cutout(score)
             for i, cut in enumerate(sensors):
                 path = output / f"{n:06d}_cam{i}.png"
@@ -164,18 +210,16 @@ def process(source, worker, output, frames, records, report):
             if not cv2.imwrite(str(output / f"qa-{n}.jpg"), tile):
                 raise IOError("Cannot save review image")
             report("running", "Paired sensor masks")
-        p.stdin.close()
-        if p.wait():
-            raise RuntimeError("Vision process failed")
     (output / "areas.json").write_text(json.dumps(records, indent=2))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("worker", type=Path)
+    parser.add_argument("worker", type=Path, help="Vision executable or PP-HumanSeg ONNX file")
+    parser.add_argument("--backend", choices=["vision", "pphumanseg"], default="vision")
     parser.add_argument("output", type=Path)
     parser.add_argument("--frames", type=Path, required=True, help="JSON array of paired frame indices")
     parser.add_argument("--progress", type=Path, help="Optional path for atomic job status")
     args = parser.parse_args()
-    run(args.source, args.worker, args.output, json.loads(args.frames.read_text()), args.progress)
+    run(args.source, args.worker, args.output, json.loads(args.frames.read_text()), args.progress, backend=args.backend)

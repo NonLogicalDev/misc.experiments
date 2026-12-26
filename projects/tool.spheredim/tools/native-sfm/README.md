@@ -4,9 +4,22 @@
 
 ## Operator masks for a stick-mounted X5
 
-On macOS, `segment_operator.py` uses Apple Vision to find the operator in a paired X5 recording. The crop assumes the grip crosses the bottom center of both sensors. It joins the torso and leg crops for detection, then maps each silhouette back to its own lens. Only the detector sees the joined image.
+`segment_operator.py` finds the operator in a paired X5 recording with either OpenCV or Apple Vision. The crop assumes the grip crosses the bottom center of both sensors. It joins the torso and leg crops for detection, then maps each silhouette back to its own lens. Only the detector sees the joined image.
 
-Run from the SphereDim directory with FFmpeg and the macOS SDK installed. Give the script a fresh output directory and a JSON list of increasing frame numbers. Choose the two video streams from the same recording with synchronized frame indices.
+Run from the SphereDim directory with FFmpeg on the path. Set `recording` to the X5 file with two synchronized video streams. Give the script a fresh output directory and a JSON list of increasing frame numbers.
+
+For Linux, use [PP-HumanSeg from OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/human_segmentation_pphumanseg). The helper downloads the pinned ONNX model outside the checkout and verifies its SHA-256. OpenCV runs the detector on the CPU. It checks the silhouette against a reflected copy and a closer crop to reduce false detections near the operator.
+
+```sh
+work=$(mktemp -d)
+sh scripts/fetch-pphumanseg.sh "$work"
+printf '[0, 9, 18]\n' > "$work/frames.json"
+uv run --no-project --python 3.13 --with numpy==2.2.6 --with opencv-python-headless==4.12.0.88 \
+  tools/native-sfm/segment_operator.py "$recording" "$work/pphumanseg.onnx" "$work/masks" \
+  --backend pphumanseg --frames "$work/frames.json"
+```
+
+For Apple Vision, compile the worker with the macOS SDK and use the default backend.
 
 ```sh
 work=$(mktemp -d)

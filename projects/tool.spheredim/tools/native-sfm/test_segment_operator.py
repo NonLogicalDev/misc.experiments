@@ -2,11 +2,12 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 
-from segment_operator import infer, operator_cutout, project_keep, run, sensor_crops, unpack
+from segment_operator import (infer, infer_pphumanseg, operator_cutout, pairs, pp_scores,
+                              project_keep, run, segmenter, sensor_crops, unpack)
 
 
 class MaskTest(unittest.TestCase):
@@ -52,6 +53,50 @@ class MaskTest(unittest.TestCase):
         self.assertTrue(np.all(narrow <= wide))
         self.assertGreater(wide.sum(), narrow.sum())
         self.assertTrue(set(np.unique(wide)) == {0, 1})
+
+    def test_pphumanseg_normalization_and_foreground(self):
+        strip = np.full((3, 4, 3), [0, 128, 255], np.uint8)
+        net = Mock()
+        masks = np.zeros((1, 2, 192, 192), np.float32)
+        masks[:, 1] = .8
+        net.forward.return_value = masks
+        np.testing.assert_array_equal(pp_scores(net, strip), np.full((3, 4), 204))
+        blob = net.setInput.call_args.args[0]
+        np.testing.assert_allclose(blob[0, :, 0, 0], [1, 1 / 255, -1], atol=1e-6)
+        for bad in [masks[:, :1], masks * np.nan, masks * 2]:
+            net.forward.return_value = bad
+            with self.assertRaises(ValueError):
+                pp_scores(net, strip)
+
+    def test_pphumanseg_crops_remain_in_sensor_coordinates(self):
+        strip = np.zeros((1520, 960, 3), np.uint8)
+        full = np.full(strip.shape[:2], 255, np.uint8)
+        detail = full[200:1320, 120:840].copy()
+        detail[8, 12] = 0
+        flipped = full.copy()
+        flipped[15, 10] = 30
+        with patch("segment_operator.pp_scores", side_effect=[full, detail, flipped]):
+            result = infer_pphumanseg(None, strip)
+        self.assertEqual(result[208, 132], 0)
+        self.assertEqual(result[15, -11], 30)
+        self.assertEqual(result[15, 10], 255)
+
+    def test_portable_backend_rejects_another_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            worker = Path(tmp) / "wrong.onnx"
+            worker.write_bytes(b"incorrect model")
+            with self.assertRaisesRegex(ValueError, "Wrong PP-HumanSeg"):
+                with segmenter(worker, "pphumanseg"):
+                    self.fail("Unexpected model loaded")
+
+    def test_decoder_uses_software_unless_requested(self):
+        with patch("segment_operator.subprocess.Popen") as popen:
+            proc = popen.return_value.__enter__.return_value
+            proc.stdout.read.side_effect = bytes
+            proc.wait.return_value = 0
+            for accel in [None, "videotoolbox"]:
+                self.assertEqual(list(pairs("clip", [1], accel))[0][0], 1)
+                self.assertEqual("-hwaccel" in popen.call_args.args[0], bool(accel))
 
     def test_truncated_result(self):
         proc = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(b'\x01\0\0\0\x01\0\0\0'))
