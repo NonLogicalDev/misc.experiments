@@ -84,6 +84,7 @@ fn export_command(path: &Path, seconds: f64, play: bool) -> io::Result<Command> 
 }
 
 pub enum Event {
+    MotionUnavailable,
     Duration(f64),
     Frame(f64, RgbImage, Matrix),
     /// Single-lens proxy, display-ready BGRA in track rotation.
@@ -264,6 +265,21 @@ fn next_jpeg(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+// Keep the visible stabilization controls and future exports in sync with
+// the decoded pixels when a legacy recording has no usable sensor stream.
+fn available_orientation(
+    source: &Source,
+    requested: Stabilization,
+    tx: &Sender<Event>,
+) -> Stabilization {
+    if !source.has_motion() && matches!(requested.mode, Orientation::Full | Orientation::Horizon) {
+        let _ = tx.send_blocking(Event::MotionUnavailable);
+        Orientation::Stitched.into()
+    } else {
+        requested
+    }
+}
+
 fn photo_frames(
     path: &Path,
     orientation: Stabilization,
@@ -292,6 +308,7 @@ fn photo_frames(
         let path = path.canonicalize()?;
         let source = Source::open(&path)?;
         anyhow::ensure!(!tx.is_closed(), "Photo cancelled");
+        let orientation = available_orientation(&source, orientation, tx);
         let mut full = None;
         source.preview_frames_with(source.side * 2, 0., None, orientation, stitch, |frame| {
             full = Some(frame);
@@ -374,6 +391,7 @@ fn camera_frames(
     if tx.is_closed() {
         return Ok(());
     }
+    let orientation = available_orientation(&source, orientation, tx);
     let width = if orientation.mode == Orientation::Raw {
         source.side * 2
     } else {
@@ -560,6 +578,7 @@ mod tests {
             let mut duration = None;
             loop {
                 match events.recv_blocking().unwrap() {
+                    Event::MotionUnavailable => panic!("expected stabilization"),
                     Event::Duration(value) => duration = Some(value),
                     Event::Error(e) | Event::Warning(e) => panic!("{e}"),
                     Event::Flat(..) => panic!("expected a panorama"),

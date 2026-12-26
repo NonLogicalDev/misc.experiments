@@ -196,7 +196,6 @@ final class Viewport: MTKView {
             else { throw CocoaError(.fileReadCorruptFile) }
         let mapped = try LensTextures(frame, cache: cache)
         video = mapped
-        lenses[22] = mapped.matrix
         self.rotation = rotation
         needsDisplay = true
     }
@@ -281,6 +280,7 @@ final class Viewport: MTKView {
         axes.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 0) }
         if !lenses.isEmpty {
             var params = lenses
+            if let video { params[22] = video.matrix }
             if hasFullPhoto {
                 params[22] = overview ? 1 : 0
                 params += rotation + [Float(drawable.texture.width), Float(drawable.texture.height)]
@@ -291,7 +291,9 @@ final class Viewport: MTKView {
             params.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0) }
         }
         if let video {
-            for (i, texture) in video.textures.enumerated() { encoder.setFragmentTexture(texture, index: i) }
+            // Each lens uses two planes. Swap both bindings together without copying pixels.
+            let swap = lenses[22] == 1 ? 2 : 0
+            for (i, texture) in video.textures.enumerated() { encoder.setFragmentTexture(texture, index: i ^ swap) }
             commands.addCompletedHandler { _ in withExtendedLifetime(video) {} }
         } else if let source {
             encoder.setFragmentTexture(source.texture, index: 0)

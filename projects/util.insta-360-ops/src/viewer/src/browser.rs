@@ -4,7 +4,7 @@ use gpui::{
     img, prelude::*, px, rgb, uniform_list,
 };
 use image::{Frame, RgbaImage};
-use insta360_core::media::poster;
+use insta360_core::{media::poster, pair};
 use std::{
     collections::BTreeMap,
     fs,
@@ -55,6 +55,7 @@ impl Browser {
             let (files, index) = cx
                 .background_executor()
                 .spawn(async move {
+                    let path = paired_front(&path).unwrap_or(path);
                     let files = siblings(&path);
                     let index = files.iter().position(|p| p == &path).unwrap_or(0);
                     (files, index)
@@ -233,6 +234,12 @@ fn proxy(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("lrv"))
 }
 
+// Only collapse a validated X3 pair. Other cameras can use the same suffixes.
+fn paired_front(path: &Path) -> Option<PathBuf> {
+    let [front, rear] = pair::paths(path)?;
+    (rear == path && pair::validate(&front, &rear).is_ok()).then_some(front)
+}
+
 fn siblings(path: &Path) -> Vec<PathBuf> {
     let mut files = vec![path.to_owned()];
     let Ok(entries) = fs::read_dir(path.parent().unwrap_or(Path::new("."))) else {
@@ -257,6 +264,9 @@ fn siblings(path: &Path) -> Vec<PathBuf> {
             })
         };
         if include && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            if originals && paired_front(&candidate).is_some() {
+                continue;
+            }
             files.push(candidate);
         }
     }

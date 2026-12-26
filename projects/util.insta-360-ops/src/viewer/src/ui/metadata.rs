@@ -168,7 +168,10 @@ fn read(path: &Path) -> Vec<Section> {
         );
     }
     let mut sections = Vec::new();
-    let info = media::camera_metadata(path).ok();
+    // Keep file size and track details tied to the selected file. The X3
+    // companion can lack the shot's camera trailer and location entirely.
+    let primary = insta360_core::pair::primary(path);
+    let info = media::camera_metadata(&primary).ok();
     if let Some(info) = &info {
         sections.push(camera(info));
     }
@@ -180,8 +183,8 @@ fn read(path: &Path) -> Vec<Section> {
         Err(_) => file.add("Media tracks", "Unavailable"),
     }
     let mut location = Section::new("Location");
-    let standard = gps::Format::for_path(path).and_then(|f| f.read(&mut File::open(path)?));
-    let camera = gps::CameraTag::read(path).ok();
+    let standard = gps::Format::for_path(&primary).and_then(|f| f.read(&mut File::open(&primary)?));
+    let camera = gps::CameraTag::read(&primary).ok();
     let fix = standard
         .ok()
         .flatten()
@@ -202,7 +205,10 @@ fn read(path: &Path) -> Vec<Section> {
     sections.push(location);
     if let Some(info) = info {
         let mut sensors = Section::new("Camera data");
-        if let Some(n) = info["raw_imu_samples"].as_u64() {
+        if let Some(n) = info["raw_imu_samples"]
+            .as_u64()
+            .or_else(|| info["physical_imu_samples"].as_u64())
+        {
             sensors.add("IMU samples", n);
         }
         if let Some(n) = info["exposure_samples"].as_u64() {

@@ -217,7 +217,7 @@ impl Viewer {
                             this.duration = Some(output.duration);
                             this.seconds = output.pts;
                             this.message = None;
-                            this.quality = "Dual HEVC · Metal".into();
+                            this.quality = "Dual lens · Metal".into();
                         }
                         this.source_width = output.source_width;
                         this.basis = output.basis;
@@ -406,6 +406,9 @@ impl Viewer {
                 if view
                     .update(cx, |this, cx| {
                         match event {
+                            Event::MotionUnavailable => {
+                                this.view.camera.select(Orientation::Stitched);
+                            }
                             Event::Duration(value) => this.duration = Some(value),
                             Event::Flat(seconds, frame) => {
                                 this.seconds = seconds;

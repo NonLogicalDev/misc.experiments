@@ -126,7 +126,9 @@ private final class Renderer {
         close()
         let url = URL(fileURLWithPath: String(cString: path))
         let clip = try Pending.wait { try await Video(url: url) }
-        guard let handle = x5_open(path, &calibration) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let handle = clip.primaryURL.path.withCString({
+            x5_open_video($0, clip.split ? 1 : 0, &calibration)
+        }) else { throw CocoaError(.fileReadCorruptFile) }
         rig = handle
         video = clip
         return clip.duration
@@ -191,7 +193,9 @@ private final class Renderer {
             axes.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 0) }
             calibration.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 1) }
             encoder.setBuffer(flow, offset: 0, index: 3)
-            for (i, texture) in textures.enumerated() { encoder.setTexture(texture, index: i) }
+            // Raw shows file order. For stitching, bind the forward lens first (two planes per lens).
+            let swap = matrix > 0 && orientation != 0 && calibration[22] == 1 ? 2 : 0
+            for (i, texture) in textures.enumerated() { encoder.setTexture(texture, index: i ^ swap) }
             return encoder
         }
         let needsFlow = stitch == 1 && orientation != 0 && matrix != 0 && !flowReady

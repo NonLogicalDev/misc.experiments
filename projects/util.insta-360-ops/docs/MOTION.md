@@ -1,4 +1,4 @@
-# X5 motion and orientation
+# Motion and orientation
 
 The CSV preserves every inertial measurement unit (IMU) sample. The last four columns estimate the camera’s pose from
 the gyroscope and accelerometer. They do not reproduce Insta360 Studio’s stabilization.
@@ -8,13 +8,14 @@ the gyroscope and accelerometer. They do not reproduce Insta360 Studio’s stabi
 | Columns | Meaning |
 | --- | --- |
 | `time_s` | Seconds relative to the first frame, including negative pre-roll and samples after the last frame. |
-| `sensor_us` | Original camera clock in microseconds. This is a device clock, independent of the file date. |
-| `raw_ax` … `raw_gz` | Six signed counts in sensor order. Add 32768 to recover each stored unsigned word. |
+| `sensor_us` | Camera clock converted to microseconds. This is a device clock, independent of the file date. |
+| `raw_ax` … `raw_gz` | Raw recordings only. Six signed counts in sensor order. Add 32768 to recover each stored unsigned word. |
+| `sensor_ax_g` … `sensor_gz_rad_s` | Physical recordings replace the six raw columns with acceleration in g and rotation in radians per second. |
 | `ax_g` … `az_g` | Specific force in units of standard gravity, in camera axes. At rest this points up. |
 | `gx_dps` … `gz_dps` | Measured angular velocity in degrees per second, in camera axes, before estimated bias removal. |
 | `qw,qx,qy,qz` | Scalar-first unit quaternion rotating camera vectors into the level world frame. |
 
-Use a right-handed frame with +X right, +Y up and −Z forward. Forward faces INSV video track 0, or the right-hand
+Use a right-handed frame with +X right, +Y up and −Z forward. Forward faces INSV stream `10`, or the right-hand
 fisheye in a dual-lens INSP image. The camera axes correspond to `[sensor Z, −sensor X, −sensor Y]` for both sensors.
 This convention describes the physical rig. A single-lens MP4 or JPEG may already include cropping or stabilization.
 
@@ -24,12 +25,19 @@ in camera coordinates. It interpolates adjacent quaternions and holds the neares
 
 ## On disk
 
-Trailer record 1 holds protobuf fields. The decoder checks field 2 for `Insta360 X5` and field 62 for raw samples.
-Record 3 repeats a 20-byte little-endian structure with a 64-bit timestamp, then six unsigned 16-bit words for
-accelerometer X/Y/Z and gyroscope X/Y/Z. A count of 32768 represents zero. Nested fields 65.1 and 65.2 give the
-full-scale ranges. On this card they were 32 g and 2000 °/s. Multiply signed counts by the range divided by 32768.
+Trailer record 1 holds protobuf fields. Field 2 identifies the camera. The X3 and X4 readers require `offset_v3`
+and assume the same sensor axes as X5. This assumption needs verification against real recordings.
 
-Field 24 gives the first frame’s timestamp in microseconds. When field 29 is set, field 28 gives an additional
+For raw data (field 62 set to 1), record 3 repeats a 20-byte little-endian structure with a 64-bit microsecond
+timestamp and six unsigned 16-bit words for accelerometer X/Y/Z and gyroscope X/Y/Z. A count of 32768 represents
+zero. Fields 65.1 and 65.2 give the full-scale ranges, 32 g and 2000 °/s on the X5 card. Multiply signed counts
+by the range divided by 32768.
+
+When field 62 is absent or zero, each 56-byte record holds a 64-bit millisecond timestamp and six little-endian
+doubles in g and radians per second. The decoder converts the IMU, first-frame and exposure clocks to microseconds.
+Record length alone is ambiguous because 280 bytes can hold either 14 raw samples or five physical samples.
+
+Field 24 gives the first frame’s timestamp in the same clock as the IMU. When field 29 is set, field 28 gives an
 offset in milliseconds. The decoder uses `time_s = (sensor_us − field_24) / 1e6 − offset_ms / 1000`.
 Videos on this card declared 1.6 ms and photos omitted the offset. Many videos had 23 exposure entries in record 4
 before the first displayed frame. The decoder uses the timestamp rather than assuming a fixed pre-roll length.

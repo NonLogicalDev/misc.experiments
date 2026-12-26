@@ -1,7 +1,7 @@
-//! X5 inertial samples and an offline camera-to-world orientation estimate.
+//! X3, X4 and X5 inertial samples and an offline camera-to-world orientation estimate.
 //! See docs/MOTION.md for clock, axis, and filtering conventions.
 use crate::trailer::{Trailer, Value, fields};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use std::{
     array::from_fn,
     io::{BufWriter, Write},
@@ -159,28 +159,73 @@ impl Q {
 
 struct Sample {
     us: u64,
-    counts: [i16; 6],
+    sensor: [f64; 6],
     pose: Q,
 }
 
+// See telemetry-parser/src/insta360/{record.rs,mod.rs}: is_raw_gyro
+// selects both the record layout and the unit of the camera clock.
+// Never infer the layout from length: 280 bytes is valid for either.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum ImuFormat {
+    Counts,
+    Physical,
+}
+
+impl ImuFormat {
+    pub(crate) fn read(meta: &[(u32, Value<'_>)]) -> Result<Self> {
+        match meta.iter().find(|v| v.0 == 62).map(|v| v.1) {
+            Some(Value::Varint(1)) => Ok(Self::Counts),
+            None | Some(Value::Varint(0)) => Ok(Self::Physical),
+            _ => bail!("invalid is_raw_gyro flag"),
+        }
+    }
+
+    pub(crate) fn micros(self, stamp: u64) -> Result<u64> {
+        match self {
+            Self::Counts => Ok(stamp),
+            Self::Physical => stamp.checked_mul(1000).context("IMU timestamp overflow"),
+        }
+    }
+}
+
 struct Config {
+    format: ImuFormat,
     origin_us: f64,
-    g_per_count: f64,
-    dps_per_count: f64,
+    g_per_unit: f64,
+    dps_per_unit: f64,
 }
 
 impl Config {
     fn read(bytes: &[u8]) -> Result<Self> {
         let meta = fields(bytes)?;
         let get = |id| meta.iter().find(|f| f.0 == id).map(|f| f.1);
-        ensure!(
-            get(2) == Some(Value::Bytes(b"Insta360 X5")),
-            "unsupported IMU axis convention (expected Insta360 X5)"
-        );
-        ensure!(
-            get(62) == Some(Value::Varint(1)),
-            "expected raw X5 inertial data"
-        );
+        // telemetry-parser/src/insta360/mod.rs groups v3 X3/X4/X5
+        // bodies under one IMU convention. Earlier layouts use another
+        // orientation table, so do not extend the X5 mapping to those.
+        match get(2) {
+            Some(Value::Bytes(b"Insta360 X5")) => {}
+            Some(Value::Bytes(b"Insta360 X3" | b"Insta360 X4")) => {
+                let Some(Value::Bytes(data)) = get(54) else {
+                    bail!("X3/X4 IMU requires offset_v3 calibration")
+                };
+                let fields = std::str::from_utf8(data)?
+                    .split('_')
+                    .take(41)
+                    .collect::<Vec<_>>();
+                ensure!(
+                    matches!(
+                        (fields.first().copied(), fields.len()),
+                        (Some("1"), 21) | (Some("2"), 40)
+                    ) && fields
+                        .iter()
+                        .all(|n| n.parse::<f64>().is_ok_and(f64::is_finite)),
+                    "invalid X3/X4 offset_v3 calibration"
+                );
+            }
+            _ => bail!("unsupported IMU axis convention (expected Insta360 X3, X4 or X5)"),
+        }
+        let format = ImuFormat::read(&meta)?;
         let Some(Value::Varint(start)) = get(24) else {
             bail!("missing first-frame timestamp")
         };
@@ -193,6 +238,15 @@ impl Config {
             offset_ms.is_finite() && offset_ms.abs() <= 1000.,
             "invalid IMU time offset"
         );
+        let origin_us = format.micros(start)? as f64 + offset_ms * 1000.;
+        if format == ImuFormat::Physical {
+            return Ok(Self {
+                format,
+                origin_us,
+                g_per_unit: 1.,
+                dps_per_unit: 1f64.to_degrees(),
+            });
+        }
         let Some(Value::Bytes(bytes)) = get(65) else {
             bail!("missing IMU scales")
         };
@@ -204,18 +258,21 @@ impl Config {
             Ok(*n as f64 / 32768.)
         };
         Ok(Self {
-            origin_us: start as f64 + offset_ms * 1000.,
-            g_per_count: scale(1)?,
-            dps_per_count: scale(2)?,
+            format,
+            origin_us,
+            g_per_unit: scale(1)?,
+            dps_per_unit: scale(2)?,
         })
     }
 
-    // The image looks along -Z, with positive X right and positive Y up.
+    // Nominal rig axes with the same forward lens as our X5 stitcher:
+    // -Z forward, +X right, +Y up. This is a body-axis conversion, not
+    // a correction for each individual camera's lens mounting error.
     fn values(&self, s: &Sample) -> (V, V) {
-        let [a, b, c, x, y, z] = s.counts.map(f64::from);
+        let [a, b, c, x, y, z] = s.sensor;
         (
-            [c, -a, -b].map(|v| v * self.g_per_count),
-            [z, -x, -y].map(|v| v * self.dps_per_count),
+            [c, -a, -b].map(|v| v * self.g_per_unit),
+            [z, -x, -y].map(|v| v * self.dps_per_unit),
         )
     }
 }
@@ -235,28 +292,47 @@ pub fn load(path: &Path) -> Result<Motion> {
 
 impl Motion {
     fn decode(cfg: Config, bytes: &[u8]) -> Result<Self> {
+        let stride = match cfg.format {
+            ImuFormat::Counts => 20,
+            ImuFormat::Physical => 56,
+        };
         ensure!(
-            !bytes.is_empty() && bytes.len().is_multiple_of(20),
-            "empty or partial raw X5 IMU record"
+            !bytes.is_empty() && bytes.len().is_multiple_of(stride),
+            "empty or partial {stride}-byte IMU record"
         );
-        let mut samples = Vec::with_capacity(bytes.len() / 20);
+        let mut samples = Vec::with_capacity(bytes.len() / stride);
         let mut prev = None;
-        for row in bytes.chunks_exact(20) {
-            let us = u64::from_le_bytes(row[..8].try_into()?);
+        for row in bytes.chunks_exact(stride) {
+            let us = cfg
+                .format
+                .micros(u64::from_le_bytes(row[..8].try_into()?))?;
             if let Some(last) = prev {
                 ensure!(
                     us > last && us - last <= 10_000,
-                    "discontinuous X5 IMU clock at {us} µs"
+                    "discontinuous IMU clock at {us} µs"
                 );
             }
             prev = Some(us);
-            let counts = from_fn(|i| {
-                let n = u16::from_le_bytes([row[8 + 2 * i], row[9 + 2 * i]]);
-                (i32::from(n) - 32768) as i16
-            });
+            let sensor = match cfg.format {
+                ImuFormat::Counts => from_fn(|i| {
+                    let n = u16::from_le_bytes([row[8 + 2 * i], row[9 + 2 * i]]);
+                    f64::from(n) - 32768.
+                }),
+                ImuFormat::Physical => {
+                    let mut values = [0.; 6];
+                    for (v, channel) in values.iter_mut().zip(row[8..].chunks_exact(8)) {
+                        *v = f64::from_le_bytes(channel.try_into()?);
+                        ensure!(
+                            v.is_finite() && v.abs() <= 65535.,
+                            "invalid floating IMU sample at {us} µs"
+                        );
+                    }
+                    values
+                }
+            };
             samples.push(Sample {
                 us,
-                counts,
+                sensor,
                 pose: Q::ID,
             });
         }
@@ -323,10 +399,7 @@ impl Motion {
             last = sample.us;
             previous = w;
         }
-        ensure!(
-            norm(sum) > 1e-6,
-            "cannot infer up from the X5 accelerometer"
-        );
+        ensure!(norm(sum) > 1e-6, "cannot infer up from the accelerometer");
         let mut correction = Q::level(sum);
         last = first;
         for s in &mut self.samples {
@@ -381,13 +454,19 @@ impl Motion {
 
     pub fn csv(&self, out: impl Write) -> Result<()> {
         let mut out = BufWriter::new(out);
+        let columns = match self.cfg.format {
+            ImuFormat::Counts => "raw_ax,raw_ay,raw_az,raw_gx,raw_gy,raw_gz",
+            ImuFormat::Physical => {
+                "sensor_ax_g,sensor_ay_g,sensor_az_g,sensor_gx_rad_s,sensor_gy_rad_s,sensor_gz_rad_s"
+            }
+        };
         writeln!(
             out,
-            "time_s,sensor_us,raw_ax,raw_ay,raw_az,raw_gx,raw_gy,raw_gz,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,qw,qx,qy,qz"
+            "time_s,sensor_us,{columns},ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,qw,qx,qy,qz"
         )?;
         for s in &self.samples {
             let t = (s.us as f64 - self.cfg.origin_us) * 1e-6;
-            let [a, b, c, d, e, f] = s.counts;
+            let [a, b, c, d, e, f] = s.sensor;
             let ([ax, ay, az], [gx, gy, gz]) = self.cfg.values(s);
             let [w, x, y, z] = s.pose.0;
             writeln!(
@@ -407,9 +486,10 @@ mod tests {
 
     fn config() -> Config {
         Config {
+            format: ImuFormat::Counts,
             origin_us: 0.,
-            g_per_count: 1. / 1024.,
-            dps_per_count: 2000. / 32768.,
+            g_per_unit: 1. / 1024.,
+            dps_per_unit: 2000. / 32768.,
         }
     }
 
@@ -548,6 +628,73 @@ mod tests {
         }
     }
 
+    fn v3_meta(model: u8) -> Vec<u8> {
+        let mut meta = b"\x12\x0bInsta360 X".to_vec();
+        meta.push(model);
+        // Synthetic two-lens v3 layout. The clock starts at 100 device ticks.
+        let calibration = format!("2{}{}", "_1".repeat(38), "_3");
+        meta.extend([0xc0, 1, 100, 0xb2, 3, calibration.len() as u8]);
+        meta.extend(calibration.bytes());
+        meta.extend([0xe8, 1, 1, 0xe1, 1]);
+        meta.extend(1.6f64.to_le_bytes());
+        meta
+    }
+
+    #[test]
+    fn v3_raw_models_use_declared_ranges_and_require_a_known_axis_family() {
+        for model in *b"34" {
+            let mut meta = v3_meta(model);
+            meta.extend([0xf0, 3, 1]);
+            assert!(Config::read(&meta).is_err()); // no invented sensor ranges
+            meta.extend([0x8a, 4, 5, 8, 16, 16, 0xd0, 0x0f]);
+            let cfg = Config::read(&meta).unwrap();
+            assert_eq!(cfg.origin_us, 1700.);
+            let m = Motion::decode(cfg, &row(1700, [-2048, 0, 0, 16384, 0, -32768])).unwrap();
+            assert_eq!(
+                m.cfg.values(&m.samples[0]),
+                ([0., 1., 0.], [-2000., -1000., 0.])
+            );
+            meta[16] = 0xba; // no offset_v3
+            assert!(Config::read(&meta).is_err());
+        }
+        assert!(Config::read(&v3_meta(b'9')).is_err());
+    }
+
+    #[test]
+    fn floating_imu_preserves_physical_channels_and_converts_clock_and_rates() {
+        let meta = v3_meta(b'3');
+        let cfg = Config::read(&meta).unwrap();
+        assert_eq!(cfg.origin_us, 101600.);
+        // Five rows (280 bytes) also divide into fourteen 20-byte rows.
+        let mut rows = Vec::new();
+        for t in 100_u64..105 {
+            rows.extend(t.to_le_bytes());
+            for value in [-1., 0., 0., -std::f64::consts::FRAC_PI_2, 0., 0.] {
+                rows.extend(value.to_le_bytes());
+            }
+        }
+        let m = Motion::decode(cfg, &rows).unwrap();
+        assert_eq!(m.samples.len(), 5);
+        assert_eq!(m.cfg.values(&m.samples[0]), ([0., 1., 0.], [0., 90., 0.]));
+        close(m.rotation(0.002), sampling(0.18, 0., 0.));
+        let mut csv = Vec::new();
+        m.csv(&mut csv).unwrap();
+        let csv = String::from_utf8(csv).unwrap();
+        assert!(csv.contains("sensor_gx_rad_s"));
+        assert!(
+            csv.lines()
+                .nth(1)
+                .unwrap()
+                .starts_with("-0.001600000,100000,-1,0,0,")
+        );
+        let mut explicit = meta.clone();
+        explicit.extend([0xf0, 3, 0]);
+        assert_eq!(Config::read(&explicit).unwrap().format, ImuFormat::Physical);
+        rows[8..16].copy_from_slice(&f64::NAN.to_le_bytes());
+        assert!(Motion::decode(Config::read(&meta).unwrap(), &rows).is_err());
+        assert!(Motion::decode(Config::read(&meta).unwrap(), &rows[1..]).is_err());
+    }
+
     #[test]
     fn field_clock_scales_and_csv() {
         // X5, start 100 µs, raw IMU, range 32 g / 2000 dps, 1.6 ms offset.
@@ -593,7 +740,7 @@ mod tests {
     fn yaw_is_relative_to_first_frame_and_inverse_for_sampling() {
         let mut cfg = config();
         cfg.origin_us = 100_000.;
-        cfg.dps_per_count = 1.;
+        cfg.dps_per_unit = 1.;
         let bytes: Vec<_> = (0..=1100)
             .flat_map(|i| row(i * 1000, [-1024, 0, 0, -90, 0, 0]))
             .collect();
@@ -613,7 +760,7 @@ mod tests {
             .collect();
         let m = Motion::decode(config(), &bytes).unwrap();
         assert_eq!(m.pose(2.).0, Q::ID.0);
-        assert_eq!(&m.samples[2000].counts[3..], &[5, -3, 2]);
+        assert_eq!(&m.samples[2000].sensor[3..], &[5., -3., 2.]);
     }
 
     #[test]

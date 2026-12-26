@@ -68,8 +68,23 @@ Use a different output directory for a retry. The CLI continues the batch and ex
 | `metadata.json` | Output settings, input tracks, trailer directory and selected decoded camera metadata. |
 
 The default export compensates for roll, pitch and heading changes. Use `--horizon-locked` to keep horizontal turns
-or `--camera-frame` to stitch without orientation correction. All three export the original pose in CSV sidecars.
-Applying the pose twice would overcorrect the view.
+or `--camera-frame` to stitch without orientation correction. All three preserve the original pose in CSV sidecars
+when available. Applying the pose twice would overcorrect the view.
+
+### X3 and X4 originals
+
+X4 footage needs both square video tracks in one INSV. For an X3 pair, keep both files together and pass either
+filename to `export`. A wildcard that includes both files exports the shot once under the `_00_` name. Use the
+`_00_` file for `inspect`, `extract` and `motion` because the companion may have no camera metadata.
+
+If the camera recorded usable calibration but motion or exposure data is unavailable, export without stabilization.
+The CLI records the reason in `metadata.json` and omits both CSV files.
+
+```sh
+just insta360 export --camera-frame --out panoramas VID_20240102_123456_00_007.insv
+```
+
+X3 and X4 support is experimental. Verify a short clip before processing a folder.
 
 Use `export --stitch` to choose how the lenses meet. The default is `feather`. Other choices are `optical-flow`,
 `hard-cut`, `no-fill` and `no-fill-soft`. The last two leave a black strip with sharp or softened edges.
@@ -77,7 +92,7 @@ See [Compare seams](../src/viewer/README.md#compare-seams) for examples of when 
 
 On macOS, `--hardware` uses VideoToolbox for HEVC video decoding and encoding. Both paths stitch on the CPU.
 Hardware startup costs can outweigh the speedup on short clips. Photo exports are unchanged.
-See [motion and timing](MOTION.md) for coordinates and [the X5 format notes](FORMAT.md) for calibration.
+See [motion and timing](MOTION.md) for coordinates and [the format notes](FORMAT.md) for calibration.
 
 These commands write to stdout. Redirections use the calling shell's directory. Binary records can contain device
 identifiers and location data. Keep originals for future processing.
@@ -94,8 +109,8 @@ Use `stream` to pipe stitched motion JPEG to another program.
 
 ## Scope and quality
 
-- Stitching targets the sampled X5 dual-track HEVC videos and dual-fisheye JPEG photos. Use `inspect`, `extract`
-  and `motion` on the camera's ordinary MP4, JPEG and LRV files. They are not additional stitch inputs.
+- Stitching accepts [these layouts](../README.md#camera-compatibility) with AVC or HEVC lens tracks or dual-fisheye
+  JPEG photos. Use `inspect`, `extract` and `motion` for ordinary MP4, JPEG and LRV files with compatible metadata.
 - The fixed overlap can show ghosting, particularly near hands, close objects, the tripod and unequal lens exposures.
   Optical Flow estimates local shifts independently for each frame and can flicker. The renderer uses 8-bit color
   and omits HDR fusion and rolling shutter correction.
@@ -105,7 +120,7 @@ Use `stream` to pipe stitched motion JPEG to another program.
 ## Project layout
 
 The [Cargo workspace](../Cargo.toml) builds three tools against [`insta360-core`](../src/core/src/lib.rs). The shared crate
-reads X5 trailers and sensor data, aligns motion to exposures, calibrates the lenses and renders panoramas.
+reads v3 trailers and sensor data, aligns motion to exposures, calibrates the lenses and renders panoramas.
 
 | Directory | Responsibility |
 | --- | --- |

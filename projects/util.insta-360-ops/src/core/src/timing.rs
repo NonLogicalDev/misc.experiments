@@ -1,7 +1,7 @@
 //! Match the sensor clock to the encoded frame sequence. Split recordings can have
 //! hundreds of extra exposure rows before their first displayed frame.
 use crate::{
-    motion::Motion,
+    motion::{ImuFormat, Motion},
     trailer::{Value, fields},
 };
 use anyhow::{Context, Result, ensure};
@@ -37,13 +37,16 @@ impl Timeline {
     }
 
     fn read(meta: &[u8], exposures: &[u8], count: Option<usize>, fps: f64) -> Result<Self> {
-        let start = fields(meta)?
+        let meta = fields(meta)?;
+        let format = ImuFormat::read(&meta)?;
+        let start = meta
             .iter()
             .find_map(|v| match v {
                 (24, Value::Varint(t)) => Some(*t),
                 _ => None,
             })
             .context("missing first-frame timestamp")?;
+        let start = format.micros(start)?;
         let mut rows = Vec::new();
         if !exposures.is_empty() {
             ensure!(
@@ -51,7 +54,7 @@ impl Timeline {
                 "partial exposure record"
             );
             for chunk in exposures.chunks_exact(16) {
-                let t = u64::from_le_bytes(chunk[..8].try_into()?);
+                let t = format.micros(u64::from_le_bytes(chunk[..8].try_into()?))?;
                 if rows.is_empty() && t != start {
                     continue;
                 }
@@ -116,13 +119,30 @@ impl Timeline {
 mod tests {
     use super::*;
     #[test]
+    fn physical_imu_and_exposure_timestamps_share_a_millisecond_clock() {
+        let meta = [192, 1, 100, 0xf0, 3, 0];
+        let mut rows = vec![];
+        for stamp in [60_u64, 100, 140, 180] {
+            rows.extend(stamp.to_le_bytes());
+            rows.extend(0.005f64.to_le_bytes());
+        }
+        let timeline = Timeline::for_preview(&meta, &rows).unwrap();
+        assert_eq!(timeline.start, 100000);
+        assert_eq!(timeline.rows[1], (140000, 0.005));
+        assert_eq!(timeline.fps, 25.);
+        assert!((timeline.preview_time(0.08) - 0.08).abs() < 1e-10);
+        rows[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(Timeline::for_preview(&meta, &rows).is_err());
+    }
+
+    #[test]
     fn skip_preroll_and_use_the_measured_clock() {
         let mut b = vec![];
         for t in [1u64, 2, 10, 33376, 66743, 100109] {
             b.extend(t.to_le_bytes());
             b.extend(0.001f64.to_le_bytes());
         }
-        let meta = [192, 1, 10];
+        let meta = [192, 1, 10, 0xf0, 3, 1];
         let preview = Timeline::for_preview(&meta, &b).unwrap();
         assert_eq!(preview.fps, 30_000. / 1001.);
         assert!((preview.preview_time(0.1) - 0.100099).abs() < 1e-9);

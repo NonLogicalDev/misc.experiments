@@ -1,6 +1,6 @@
 use crate::{
     motion::{self, Orientation, Stabilization},
-    spherical,
+    pair, spherical,
     stitch::{Rig, Stitch},
     trailer::{Trailer, Value, fields},
 };
@@ -83,6 +83,8 @@ pub fn camera_metadata(path: &Path) -> Result<Json> {
     }
     let mut preview = Json::Null;
     let mut samples = Json::Null;
+    let mut physical = Json::Null;
+    let format = motion::ImuFormat::read(&fields(&bytes)?).ok();
     let mut exposures = Json::Null;
     for record in &trailer.records {
         match record.id {
@@ -97,9 +99,14 @@ pub fn camera_metadata(path: &Path) -> Result<Json> {
                 preview = json!({"width":width,"height":height,"format":"nv12"});
             }
             3 if record.length.is_multiple_of(20)
-                && fields(&bytes)?.contains(&(62, Value::Varint(1))) =>
+                && matches!(format, Some(motion::ImuFormat::Counts)) =>
             {
                 samples = json!(record.length / 20);
+            }
+            3 if record.length.is_multiple_of(56)
+                && matches!(format, Some(motion::ImuFormat::Physical)) =>
+            {
+                physical = json!(record.length / 56);
             }
             4 if record.length.is_multiple_of(16) => exposures = json!(record.length / 16),
             _ => {}
@@ -107,7 +114,8 @@ pub fn camera_metadata(path: &Path) -> Result<Json> {
     }
     Ok(json!({
         "trailer":trailer, "metadata":metadata,
-        "preview":preview,"raw_imu_samples":samples,"exposure_samples":exposures
+        "preview":preview,"raw_imu_samples":samples,"physical_imu_samples":physical,
+        "exposure_samples":exposures
     }))
 }
 
@@ -124,7 +132,8 @@ fn jpeg(rgb: &[u8], width: usize, quality: u8) -> Result<Vec<u8>> {
 /// Decode the embedded equirectangular NV12 poster without running FFmpeg.
 pub fn poster(path: &Path, width: usize) -> Result<RgbImage> {
     ensure!(width >= 2, "invalid poster width");
-    let b = Trailer::read(path)?.payload(path, 2)?;
+    let primary = pair::primary(path);
+    let b = Trailer::read(&primary)?.payload(&primary, 2)?;
     ensure!(b.len() >= 40, "truncated preview");
     let u32_at = |offset| u32::from_le_bytes(b[offset..offset + 4].try_into().unwrap()) as usize;
     let (w, h) = (u32_at(16), u32_at(20));
@@ -138,7 +147,7 @@ pub fn poster(path: &Path, width: usize) -> Result<RgbImage> {
             && w == 2 * h
             && h % 2 == 0
             && b.len() == 40 + w * h * 3 / 2,
-        "expected an X5 panorama preview"
+        "expected a 2:1 NV12 panorama preview"
     );
     let nv12 = &b[40..];
     let mut rgb = vec![0; w * h * 3];
@@ -307,6 +316,7 @@ pub fn export_with_options(
     );
     let file = path.canonicalize()?;
     let mut source = Source::open(&file)?;
+    source.check_orientation(correction.mode)?;
     source.hardware = hardware && !source.photo;
     source.adjustments = adjustments;
     ensure!(
@@ -315,7 +325,7 @@ pub fn export_with_options(
     );
     let width = width.unwrap_or(source.side * 2);
     check_width(width)?;
-    let dir = parent.join(file.file_stem().context("missing file name")?);
+    let dir = parent.join(source.path.file_stem().context("missing file name")?);
     fs::create_dir_all(parent)?;
     fs::create_dir(&dir)
         .with_context(|| format!("cannot create {} (never overwrite)", dir.display()))?;
@@ -341,84 +351,178 @@ fn check_width(width: usize) -> Result<()> {
     Ok(())
 }
 
-pub struct Source<'a> {
-    path: &'a Path,
+fn video_tracks(streams: &Json) -> Result<Vec<&Json>> {
+    Ok(streams
+        .as_array()
+        .context("missing streams")?
+        .iter()
+        .filter(|s| s["codec_type"] == "video")
+        .collect())
+}
+
+fn check_tracks(front: &Json, back: &Json, split: bool) -> Result<(String, f64, usize)> {
+    let side = front["height"].as_u64().context("missing dimensions")?;
+    ensure!(
+        (64..=8192).contains(&side)
+            && front["width"] == side
+            && back["width"] == side
+            && back["height"] == side,
+        "expected two equal square lens tracks"
+    );
+    ensure!(
+        matches!(front["codec_name"].as_str(), Some("hevc" | "h264"))
+            && front["codec_name"] == back["codec_name"],
+        "expected matching AVC or HEVC lens tracks"
+    );
+    let rate = front["r_frame_rate"]
+        .as_str()
+        .context("missing frame rate")?;
+    let (n, d) = rate.split_once('/').context("invalid frame rate")?;
+    let fps = n.parse::<f64>()? / d.parse::<f64>()?;
+    ensure!(
+        fps.is_finite() && fps > 0. && front["r_frame_rate"] == back["r_frame_rate"],
+        "mismatched or invalid lens frame rates"
+    );
+    let count: usize = front["nb_frames"]
+        .as_str()
+        .context("missing frame count")?
+        .parse()?;
+    ensure!(
+        count > 0 && front["nb_frames"] == back["nb_frames"],
+        "mismatched or empty lens frame counts"
+    );
+    if split {
+        let seconds = |s: &Json| -> Result<f64> {
+            Ok(s["duration"]
+                .as_str()
+                .context("missing X3 lens duration")?
+                .parse()?)
+        };
+        let (a, b) = (seconds(front)?, seconds(back)?);
+        ensure!(
+            a > 0. && b > 0. && (a - b).abs() < 0.5 / fps,
+            "mismatched X3 lens durations ({a} vs {b} seconds)"
+        );
+    }
+    Ok((rate.to_owned(), fps, count))
+}
+
+pub struct Source {
+    path: PathBuf,
+    companion: Option<PathBuf>,
     rig: Rig,
-    motion: motion::Motion,
+    sensors: Result<(motion::Motion, crate::timing::Timeline), String>,
     photo: bool,
     hardware: bool,
     adjustments: crate::color::Adjustments,
     pub side: usize,
     rate: String,
-    timeline: crate::timing::Timeline,
+    duration: f64,
     count: usize,
 }
-impl<'a> Source<'a> {
-    pub fn open(path: &'a Path) -> Result<Self> {
-        let streams = probe(path)?;
-        let video: Vec<_> = streams
-            .as_array()
-            .context("missing streams")?
-            .iter()
-            .filter(|s| s["codec_type"] == "video")
-            .collect();
+
+impl Source {
+    pub fn open(selected: &Path) -> Result<Self> {
+        let path = pair::primary(selected);
+        ensure!(path.is_file(), "missing camera file {}", path.display());
+        if let Some([front, rear]) = pair::paths(selected)
+            && selected == rear
+            && !front.is_file()
+            && Trailer::read(selected).is_err()
+        {
+            bail!("missing X3 primary lens file {}", front.display());
+        }
+        let streams = probe(&path)?;
+        let video = video_tracks(&streams)?;
         let first = *video.first().context("no visual stream")?;
         let side = first["height"].as_u64().context("missing dimensions")? as usize;
         ensure!((64..=8192).contains(&side), "unsupported lens dimensions");
         let photo =
             video.len() == 1 && first["codec_name"] == "mjpeg" && first["width"] == 2 * side;
-        let trailer = Trailer::read(path)?;
-        let meta = trailer.payload(path, 1)?;
-        let mut rate = String::new();
-        let mut fps = 1.;
-        let mut count = 1;
-        if !photo {
+        let trailer = Trailer::read(&path)?;
+        let meta = trailer.payload(&path, 1)?;
+        let x3 = pair::is_x3(&meta)?;
+        let x4 = fields(&meta)?.contains(&(2, Value::Bytes(b"Insta360 X4")));
+        let mut companion = None;
+        let (rate, fps, count) = if photo {
+            (String::new(), 1., 1)
+        } else if x3 {
             ensure!(
-                video.len() == 2
-                    && video.iter().all(|v| v["codec_name"] == "hevc"
-                        && v["width"] == side
-                        && v["height"] == side
-                        && v["r_frame_rate"] == first["r_frame_rate"]
-                        && v["nb_frames"] == first["nb_frames"]),
-                "expected matched dual HEVC tracks or a dual-fisheye JPEG"
+                video.len() == 1 && first["width"] == side,
+                "unsupported X3 layout: expected one square lens track per INSV file"
+            );
+            let [_, other] =
+                pair::paths(&path).context("expected X3 _00_ and _10_ INSV filenames")?;
+            pair::validate(&path, &other)?;
+            let streams =
+                probe(&other).with_context(|| format!("probe X3 companion {}", other.display()))?;
+            let rear = video_tracks(&streams)?;
+            ensure!(rear.len() == 1, "expected one X3 rear lens track");
+            companion = Some(other);
+            check_tracks(first, rear[0], true)?
+        } else {
+            ensure!(
+                selected == path,
+                "selected rear file does not match a split X3 recording"
             );
             ensure!(
-                fields(&meta)?.contains(&(80, Value::Varint(1))),
+                video.len() == 2,
+                "expected two lens tracks or a dual-fisheye JPEG"
+            );
+            // Decode in container order. Rig maps each track to its optical axis.
+            let metadata = fields(&meta)?;
+            ensure!(
+                metadata.contains(&(80, Value::Varint(1)))
+                    || (x4 && metadata.contains(&(80, Value::Varint(2)))),
                 "unsupported lens order"
             );
-            rate = first["r_frame_rate"]
-                .as_str()
-                .context("no frame rate")?
-                .to_string();
-            let (n, d) = rate.split_once('/').context("invalid frame rate")?;
-            fps = n.parse::<f64>()? / d.parse::<f64>()?;
-            ensure!(fps.is_finite() && fps > 0., "invalid frame rate");
-            count = first["nb_frames"]
-                .as_str()
-                .context("no frame count")?
-                .parse()?;
-        }
+            check_tracks(first, video[1], false)?
+        };
+        let rig = Rig::new(&meta, photo)?;
+        let sensors = (|| -> Result<_> {
+            let exposures = if photo {
+                vec![]
+            } else {
+                trailer.payload(&path, 4)?
+            };
+            let timeline = crate::timing::Timeline::new(&meta, &exposures, count, fps)?;
+            Ok((motion::load(&path)?, timeline))
+        })();
+        let sensors = match sensors {
+            Ok(data) => Ok(data),
+            Err(e) if x3 || x4 => Err(format!("{e:#}")),
+            Err(e) => return Err(e),
+        };
         Ok(Self {
             path,
-            rig: Rig::new(&meta, photo)?,
-            motion: motion::load(path)?,
+            companion,
+            rig,
+            sensors,
             photo,
             hardware: false,
             adjustments: Default::default(),
             side,
             rate,
-            timeline: crate::timing::Timeline::new(
-                &meta,
-                &if photo {
-                    vec![]
-                } else {
-                    trailer.payload(path, 4)?
-                },
-                count,
-                fps,
-            )?,
             count,
+            duration: if photo { 0. } else { count as f64 / fps },
         })
+    }
+
+    pub fn duration(&self) -> f64 {
+        self.duration
+    }
+
+    pub fn has_motion(&self) -> bool {
+        self.sensors.is_ok()
+    }
+
+    fn check_orientation(&self, mode: Orientation) -> Result<()> {
+        if let Err(reason) = &self.sensors
+            && matches!(mode, Orientation::Horizon | Orientation::Full)
+        {
+            bail!("Motion unavailable ({reason}). Use Stitched or export with --camera-frame");
+        }
+        Ok(())
     }
 
     fn decode(
@@ -430,24 +534,33 @@ impl<'a> Source<'a> {
         mut callback: impl FnMut(usize, &[u8]) -> Result<()>,
     ) -> Result<usize> {
         let mut cmd = ffmpeg();
-        if start > 0. {
-            cmd.arg("-ss").arg(start.to_string());
+        // FFmpeg input options reset after each -i. Seek both X3 lenses to
+        // the same time and never apply a track transform to either one.
+        for input in std::iter::once(&self.path).chain(self.companion.iter()) {
+            if start > 0. {
+                cmd.arg("-ss").arg(start.to_string());
+            }
+            if self.photo {
+                cmd.args(["-f", "jpeg_pipe"]);
+            } else if self.hardware {
+                cmd.args(["-hwaccel", "videotoolbox"]);
+            }
+            cmd.args(["-noautorotate", "-protocol_whitelist", "file,pipe", "-i"])
+                .arg(input);
         }
-        if self.photo {
-            cmd.args(["-f", "jpeg_pipe"]);
-        } else if self.hardware {
-            cmd.args(["-hwaccel", "videotoolbox"]);
-        }
-        cmd.args(["-noautorotate", "-protocol_whitelist", "file,pipe", "-i"])
-            .arg(self.path);
         let scale = format!("scale={}:{}:flags=bilinear", side * 2, side);
         if self.photo {
             cmd.args(["-vf", &scale]);
         } else {
             let rate = fps.map(|f| format!("fps={f},")).unwrap_or_default();
+            let back = if self.companion.is_some() {
+                "1:v:0"
+            } else {
+                "0:v:1"
+            };
             cmd.args([
                 "-filter_complex",
-                &format!("[0:v:0][0:v:1]hstack=shortest=1,{rate}{scale}"),
+                &format!("[0:v:0][{back}]hstack=shortest=1,{rate}{scale}"),
             ]);
         }
         if single {
@@ -481,18 +594,25 @@ impl<'a> Source<'a> {
         &self,
         src: &[u8],
         width: usize,
-        seconds: f64,
+        index: usize,
         correction: Stabilization,
         stitch: Stitch,
     ) -> Vec<u8> {
-        let rotation = correction.apply(self.motion.rotation(seconds));
+        let rotation = correction.apply(self.rotation(|timeline| timeline.seconds(index)));
         let mut rgb = self.rig.render_with(src, width, rotation, stitch);
         self.adjustments.apply_rgb(&mut rgb);
         rgb
     }
+    fn rotation(&self, time: impl FnOnce(&crate::timing::Timeline) -> f64) -> [[f64; 3]; 3] {
+        match &self.sensors {
+            Ok((motion, timeline)) => motion.rotation(time(timeline)),
+            Err(_) => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+        }
+    }
+
     /// World-to-camera rotation at the same presentation time used by preview_frames_with.
     pub fn preview_rotation(&self, pts: f64) -> [[f64; 3]; 3] {
-        self.motion.rotation(self.timeline.preview_time(pts))
+        self.rotation(|timeline| timeline.preview_time(pts))
     }
     /// Deliver a single frame or a sequence of owned RGB panoramas. Returning
     /// an error from the consumer stops decoding and reaps FFmpeg.
@@ -540,6 +660,7 @@ impl<'a> Source<'a> {
             "cannot play or seek a photo"
         );
         let orientation = orientation.into();
+        self.check_orientation(orientation.mode)?;
         let raw = orientation.mode == Orientation::Raw;
         let side = self.side.min(width / 2);
         self.decode(time, side, fps, fps.is_none(), |i, src| {
@@ -577,7 +698,7 @@ impl<'a> Source<'a> {
             self.decode(0., self.side, None, true, |_, src| {
                 spherical::photo(
                     &mut file,
-                    &jpeg(&self.frame(src, width, 0., correction, stitch), width, 96)?,
+                    &jpeg(&self.frame(src, width, 0, correction, stitch), width, 96)?,
                     width,
                 )
             })?;
@@ -597,7 +718,7 @@ impl<'a> Source<'a> {
                 "pipe:0",
                 "-i",
             ])
-            .arg(self.path)
+            .arg(&self.path)
             .args([
                 "-map",
                 "0:v:0",
@@ -638,13 +759,7 @@ impl<'a> Source<'a> {
             let mut encoder = Process::start(&mut cmd)?;
             let mut pipe = encoder.0.stdin.take().unwrap();
             let count = self.decode(0., self.side, None, false, |i, src| {
-                pipe.write_all(&self.frame(
-                    src,
-                    width,
-                    self.timeline.seconds(i),
-                    correction,
-                    stitch,
-                ))?;
+                pipe.write_all(&self.frame(src, width, i, correction, stitch))?;
                 if i + 1 < self.count {
                     progress(i + 1, self.count);
                 }
@@ -657,14 +772,15 @@ impl<'a> Source<'a> {
             }
             spherical::video(&output)?;
         }
-        self.timeline
-            .csv(&self.motion, File::create_new(dir.join("frames.csv"))?)?;
-        self.motion.csv(File::create_new(dir.join("motion.csv"))?)?;
+        if let Ok((motion, timeline)) = &self.sensors {
+            timeline.csv(motion, File::create_new(dir.join("frames.csv"))?)?;
+            motion.csv(File::create_new(dir.join("motion.csv"))?)?;
+        }
         let offset = correction.active_offset();
         let mut manifest = json!({
             "projection":"equirectangular", "width":width, "height":width/2,
             "stitch":stitch.name(),
-            "orientation_applied":matches!(correction.mode, Orientation::Full | Orientation::Horizon), "source":inspect(self.path)?,
+            "orientation_applied":matches!(correction.mode, Orientation::Full | Orientation::Horizon), "source":inspect(&self.path)?,
             "stabilization_offset":{"roll_deg":offset.roll as f64/10., "pitch_deg":offset.pitch as f64/10.,
                 "yaw_deg":offset.yaw as f64/10.},
             "orientation_mode":match correction.mode {
@@ -676,6 +792,16 @@ impl<'a> Source<'a> {
             "orientation":{"order":"wxyz","direction":"camera_to_world","axes":"right,up,back",
                 "method":"inertial estimate","heading":"relative to first frame"}
         });
+        if let Err(reason) = &self.sensors {
+            manifest["orientation"] = Json::Null;
+            manifest["motion_unavailable"] = json!(reason);
+        }
+        if let Some(back) = &self.companion {
+            manifest["source"]["lens_files"] = json!(
+                [&self.path, back].map(|p| p.file_name().unwrap_or_default().to_string_lossy())
+            );
+            manifest["source"]["companion_streams"] = probe(back)?;
+        }
         if self.adjustments != Default::default() {
             let [
                 exposure,
@@ -778,6 +904,29 @@ mod tests {
         assert!(error < b.as_raw().len() as u64);
         fs::remove_dir_all(root)?;
         Ok(())
+    }
+
+    #[test]
+    fn lens_tracks_must_match_before_decoding() {
+        let track = json!({"codec_name":"h264", "width":2880,"height":2880,
+                           "r_frame_rate":"30000/1001","duration":"1.001","nb_frames":"30"});
+        let (_, fps, n) = check_tracks(&track, &track, true).unwrap();
+        assert_eq!((fps, n), (30000. / 1001., 30));
+        for (field, value) in [
+            ("width", json!(2800)),
+            ("height", json!(2800)),
+            ("codec_name", json!("hevc")),
+            ("duration", json!("1.034")),
+            ("r_frame_rate", json!("30/1")),
+            ("nb_frames", json!("29")),
+        ] {
+            let mut other = track.clone();
+            other[field] = value;
+            assert!(check_tracks(&track, &other, true).is_err(), "{field}");
+        }
+        let mut hevc = track;
+        hevc["codec_name"] = json!("hevc");
+        check_tracks(&hevc, &hevc, false).unwrap();
     }
 
     #[test]

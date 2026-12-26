@@ -32,7 +32,7 @@ Viewer and Quick Look play video silently. A full 360° video export keeps the o
 
 ## Choose what moves
 
-On an X5 original, press **V** to compare the raw lenses with the stitched image. Try **Horizon** for a walk where
+On a dual-lens original, press **V** to compare the raw lenses with the stitched image. Try **Horizon** for a walk where
 you want to follow turns while keeping the ground level. Use **Full Lock** to keep looking in the same direction
 as the camera turns, or **Off** to follow all camera motion. Use **Angle trim** to correct a slight tilt.
 
@@ -57,7 +57,7 @@ your light and color changes in the result.
 - **Save view at source detail** estimates the available detail at the center of the frame. A wide shot can be larger
   than the window. A tight zoom can be smaller.
 - **Save view at window size** saves the framing at the screen’s pixel resolution, including Retina scaling.
-- **Export full panorama** or **Export 360°** stitches an X5 original into a 2:1 JPEG or MP4 with 360° metadata.
+- **Export full panorama** or **Export 360°** stitches both lenses into a 2:1 JPEG or MP4 with 360° metadata.
   These exports include the whole scene, regardless of your zoom or projection. Video export is full-sphere only.
 
 ![The Venice panorama in Tiny Planet, with the Export menu comparing source detail and window size](docs/screenshots/planet.jpg)
@@ -114,9 +114,20 @@ frame times, sensor readings and estimated orientation. Existing output folders 
 
 ## Camera compatibility
 
-Viewer can reframe stitched 2:1 media from any camera. Stitching original dual-lens files and stabilizing them
-currently require [X5 calibration and motion data](docs/FORMAT.md). Close objects can ghost at the seam.
-[Stabilization](docs/MOTION.md) uses the camera’s motion sensors. Heading can drift on long clips.
+Viewer can reframe stitched 2:1 media from any camera. For 360° originals, keep the camera filenames intact.
+
+| Camera | What to open | Verification |
+| --- | --- | --- |
+| X5 | One dual-track INSV or dual-fisheye INSP | Tested with original footage |
+| X4 | One INSV with two square video tracks, or a dual-fisheye INSP | Experimental, synthetic tests only |
+| X3 | Either file of a matching `_00_` and `_10_` INSV pair, or a dual-fisheye INSP | Experimental, synthetic tests only |
+
+Keep both X3 files in the same folder. Viewer groups them as one shot. Batch export also processes the pair once.
+If Finder can only read one lens, open the shot in Viewer. Single-track widescreen X3 clips are unsupported.
+
+Stitching requires [dual-lens calibration](docs/FORMAT.md). Close objects can ghost at the seam.
+[Stabilization](docs/MOTION.md) needs usable motion data and heading can drift on long clips. On X3 and X4, check
+the seam and horizon before exporting a batch. GPS editing and camera catalog checks remain specific to X5.
 
 The screenshots use stitched panoramas from [Poly Haven](https://polyhaven.com/license) under CC0.
 [Venice Sunset](https://polyhaven.com/a/venice_sunset) is by Greg Zaal.

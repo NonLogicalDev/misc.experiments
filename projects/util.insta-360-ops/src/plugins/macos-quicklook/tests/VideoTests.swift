@@ -17,6 +17,15 @@ struct VideoTests {
                     precondition(CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
                     precondition(CVPixelBufferGetIOSurface(pixel) != nil)
                 }
+                // Synthetic layout tests use a white 00 track and a black 10 track.
+                if ProcessInfo.processInfo.environment["TEST_WHITE_FRONT"] == "1" {
+                    func luma(_ pixel: CVPixelBuffer) -> UInt8 {
+                        CVPixelBufferLockBaseAddress(pixel, .readOnly)
+                        defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
+                        return CVPixelBufferGetBaseAddressOfPlane(pixel, 0)!.load(as: UInt8.self)
+                    }
+                    precondition(luma(frame.left) > 230 && luma(frame.right) < 20)
+                }
                 print("Original lens surfaces: 2 × \(side) × \(side)")
             }
             print("Dual-lens playback and seek passed (\(video.duration) s)")

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 @main
@@ -8,7 +9,15 @@ struct PosterTests {
         for path in CommandLine.arguments.dropFirst() {
             try autoreleasepool {
                 let url = URL(fileURLWithPath: path)
-                let image = try Poster(url: url).image()
+                // A split rear lens can contain only a video track. The
+                // video test still decodes both files when this image is absent.
+                let image: CGImage
+                do { image = try Poster(url: url).image() }
+                catch where url.pathExtension.lowercased() == "insv"
+                    && url.deletingPathExtension().lastPathComponent.split(separator: "_").dropLast().last == "10" {
+                    print("No usable INSV poster")
+                    return
+                }
                 print("\(url.pathExtension) \(image.width)×\(image.height)")
             }
         }

@@ -16,7 +16,7 @@ use std::{
 #[derive(Parser)]
 #[command(
     name = "insta360",
-    about = "Inspect, stitch and export Insta360 X5 photos and videos",
+    about = "Inspect, stitch and export Insta360 photos and videos",
     after_help = "Viewer: just insta360 view [FILE]  (macOS, GPUI)"
 )]
 struct Cli {
@@ -166,7 +166,12 @@ fn run(action: Action) -> Result<()> {
                 motion::Orientation::Full
             };
             let mut failed = 0;
+            let mut seen = std::collections::HashSet::new();
             for path in files {
+                let primary = insta360_core::pair::primary(&path);
+                if !seen.insert(primary.canonicalize().unwrap_or(primary)) {
+                    continue;
+                }
                 let progress = |done, total| {
                     if done == total && total > 1 {
                         eprintln!("\rDecoded {total} frames");
@@ -222,6 +227,113 @@ mod tests {
             );
         }
         assert!(Cli::try_parse_from(options.into_iter().chain(["--stitch", "invalid"])).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg with libx264"]
+    fn batch_exports_a_split_x3_shot_once_in_lens_order() -> Result<()> {
+        let root = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/../../build"))?;
+        let front = root.path().join("VID_20240102_123456_00_007.insv");
+        let rear = front.with_file_name("VID_20240102_123456_10_007.insv");
+        let out = root.path().join("out");
+        let lens = |file: &PathBuf, color: &str| -> Result<()> {
+            let status = std::process::Command::new("ffmpeg")
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    &format!("color={color}:s=128x128:d=1:r=4"),
+                    "-c:v",
+                    "libx264",
+                    "-f",
+                    "mp4",
+                ])
+                .arg(file)
+                .status()?;
+            ensure!(status.success(), "cannot create test lens");
+            Ok(())
+        };
+        lens(&front, "red")?;
+        let add_trailer = |path: &PathBuf, model: u8, order: Option<u8>| -> Result<()> {
+            // Synthetic v3 primary, with calibration but no motion or exposure data.
+            let mut meta = b"\x12\x0bInsta360 X3\xda\x01\x08\x08d\x10d\x18d\x20d\xb2\x03".to_vec();
+            let calibration = b"2_2_57_57_50_50_0_0_90_0_0_0_0_0_0_0_0_200_100_0_2_57_57_150_50_0_0_90_0_0_0_0_0_0_0_0_200_100_0_0";
+            meta.push(calibration.len() as u8);
+            meta.extend(calibration);
+            meta[12] = model;
+            if let Some(order) = order {
+                meta.extend([0x80, 5, order]);
+            }
+            let size = meta.len() as u32;
+            meta.extend([0, 1]);
+            meta.extend(size.to_le_bytes());
+            meta.extend([0; 32]);
+            meta.extend((size + 78).to_le_bytes());
+            meta.extend(3u32.to_le_bytes());
+            meta.extend(b"8db42d694ccc418790edff439fe026bf");
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(path)?
+                .write_all(&meta)?;
+            Ok(())
+        };
+        add_trailer(&front, b'3', None)?;
+        assert!(insta360_core::pair::validate(&front, &rear).is_err());
+        lens(&rear, "blue")?;
+        let source = media::Source::open(&rear)?;
+        assert_eq!(source.duration(), 1.);
+        assert!(!source.has_motion());
+        assert!(source.preview_frames(256, 0., None, |_| Ok(())).is_err());
+        source.preview_frames_oriented(256, 0.5, None, motion::Orientation::Raw, |frame| {
+            assert!(frame.get_pixel(64, 64)[0] > 240 && frame.get_pixel(192, 64)[2] > 240);
+            Ok(())
+        })?;
+        // A blue marker in stream 10 must face forward in all three layouts.
+        let check_forward = |source: &media::Source| {
+            source.preview_frames_oriented(256, 0.5, None, motion::Orientation::Stitched, |frame| {
+                assert!(frame.get_pixel(128, 64)[2] > 240 && frame.get_pixel(0, 64)[0] > 240);
+                Ok(())
+            })
+        };
+        check_forward(&source)?;
+        for (order, first, second) in [(1, &rear, &front), (2, &front, &rear)] {
+            let clip = root.path().join(format!("x4-{order}.insv"));
+            let status = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-i"])
+                .arg(first)
+                .arg("-i")
+                .arg(second)
+                .args(["-map", "0:v", "-map", "1:v", "-c", "copy", "-f", "mp4"])
+                .arg(&clip)
+                .status()?;
+            ensure!(status.success(), "cannot create X4 test tracks");
+            add_trailer(&clip, b'4', Some(order))?;
+            check_forward(&media::Source::open(&clip)?)?;
+        }
+        run(Action::Export {
+            files: vec![rear, front.clone()],
+            out: out.clone(),
+            width: Some(256),
+            camera_frame: true,
+            horizon_locked: false,
+            hardware: false,
+            stitch: Stitch::Feather,
+        })?;
+        assert_eq!(std::fs::read_dir(&out)?.count(), 1);
+        let folder = out.join(front.file_stem().unwrap());
+        assert!(folder.join("panorama.mp4").is_file());
+        assert!(!folder.join("motion.csv").exists());
+        let metadata: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(folder.join("metadata.json"))?)?;
+        assert_eq!(metadata["orientation_applied"], false);
+        assert!(metadata["motion_unavailable"].is_string());
+        assert_eq!(
+            metadata["source"]["lens_files"][1],
+            "VID_20240102_123456_10_007.insv"
+        );
+        Ok(())
     }
 
     #[test]

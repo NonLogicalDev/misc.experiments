@@ -1,8 +1,12 @@
 # Insta360 Viewer
 
-Open an X5 INSP or INSV from Finder, drag it onto the window or choose **File → Open**. The viewer also reads LRV
+Open an INSP or INSV from Finder, drag it onto the window or choose **File → Open**. The viewer also reads LRV
 proxies and stitched 2:1 JPEG, MP4 and MOV files. Press **B** for a strip of nearby files. Use **[** and **]** to
 move between them. On a card the browser groups 360° originals separately from their low-resolution proxies.
+
+For an X3 video, keep the `_00_` and `_10_` files together and open either one. For X4, open the single dual-track file.
+Both readers are [experimental](../../README.md#camera-compatibility). If motion data is missing, Viewer switches
+to an unstabilized stitch.
 
 Press **I** or choose **View → Toggle Metadata** to open the right sidebar. It follows the selected file and shows
 available capture details, dimensions, GPS and stream information. Click the folder icon there to reveal the file

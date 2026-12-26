@@ -1,7 +1,11 @@
 # Finder Quick Look
 
-Select an X5 INSV, INSP or LRV file in Finder and press **Space** to preview it. The **Open with** button shows
+Select an INSV, INSP or LRV file in Finder and press **Space** to preview it. The **Open with** button shows
 your default app for that file type.
+
+X4 dual-track clips and X3 pairs are experimental. Quick Look needs permission to read both X3 lens files.
+If Finder only grants access to the selected file, open the pair in Viewer. A file without an embedded poster
+may have no thumbnail. For 360° playback, Quick Look also needs calibration, motion and exposure data.
 
 In a 360° perspective view, pan with two fingers on the trackpad or drag with the mouse. Pinch, turn the mouse wheel
 or hold Control while scrolling to zoom. Double-click or click the crosshair to reset the view. The **…** menu lets
@@ -11,7 +15,7 @@ the controls fade while viewing photos or playing video. Move the pointer to bri
 - INSV starts with the camera poster, then plays a silent, orientation-corrected perspective view.
   Drag the timeline to seek, skip 10 seconds in either direction or pause to inspect a frame. The two times show
   elapsed and remaining playback. Click Replay at the end to start again.
-- INSP opens the camera’s embedded panorama first. The view sharpens when the original 11904×5952 photo finishes
+- INSP opens the camera’s embedded panorama first. The view sharpens when the full-resolution photo finishes
   decoding. You can pan and zoom while it loads. Choose **Panorama** for a 2:1 overview. Click anywhere
   in the panorama to face that direction, or choose **Look Around** to keep your previous framing. Both views use
   the original lenses when available.
@@ -46,6 +50,9 @@ the same types. Both extensions handle the imported types and Studio's dynamic t
 `public.data` so macOS does not send them to generic decoders. A running thumbnail service can retain old associations.
 
 ## Verification
+
+Run `TEST_VIDEO_LAYOUTS=1 ./src/plugins/macos-quicklook/test.sh` with FFmpeg and libx265 to check playback and
+seeking with synthetic dual-track and paired files.
 
 The default tests exercise poster color and malformed input. Pass original files to check real previews in memory.
 The photo test checks two-axis panning, drag direction, wheel and Control-scroll zoom, pinch reversal and zoom limits.

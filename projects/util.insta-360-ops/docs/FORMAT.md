@@ -1,6 +1,6 @@
-# Insta360 X5 media layout
+# Insta360 media layout
 
-The observations below come from one card. All 167 non-hidden media files in `DCIM/Camera01` had v3 trailers.
+The measurements below come from one X5 card. All 167 non-hidden media files in `DCIM/Camera01` had v3 trailers.
 Exclude the hidden macOS `._` files. The dates in names and camera metadata do not establish sensor timing.
 
 ## Media before the trailer
@@ -67,7 +67,7 @@ in that descriptor. Cross-check with the [public schema](https://github.com/Adri
 - The 40 numbers in the dual v3 string are the lens count, two 19-number blocks and a final model code.
   Each block contains ξ, fx, fy, cx, cy, three angles, three translation terms, k1, k2, k3, p1, p2,
   calibration width, height and a lens code. The image uses a 10752×5376 calibration grid. The active square
-  spans 5376 calibration pixels in photos and 5312 in these videos. The crop is modeled as centered.
+  spans 5376 calibration pixels in photos and 5312 in these videos. Crop offsets default to zero.
 
 [The renderer](../src/core/src/stitch.rs) maps longitude and latitude to a unit ray, rotates it to camera coordinates,
 then projects through the appropriate lens. For front-facing −Z, the initial coordinates are
@@ -86,6 +86,23 @@ decoded pair on the GPU. Panning and changing stabilization reuse the same field
 Hard Cut selects the front lens for negative Z and the rear lens otherwise. No Fill uses the same rule but masks
 the blend strip and out-of-bounds samples in black. This strip marks the assumed seam, not a measured blind spot.
 Feather edges smoothly ramps brightness from zero at `|z| = 0.027` to full at `|z| = 0.041`.
+
+## Experimental X3 and X4 layouts
+
+[Insta360’s file guide](https://onlinemanual.insta360.com/x4/en-us/operating-tutorials/storage/fileformat)
+describes the move from two X3 files to one X4 container. The decoder checks the model, track geometry and
+v3 calibration before stitching. A filename alone cannot establish that two files form a shot.
+
+- X3 pairs have a square video track per file. The `_00_` file supplies the metadata. The `_10_` file may contain
+  only video. The [pair reader](../src/core/src/pair.rs) compares camera and timing fields when present in both.
+- X4 uses two square tracks. Field 80 identifies the first stream as `10` (value 1) or `00` (value 2).
+  Raw preserves file order. Stitched views use stream `10` as forward to keep the IMU frame consistent with X5.
+- A rectangular calibration can describe a square crop. Field 27 contains sensor dimensions, crop dimensions and
+  signed offsets from center. The renderer scales about pixel centers and subtracts the crop origin before projecting.
+  See the [window calculations in telemetry-parser](https://github.com/AdrianEddy/telemetry-parser/blob/master/src/insta360/rig.rs#L145-L175).
+
+Synthetic tests cover file pairing, both track orders, crop offsets and motion clocks. The physical forward lens,
+seam alignment and stabilization still need verification on original X3 and X4 files.
 
 ## Timing and evidence
 

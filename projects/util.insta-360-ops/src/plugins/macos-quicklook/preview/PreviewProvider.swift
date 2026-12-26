@@ -7,9 +7,9 @@ private final class Camera: @unchecked Sendable {
     let calibration: [Float]
     private let handle: UnsafeMutableRawPointer
 
-    init(_ url: URL) throws {
+    init(_ url: URL, split: Bool = false) throws {
         var values = [Float](repeating: 0, count: 23)
-        guard let handle = url.path.withCString({ x5_open($0, &values) }) else {
+        guard let handle = url.path.withCString({ x5_open_video($0, split ? 1 : 0, &values) }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         self.handle = handle
@@ -114,9 +114,9 @@ final class PreviewProvider: NSViewController, QLPreviewingController {
             }
             return
         }
-        let still = try await Task.detached { try Poster(url: url).image() }.value
-        poster.image = NSImage(cgImage: still, size: .zero)
         guard isVideo else {
+            let still = try await Task.detached { try Poster(url: url).image() }.value
+            poster.image = NSImage(cgImage: still, size: .zero)
             if let viewport = try? Viewport(panorama: still) {
                 attach(viewport)
                 poster.isHidden = true
@@ -129,17 +129,29 @@ final class PreviewProvider: NSViewController, QLPreviewingController {
             }
             return
         }
+        // An X3 rear file can be a plain MP4 with no trailer or poster.
+        if let still = await Task.detached(operation: { try? Poster(url: url).image() }).value {
+            poster.image = NSImage(cgImage: still, size: .zero)
+        }
         label.stringValue = "Preparing 360° playback…"
-        // Let Quick Look display the embedded poster during full IMU loading.
         load = Task { [weak self] in
             do {
-                async let camera = Task.detached(priority: .userInitiated) { try Camera(url) }.value
                 let video = try await Video(url: url)
-                let rig = try await camera
+                try Task.checkCancellation()
+                let rig = try await Task.detached(priority: .userInitiated) {
+                    try Camera(video.primaryURL, split: video.split)
+                }.value
                 try Task.checkCancellation()
                 try self?.begin(video, rig)
+            } catch Video.PairError.inaccessible {
+                // Finder can grant access to only the selected file. Keep its poster if present.
+                if !Task.isCancelled {
+                    self?.label.stringValue = "Quick Look needs both lens files. Open the pair in Insta360 Viewer."
+                }
+            } catch Video.PairError.mismatched {
+                if !Task.isCancelled { self?.label.stringValue = "The two lens tracks do not match." }
             } catch {
-                if !Task.isCancelled { self?.label.stringValue = "Still preview · Unable to start 360° playback" }
+                if !Task.isCancelled { self?.label.stringValue = "Unable to start 360° playback" }
             }
         }
     }

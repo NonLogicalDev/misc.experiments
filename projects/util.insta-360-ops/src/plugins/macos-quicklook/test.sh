@@ -8,6 +8,31 @@ xcrun swiftc -O -module-cache-path "$out/swift-cache" "$plugin"/preview/Controls
 "$out/ControlsTests"
 xcrun swiftc -O -module-cache-path "$out/swift-cache" "$plugin"/shared/Poster.swift "$plugin"/tests/PosterTests.swift -o "$out/PosterTests"
 "$out/PosterTests" "$@"
+
+build_video_test() {
+    if [[ -n "${video_test_built:-}" ]]; then return; fi
+    CARGO_HOME="${CARGO_HOME:-$PWD/build/cargo}" cargo build --locked --release -p insta360-quicklook
+    xcrun swiftc -O -module-cache-path "$out/swift-cache" -import-objc-header "$plugin"/bridge/x5.h \
+        "$plugin"/shared/Video.swift "$plugin"/tests/VideoTests.swift build/target/release/libinsta360_quicklook.a \
+        -Xlinker -dead_strip -o "$out/VideoTests"
+    video_test_built=1
+}
+
+# Synthetic transport checks do not require camera metadata or a card.
+if [[ "${TEST_VIDEO_LAYOUTS:-}" == 1 ]]; then
+    build_video_test
+    front="$out/VID_20250101_120000_00_001.insv"
+    rear="$out/VID_20250101_120000_10_001.insv"
+    make_lens() {
+        ffmpeg -v error -nostdin -y -f lavfi -i "color=c=$1:s=3840x3840:r=30" -t 0.3 \
+            -c:v libx265 -preset ultrafast -x265-params pools=2:log-level=error -tag:v hvc1 -f mp4 "$2"
+    }
+    make_lens white "$front"
+    make_lens black "$rear"
+    ffmpeg -v error -nostdin -y -i "$front" -i "$rear" -map 0:v -map 1:v -c copy -f mp4 "$out/dual.insv"
+    TEST_WHITE_FRONT=1 "$out/VideoTests" "$front" "$rear" "$out/dual.insv"
+fi
+
 proxies=()
 for path in "$@"; do
     if [[ "$path" == *.[lL][rR][vV] ]]; then
@@ -25,10 +50,7 @@ for path in "$@"; do
         "$out/PhotoTests" "$path"
     fi
     if [[ "$path" == *.[iI][nN][sS][vV] ]]; then
-        if [[ -z "${video_test_built:-}" ]]; then
-            xcrun swiftc -O -module-cache-path "$out/swift-cache" "$plugin"/shared/Video.swift "$plugin"/tests/VideoTests.swift -o "$out/VideoTests"
-            video_test_built=1
-        fi
+        build_video_test
         "$out/VideoTests" "$path"
     fi
 done

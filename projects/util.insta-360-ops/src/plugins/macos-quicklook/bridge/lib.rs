@@ -3,6 +3,7 @@
 use anyhow::{Result, ensure};
 use insta360_core::{
     motion::{self, Motion},
+    pair,
     stitch::Rig,
     timing::Timeline,
     trailer::{Trailer, Value, fields},
@@ -19,32 +20,83 @@ struct Preview {
     timeline: Timeline,
 }
 
-fn open(path: &Path) -> Result<(Preview, [f32; 23])> {
+fn open(path: &Path, split: bool) -> Result<(Preview, [f32; 23])> {
+    if split {
+        let [_, rear] = pair::paths(path).ok_or_else(|| anyhow::anyhow!("missing X3 pair"))?;
+        pair::validate(path, &rear)?;
+    }
     let t = Trailer::read(path)?;
     let meta = t.payload(path, 1)?;
     let photo = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("insp"));
-    let rig = Rig::new(&meta, photo)?;
+    let proxy = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("lrv"));
+    let rig = Rig::new(&meta, photo || proxy)?;
     let timeline = if photo {
         Timeline::new(&meta, &[], 1, 1.)?
     } else {
-        ensure!(
-            // Rig::new already requires a dual calibration. The LRV reader repacks its halves in track order.
-            path.extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("lrv"))
-                || fields(&meta)?.contains(&(80, Value::Varint(1))),
-            "unsupported lens order"
-        );
+        let metadata = fields(&meta)?;
+        // LRV already repacks its two image halves into forward-first order.
+        if !split && !proxy {
+            ensure!(
+                !metadata.contains(&(2, Value::Bytes(b"Insta360 X3")))
+                    && (metadata.contains(&(80, Value::Varint(1)))
+                        || (metadata.contains(&(2, Value::Bytes(b"Insta360 X4")))
+                            && metadata.contains(&(80, Value::Varint(2))))),
+                "unsupported lens order"
+            );
+        }
         Timeline::for_preview(&meta, &t.payload(path, 4)?)?
     };
+    let mut params = rig.shader_parameters();
+    if proxy {
+        params[22] = 0.;
+    }
     Ok((
         Preview {
             motion: motion::load(path)?,
             timeline,
         },
-        rig.shader_parameters(),
+        params,
     ))
+}
+
+/// Switch between 00 and 10 without allocating a C string across the ABI.
+/// This resolves a candidate name only. Opening a split rig verifies both files.
+///
+/// # Safety
+/// Supply a writable, NUL-terminated UTF-8 path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn x5_peer(path: *mut c_char) -> i32 {
+    if path.is_null() {
+        return 0;
+    }
+    catch_unwind(|| {
+        let Ok(name) = (unsafe { CStr::from_ptr(path) }).to_str() else {
+            return 0;
+        };
+        let selected = Path::new(name);
+        let Some([front, rear]) = pair::paths(selected) else {
+            return 0;
+        };
+        let (role, peer) = if selected == front {
+            (1, rear)
+        } else {
+            (2, front)
+        };
+        let bytes = peer.as_os_str().as_encoded_bytes();
+        if bytes.len() != name.len() {
+            return 0;
+        }
+        // The terminator stays in place. Both path buffers have the same length.
+        unsafe {
+            ptr::copy_nonoverlapping(bytes.as_ptr(), path.cast(), bytes.len());
+        }
+        role
+    })
+    .unwrap_or(0)
 }
 
 /// Return null on failure. On success the caller owns the handle.
@@ -53,6 +105,17 @@ fn open(path: &Path) -> Result<(Preview, [f32; 23])> {
 /// Supply a terminated UTF-8 path and writable storage for 23 floats.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn x5_open(path: *const c_char, out: *mut f32) -> *mut c_void {
+    unsafe { x5_open_video(path, 0, out) }
+}
+
+/// # Safety
+/// Same contract as x5_open. Pass the primary file of a split pair.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn x5_open_video(
+    path: *const c_char,
+    split: i32,
+    out: *mut f32,
+) -> *mut c_void {
     if path.is_null() || out.is_null() {
         return ptr::null_mut();
     }
@@ -60,7 +123,7 @@ pub unsafe extern "C" fn x5_open(path: *const c_char, out: *mut f32) -> *mut c_v
         let Ok(name) = (unsafe { CStr::from_ptr(path) }).to_str() else {
             return ptr::null_mut();
         };
-        let Ok((state, params)) = open(Path::new(name)) else {
+        let Ok((state, params)) = open(Path::new(name), split != 0) else {
             return ptr::null_mut();
         };
         unsafe {
@@ -109,6 +172,19 @@ pub unsafe extern "C" fn x5_close(handle: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switch_companion_in_place() {
+        let mut name = *b"VID_20250101_120000_00_001.insv\0";
+        let initial = name;
+        unsafe {
+            assert_eq!(x5_peer(name.as_mut_ptr().cast()), 1);
+            assert_eq!(&name, b"VID_20250101_120000_10_001.insv\0");
+            assert_eq!(x5_peer(name.as_mut_ptr().cast()), 2);
+            assert_eq!(x5_peer(ptr::null_mut()), 0);
+        }
+        assert_eq!(name, initial);
+    }
 
     #[test]
     fn failed_open_preserves_output_and_null_pose_is_identity() {

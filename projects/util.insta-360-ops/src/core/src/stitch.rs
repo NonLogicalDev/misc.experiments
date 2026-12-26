@@ -1,4 +1,4 @@
-//! X5 dual-fisheye projection. World and camera axes are right, up, toward the viewer.
+//! Dual-fisheye projection. World and camera axes are right, up, toward the viewer.
 use crate::trailer::{Value, fields};
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
@@ -34,7 +34,7 @@ const SEAM: f32 = 0.027;
 
 pub struct Rig {
     lenses: [Lens; 2],
-    photo: bool,
+    front_second: bool,
     roll: (f32, f32),
 }
 struct Lens {
@@ -51,30 +51,67 @@ fn bytes<'a>(f: &[(u32, Value<'a>)], i: u32) -> Result<&'a [u8]> {
         })
         .with_context(|| format!("missing metadata field {i}"))
 }
+
+#[derive(Copy, Clone)]
+struct Window {
+    sensor: [f32; 2],
+    side: f32,
+    shift: [f32; 2],
+}
+impl Window {
+    fn parse(raw: &[u8]) -> Result<Self> {
+        let crop = fields(raw)?;
+        let value = |id| {
+            crop.iter().find_map(|&(i, v)| match v {
+                Value::Varint(n) if i == id => Some(n),
+                _ => None,
+            })
+        };
+        let dim = |id| {
+            value(id)
+                .filter(|v| (1..=65536).contains(v))
+                .map(|v| v as f32)
+                .context("invalid sensor dimension")
+        };
+        let sensor = [dim(1)?, dim(2)?];
+        let side = dim(3)?;
+        ensure!(side == dim(4)?, "non-square lens crop");
+        // Fields 5 and 6 are signed protobuf int32 offsets from center.
+        let shift = [5, 6].map(|id| value(id).unwrap_or(0) as i32 as f32);
+        ensure!(
+            (0..2).all(|i| 2. * shift[i].abs() + side <= sensor[i]),
+            "crop exceeds sensor"
+        );
+        Ok(Self {
+            sensor,
+            side,
+            shift,
+        })
+    }
+}
 impl Rig {
     pub fn new(metadata: &[u8], photo: bool) -> Result<Self> {
         let f = fields(metadata)?;
+        let model = bytes(&f, 2)?;
         ensure!(
-            bytes(&f, 2)? == b"Insta360 X5",
-            "only X5 geometry is supported"
+            matches!(model, b"Insta360 X3" | b"Insta360 X4" | b"Insta360 X5"),
+            "unsupported dual-lens camera"
         );
-        let crop = fields(bytes(&f, 27)?)?;
-        let dim = |id: u32| {
-            crop.iter()
-                .find_map(|&(i, v)| match v {
-                    Value::Varint(x) if i == id => Some(x as f32),
-                    _ => None,
-                })
-                .context("missing crop dimension")
-        };
-        let full = dim(1)?;
-        let active = dim(3)?;
+        let window = f
+            .iter()
+            .find_map(|&(id, v)| match v {
+                Value::Bytes(b) if id == 27 => Some(b),
+                _ => None,
+            })
+            .map(Window::parse)
+            .transpose()?;
         ensure!(
-            full == dim(2)? && active == dim(4)? && active > 0.0 && active <= full,
-            "unsupported crop"
+            model != b"Insta360 X5" || window.is_some(),
+            "missing X5 sensor crop"
         );
         let offset = std::str::from_utf8(bytes(&f, 54)?)?
             .split('_')
+            .take(41)
             .map(str::parse::<f32>)
             .collect::<Result<Vec<_>, _>>()?;
         ensure!(
@@ -82,30 +119,78 @@ impl Rig {
             "expected a dual offset_v3 calibration"
         );
         let lens = |l: &[f32], index: f32| -> Result<Lens> {
+            let (width, height) = (l[16] * 0.5, l[17]);
             ensure!(
-                l[16] == 2. * full && l[17] == full && l[0] > 1. && l[1] > 0. && l[2] > 0.,
+                width > 0.
+                    && height > 0.
+                    && width <= 65536.
+                    && height <= 65536.
+                    && l[0] > 1.
+                    && l[1] > 0.
+                    && l[2] > 0.,
                 "invalid lens model"
+            );
+            // Each lens has its own sensor window. Calibration X coordinates
+            // span both lenses, even when the files themselves are separate.
+            let w = window.unwrap_or(Window {
+                sensor: [width, height],
+                side: width,
+                shift: [0.; 2],
+            });
+            let [sx, sy] = w.sensor;
+            ensure!(
+                window.is_some() || width == height,
+                "missing crop for rectangular calibration"
+            );
+            ensure!(
+                width * sy == height * sx,
+                "calibration and sensor aspect ratios disagree"
+            );
+            ensure!(
+                model != b"Insta360 X5" || (width == sx && height == sy && sx == sy),
+                "unsupported X5 calibration frame"
+            );
+            let scale = sx / width;
+            let center = |value: f32, axis: usize| {
+                let p = if scale == 1. {
+                    value
+                } else {
+                    (value + 0.5) * scale - 0.5
+                };
+                0.5 + (p - w.sensor[axis] * 0.5 - w.shift[axis]) / w.side
+            };
+            let c = [center(l[3] - index * width, 0), center(l[4], 1)];
+            ensure!(
+                c.iter().all(|x| (0.0..=1.).contains(x)),
+                "lens center outside crop"
             );
             Ok(Lens {
                 xi: l[0],
-                f: [l[1] / active, l[2] / active],
-                c: [
-                    0.5 + (l[3] - (index + 0.5) * full) / active,
-                    0.5 + (l[4] - 0.5 * full) / active,
-                ],
+                f: [l[1] * scale / w.side, l[2] * scale / w.side],
+                c,
                 k: l[11..16].try_into()?,
             })
         };
-        // INSV track 0 and INSP's right half use the second calibration block.
+        ensure!(
+            offset[17..19] == offset[36..38],
+            "mismatched calibration frames"
+        );
+        // Keep the rig in the IMU frame. Stream 10 is forward, including
+        // when it is stored second. Raw mode bypasses this remapping.
+        let lenses = [lens(&offset[20..39], 1.)?, lens(&offset[1..20], 0.)?];
+        let front_second = photo
+            || model == b"Insta360 X3"
+            || (model == b"Insta360 X4" && f.contains(&(80, Value::Varint(2))));
         let roll = (180. - offset[8] - offset[27]).to_radians().sin_cos();
         Ok(Self {
-            lenses: [lens(&offset[20..39], 1.)?, lens(&offset[1..20], 0.)?],
-            photo,
+            lenses,
+            front_second,
             roll,
         })
     }
 
-    // Quick Look uses normalized sensor coordinates in track order, even for photos.
+    // Both Metal renderers use forward then rear. The last slot tells
+    // the host which texture holds the forward lens before drawing.
     pub fn shader_parameters(&self) -> [f32; 23] {
         let mut out = [0.; 23];
         for (slot, lens) in out.chunks_exact_mut(10).zip(&self.lenses) {
@@ -115,6 +200,7 @@ impl Rig {
             slot[5..10].copy_from_slice(&lens.k);
         }
         (out[20], out[21]) = self.roll;
+        out[22] = self.front_second as u8 as f32;
         out
     }
 
@@ -204,7 +290,7 @@ impl Frame<'_> {
         }
         let side = self.side;
         let src = self.src;
-        let half = i ^ self.rig.photo as usize;
+        let half = i ^ self.rig.front_second as usize;
         let pixel = |coord: f32| (coord * side as f32 - 0.5).clamp(0., side as f32 - 1.001);
         let (px, py) = (pixel(u), pixel(v));
         let (dx, dy) = (px.fract(), py.fract());
@@ -235,6 +321,64 @@ impl Lens {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn calibration(model: u8, order: u8, crop: &[u8]) -> Vec<u8> {
+        let mut m = b"\x12\x0bInsta360 X".to_vec();
+        m.extend([model, 0x80, 5, order]);
+        if !crop.is_empty() {
+            m.extend([0xda, 1, crop.len() as u8]);
+            m.extend(crop);
+        }
+        let data = b"2_2_40_40_40_30_0_0_90_0_0_0_0_0_0_0_0_160_60_0_3_42_42_120_30_0_0_90_0_0_0_0_0_0_0_0_160_60_0_196608";
+        m.extend([0xb2, 3, data.len() as u8]);
+        m.extend(data);
+        m
+    }
+
+    #[test]
+    fn rectangular_windows_follow_the_track_order_and_signed_offsets() {
+        // An 80×60 sensor per lens with a 56×56 crop shifted +3 and -1.
+        let mut crop = vec![8, 80, 16, 60, 24, 56, 32, 56, 40, 3, 48];
+        crop.extend([255; 9]);
+        crop.push(1);
+        for (camera, order, photo, second) in [
+            (b'3', 0, false, true),
+            (b'4', 1, false, false),
+            (b'4', 2, false, true),
+            (b'3', 0, true, true),
+            (b'4', 0, true, true),
+        ] {
+            let rig = Rig::new(&calibration(camera, order, &crop), photo).unwrap();
+            let params = rig.shader_parameters();
+            assert_eq!([params[0], params[10]], [3., 2.]);
+            assert_eq!(params[22] == 1., second);
+            let src = [vec![0; 12], vec![255; 12]].concat().repeat(4);
+            let frame = Frame {
+                rig: &rig,
+                src: &src,
+                side: 4,
+            };
+            let center = frame.color([0., 0., -1.], Stitch::Feather, None);
+            assert_eq!(center[0] > 128., second);
+            for c in [&params[3..5], &params[13..15]] {
+                assert!((c[0] - 25. / 56.).abs() < 1e-6);
+                assert!((c[1] - 29. / 56.).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn unsupported_sensor_geometry_is_rejected() {
+        for (model, crop) in [
+            (b'3', &[][..]),
+            (b'4', &[8, 80, 16, 60, 24, 56, 32, 56, 40, 13]),
+            (b'4', &[8, 80, 16, 80, 24, 56, 32, 56]),
+            (b'5', &[8, 80, 16, 60, 24, 56, 32, 56]),
+            (b'9', &[8, 80, 16, 60, 24, 56, 32, 56]),
+        ] {
+            assert!(Rig::new(&calibration(model, 1, crop), false).is_err());
+        }
+    }
+
     fn rig() -> Rig {
         let lens = || Lens {
             xi: 2.,
@@ -244,7 +388,7 @@ mod tests {
         };
         Rig {
             lenses: [lens(), lens()],
-            photo: false,
+            front_second: false,
             roll: (0., 1.),
         }
     }
@@ -269,7 +413,7 @@ mod tests {
         assert_eq!(row[0], 255);
         assert!(row[64 * 3] > 0 && row[64 * 3] < 255);
         assert_eq!(row[128 * 3], 0);
-        rig.photo = true;
+        rig.front_second = true;
         assert_eq!(rig.render(&src, 256, identity)[64 * 256 * 3], 0);
     }
 
