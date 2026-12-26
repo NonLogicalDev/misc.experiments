@@ -1,5 +1,6 @@
 import {readFile, stat} from 'node:fs/promises';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {validateInitialView,initialViewForPoseCount} from './view-info.mjs';
 import {readState,parsePLY,readLogTail} from './data.mjs';
 
@@ -28,7 +29,7 @@ export function stateReader(stateFile) {
   const resolveScene=p=>typeof p==='string'&&p?path.resolve(sceneBase,p):undefined;
   return {c,scenes,selected,scene,resolveScene};
  }
- async function snapshot(id){
+ async function snapshot(id, knownGeometry){
   let loaded;try{loaded=await loadScene(id)}catch(e){return {configError:e.message,trajectory:[],rawTrajectory:[],cameraPoses:[],points:null,stages:[],logs:[]}};
   const {scenes,selected,scene,resolveScene}=loaded;
   const posesFile=resolveScene(scene.trajectory?.poses),pointsFile=resolveScene(scene.trajectory?.points);
@@ -42,6 +43,14 @@ export function stateReader(stateFile) {
   try{const t=JSON.parse(await readFile(resolveScene(a.splat?.transform),'utf8'));const m=t?.world_from_train?.matrix_4x4;if(Array.isArray(m)&&m.length===4&&m.every(r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)))data.worldFromTrain=m}catch{}
   data.initialView=initialViewForPoseCount(validateInitialView(scene.initialView),data.trajectoryFilter?.cutIndex ?? data.cameraPoses.length);data.referenceVideoAvailable=!!rs?.isFile();data.referenceVideoLabel=scene.reference?.label;data.up=Array.isArray(scene.up)&&scene.up.length===3&&scene.up.every(Number.isFinite)?scene.up:null;data.sceneId=selected?.id||null;data.scenes=scenes.map(({id,label})=>({id,label}));
   data.stages=Array.isArray(scene.stages)?scene.stages:[];data.currentActivity=Number.isInteger(scene.currentActivity)?scene.currentActivity:null;data.logs=await Promise.all((Array.isArray(scene.logs)?scene.logs:[]).map(async l=>({name:l.name,lines:await readLogTail(resolveScene(l.file))})));data.details=Array.isArray(scene.details)?scene.details:[];
+  // A poll for job progress need not transfer the entire point cloud again.
+  // Include the scene and cut so even profiles sharing files switch atomically.
+  data.geometryVersion=createHash('sha256').update(JSON.stringify([
+    data.sceneId,data.trajectoryVersion,data.pointsVersion,data.denseVersion,
+  ])).digest('hex');
+  if (knownGeometry === data.geometryVersion) {
+    for (const field of ['rawTrajectory','trajectory','cameraPoses','points','densePoints']) delete data[field];
+  }
   return data;
  }
  return {config,snapshot,resolve,selectScene,loadScene};

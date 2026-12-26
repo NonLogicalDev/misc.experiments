@@ -1,8 +1,10 @@
+import '@fontsource-variable/inter';
+import {Globe, CaretRight, Copy, SlidersHorizontal, CaretDown, DotsNine, X} from '@phosphor-icons/react';
+import {JobDock, JobMeter} from './job-dock.jsx';
 import {reuseSceneData,reconcileSceneChoice} from './scene-cache.mjs';
 import {copyText} from './clipboard.mjs';
 import {touchGesture} from './touch-gesture.mjs';
 import {serializeViewInfo,initialViewReady} from './view-info.mjs';
-import {splatDescription, trajectoryFilterNotice} from './quality.mjs';
 import React, {useState,useEffect,useMemo,useRef,useCallback,useLayoutEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Canvas, useThree, useFrame} from '@react-three/fiber';
@@ -12,6 +14,7 @@ import {SplatMesh, SparkRenderer} from '@sparkjsdev/spark';
 import {PLYLoader} from 'three/addons/loaders/PLYLoader.js';
 import {LevaPanel, useControls, useCreateStore} from 'leva';
 import './style.css';
+import {trajectoryFilterNotice} from './quality.mjs';
 import {updateTrackedCamera,finishTrackTransition,initialSceneFramer} from './camera.mjs';
 import {cameraDprPolicy} from './dpr-policy.mjs';
 import {arcballPoint, composeFreeLook, levelOrientation, turntablePitch} from './rotation.mjs';
@@ -39,7 +42,7 @@ function GaussianSplats({url,onStatus}) {
   const spark=useMemo(()=>new SparkRenderer({renderer:gl,onDirty:invalidate}),[gl,invalidate]);
   const [mesh,setMesh]=useState(null);
   useEffect(()=>()=>spark.dispose(),[spark]);
-  useEffect(()=>{let active=true;setMesh(null);onStatus('Loading Gaussian splats…');const next=new SplatMesh({url,fileName:'splat.ply'});next.initialized.then(()=>{if(active){setMesh(next);onStatus(`Loaded ${next.packedSplats?.numSplats ?? next.extSplats?.numSplats ?? 0} Gaussian splats`)}}).catch(e=>{if(active)onStatus(`Splat loading failed: ${e.message||e}`)});return()=>{active=false;next.dispose()}},[url,onStatus]);
+  useEffect(()=>{let active=true;setMesh(null);onStatus('Loading Gaussian splats…');const next=new SplatMesh({url,fileName:'splat.ply'});next.initialized.then(()=>{if(active){setMesh(next);onStatus('')}}).catch(e=>{if(active)onStatus(`Splat loading failed: ${e.message||e}`)});return()=>{active=false;next.dispose()}},[url,onStatus]);
   return <><primitive object={spark}/>{mesh&&<primitive object={mesh}/>}</>;
 }
 function TriangleMesh({url,onStatus}) {
@@ -173,7 +176,7 @@ function ViewInfoBridge({captureRef,targetRef}) {
   const {camera,gl}=useThree();
   useEffect(()=>{captureRef.current=()=>{camera.updateMatrixWorld();const position=new THREE.Vector3(),quaternion=new THREE.Quaternion();camera.getWorldPosition(position);camera.getWorldQuaternion(quaternion);const rect=gl.domElement.getBoundingClientRect();return {camera:{position:position.toArray(),quaternion_xyzw:quaternion.toArray(),up:camera.up.toArray(),fov_degrees:camera.fov,aspect:camera.aspect,near:camera.near,far:camera.far},target:targetRef.current.toArray(),viewport:{width_css_px:rect.width,height_css_px:rect.height,dpr:gl.getPixelRatio()}}};return()=>{captureRef.current=null}},[camera,gl,captureRef,targetRef]);return null;
 }
-function Scene({captureRef,state,pointSize,representation,showRaw,onStatus,keys,viewMode,selectedPose,pivotDistance,rotationMode,centerMode,onDisengage,pitch,roll,savedCamera,selectedIndex,movementSpeed,fitScene}) {
+function Scene({captureRef,state,pointSize,representation,showRaw,hidePath,showGrid,onStatus,keys,viewMode,selectedPose,pivotDistance,rotationMode,centerMode,onDisengage,pitch,roll,savedCamera,selectedIndex,movementSpeed,fitScene}) {
   const targetRef=useRef(new THREE.Vector3());
   const trajectory=showRaw&&Array.isArray(state.rawTrajectory)?state.rawTrajectory:state.trajectory;
   const path=useMemo(()=>{const p=[];for(let i=0;i<trajectory.length;i+=3)p.push(trajectory.slice(i,i+3));return p},[trajectory]);
@@ -185,88 +188,676 @@ function Scene({captureRef,state,pointSize,representation,showRaw,onStatus,keys,
   const splatUrl=`/api/splat.ply?scene=${encodeURIComponent(state.sceneId??'')}&v=${encodeURIComponent(state.splatVersion??'latest')}`;
   const meshUrl=`/api/mesh.ply?scene=${encodeURIComponent(state.sceneId??'')}&v=${encodeURIComponent(state.meshVersion??'latest')}`;
   const centers=!state.splatAvailable&&state.splatPoints;
-  return <><ViewInfoBridge captureRef={captureRef} targetRef={targetRef}/><TouchNavigation viewMode={viewMode} rotationMode={rotationMode} centerMode={centerMode} targetRef={targetRef} onDisengage={onDisengage} pivotDistance={pivotDistance}/><color attach="background" args={['#101820']}/><ambientLight intensity={1}/><gridHelper args={[10,20,'#4a6576','#273a46']}/><axesHelper args={[1]}/>
+  return <><ViewInfoBridge captureRef={captureRef} targetRef={targetRef}/><TouchNavigation viewMode={viewMode} rotationMode={rotationMode} centerMode={centerMode} targetRef={targetRef} onDisengage={onDisengage} pivotDistance={pivotDistance}/><color attach="background" args={['#101820']}/><ambientLight intensity={1}/>{showGrid&&<><gridHelper args={[10,20,'#4a6576','#273a46']}/><axesHelper args={[1]}/></>}
     {focus&&!savedCamera&&!fitScene&&<Bounds fit clip maxDuration={0} margin={1.5}><mesh position={focus.center}><boxGeometry args={focus.size.toArray()}/><meshBasicMaterial visible={false}/></mesh></Bounds>}
     <group quaternion={quat}>{representation==='sparse'&&state.points?.shownCount>0&&<Cloud data={state.points} pointSize={pointSize}/>}{representation==='dense'&&state.denseSpace!=='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}
       <group matrix={worldFromTrain} matrixAutoUpdate={false}>{representation==='dense'&&state.denseSpace==='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}{representation==='splat'&&state.splatAvailable&&<GaussianSplats url={splatUrl} onStatus={onStatus}/>}{representation==='splat'&&centers?.shownCount>0&&<Cloud data={centers} pointSize={pointSize}/>}{representation==='mesh'&&state.meshAvailable&&<TriangleMesh url={meshUrl} onStatus={onStatus}/>} {representation==='mesh'&&!state.meshAvailable&&state.mesh&&<InlineMesh data={state.mesh}/>}</group>
-      {path.length>1&&<><Line points={path} color="#42d7c4" lineWidth={2}/><TrackMarkers positions={trajectory}/></>}{last&&<TrackMarkers positions={last} selected/>}</group>{centerMode==='pivot'&&viewMode==='orbit'&&<PivotMarker targetRef={targetRef}/>}<RotationTransition rotationMode={rotationMode} targetRef={targetRef}/>{viewMode==='orbit'&&centerMode==='pivot'?<><SceneControls rotationMode={rotationMode} targetRef={targetRef}/><KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/><OrbitDistance distance={pivotDistance} targetRef={targetRef}/></>:<><TrackCamera pose={viewMode==='track'?selectedPose:null} up={state.up} pivotDistance={pivotDistance} rotationMode={rotationMode} targetRef={targetRef} onDisengage={viewMode==='track'?onDisengage:noop} correction={correction} invertLook={viewMode==='track'} savedCamera={state.initialView?null:savedCamera} selectedIndex={selectedIndex}/>{viewMode==='orbit'&&<KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/>}</>}<FitScene points={state.points} trajectory={state.trajectory} alignment={quat} targetRef={targetRef} enabled={fitScene&&!state.initialView} viewMode={viewMode}/><CameraSession initialView={state.initialView} saved={fitScene?null:savedCamera} viewMode={viewMode} selectedIndex={selectedIndex} targetRef={targetRef} ready={state.trajectory.length>0} rotationMode={rotationMode} centerMode={centerMode} keys={keys}/></>;
-}
-function duration(seconds){if(!Number.isFinite(seconds)||seconds<0)return '—';return `${Math.floor(seconds/60)}m ${Math.floor(seconds%60)}s`}
-function Bar({value,total,label}) {const known=Number.isFinite(value)&&Number.isFinite(total)&&total>0;const percent=known?Math.max(0,Math.min(100,100*value/total)):0;return <div className="bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} {...(known?{'aria-valuenow':Math.round(percent)}:{})}><div style={{width:percent+'%'}}/></div>}
-function LogTail({logs,details,stages,open,onClose,splatRun,splatCheckpoint,denseLabel,referenceLabel}) {
-  const [source,setSource]=useState(0);
-  const activeLines=logs[source]?.lines||[];
-  const container=useRef(null),follow=useRef(true);
-  useEffect(()=>{const el=container.current;if(el&&open&&follow.current)el.scrollTop=el.scrollHeight},[activeLines,open]);
-  const onScroll=()=>{const el=container.current;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<24};
-  return <section className="log-drawer" hidden={!open} aria-label="Activity log"><div className="drawer-header"><div><h2>Activity</h2><p>Latest output · updates every 2 seconds</p></div>{logs.length>0&&<label className="log-source"><span>Source</span><select value={source} onChange={e=>{follow.current=true;setSource(Number(e.target.value))}}>{logs.map((log,i)=><option key={i} value={i}>{log.name}</option>)}</select></label>}<button type="button" onClick={onClose} aria-label="Close activity log">×</button></div><div className="activity-stages">{stages.map((stage,i)=><section className="sfm-strip" key={i}><div><strong>{stage.name}</strong><span>{[stage.detail,stage.status].filter(Boolean).join(' · ')}</span></div><div className="sfm-metrics">{Number.isFinite(stage.current)&&stage.total>0&&<span>{stage.current.toLocaleString()} / {stage.total.toLocaleString()}</span>}{(stage.metrics||[]).map((metric,j)=><span key={j}>{metric.label}: {metric.value}</span>)}{stage.error&&<span>{stage.error}</span>}</div></section>)}</div><details><summary>Reconstruction details</summary>{splatDescription(splatRun,splatCheckpoint)&&<p>{splatDescription(splatRun,splatCheckpoint)}</p>}{denseLabel&&<p>{denseLabel}</p>}{referenceLabel&&<p>Reference: {referenceLabel}</p>}{details.map((detail,i)=><p key={i}>{detail}</p>)}</details><pre ref={container} onScroll={onScroll} tabIndex={0} aria-label="Recent pipeline log">{activeLines.length?activeLines.join('\n'):'Waiting for log output…'}</pre></section>;
+      {!hidePath&&path.length>1&&<><Line points={path} color="#9fe8ca" lineWidth={1.5}/><TrackMarkers positions={trajectory}/></>}{!hidePath&&last&&<TrackMarkers positions={last} selected/>}</group>{centerMode==='pivot'&&viewMode==='orbit'&&<PivotMarker targetRef={targetRef}/>}<RotationTransition rotationMode={rotationMode} targetRef={targetRef}/>{viewMode==='orbit'&&centerMode==='pivot'?<><SceneControls rotationMode={rotationMode} targetRef={targetRef}/><KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/><OrbitDistance distance={pivotDistance} targetRef={targetRef}/></>:<><TrackCamera pose={viewMode==='track'?selectedPose:null} up={state.up} pivotDistance={pivotDistance} rotationMode={rotationMode} targetRef={targetRef} onDisengage={viewMode==='track'?onDisengage:noop} correction={correction} invertLook={viewMode==='track'} savedCamera={state.initialView?null:savedCamera} selectedIndex={selectedIndex}/>{viewMode==='orbit'&&<KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/>}</>}<FitScene points={state.points} trajectory={state.trajectory} alignment={quat} targetRef={targetRef} enabled={fitScene&&!state.initialView} viewMode={viewMode}/><CameraSession initialView={state.initialView} saved={fitScene?null:savedCamera} viewMode={viewMode} selectedIndex={selectedIndex} targetRef={targetRef} ready={state.trajectory.length>0} rotationMode={rotationMode} centerMode={centerMode} keys={keys}/></>;
 }
 function initialPointSize(){try {const saved=sessionStorage.getItem('spheredim.pointSize');if(saved!==null){const n=Number(saved);if(Number.isFinite(n)&&n>=.5&&n<=10)return n}}catch{}return 2}
 function SceneAdjustments({pointSize,setPointSize,movementSpeed,setMovementSpeed,viewMode,showPointSize}) {
   const store=useCreateStore();
   const [,set]=useControls(()=>({
     'Point size':{value:pointSize,min:.5,max:10,step:.5,onChange:v=>setPointSize(v),render:()=>showPointSize},
-    'Speed (units/s)':{value:movementSpeed,min:.1,max:10,step:.1,onChange:v=>setMovementSpeed(v)}
+    'Speed':{value:movementSpeed,min:.1,max:10,step:.1,onChange:v=>setMovementSpeed(v)}
   }),{store},[viewMode,showPointSize]);
-  useEffect(()=>set({'Point size':pointSize,'Speed (units/s)':movementSpeed}),[set,pointSize,movementSpeed]);
-  const theme=useMemo(()=>({colors:{elevation1:'#151d22',elevation2:'#202b30',elevation3:'#344642',accent1:'#336b5b',accent2:'#60c3a5',accent3:'#a0e6cd',highlight1:'#8fa7a0',highlight2:'#becfca',highlight3:'#edf5f1'},fontSizes:{root:'12px'},sizes:{rootWidth:'100%',controlWidth:'57%'}}),[]);
+  useEffect(()=>set({'Point size':pointSize,'Speed':movementSpeed}),[set,pointSize,movementSpeed]);
+  const theme=useMemo(()=>({colors:{elevation1:'#151c24',elevation2:'#222c38',elevation3:'#354255',accent1:'#66558e',accent2:'#a98ae8',accent3:'#c7b4f4',highlight1:'#96a3b2',highlight2:'#c5ccd7',highlight3:'#f0f2f6'},fontSizes:{root:'12px'},sizes:{rootWidth:'100%',controlWidth:'57%'}}),[]);
   return <div className="leva-controls"><LevaPanel store={store} fill flat titleBar={false} hideCopyButton theme={theme}/></div>;
 }
 function AlignmentControls({pitch,setPitch,roll,setRoll,up}) {
   const store=useCreateStore(),[copyState,setCopyState]=useState('');
   const [,set]=useControls(()=>({Pitch:{value:pitch,min:-90,max:90,step:.5,onChange:v=>setPitch(v)},Roll:{value:roll,min:-90,max:90,step:.5,onChange:v=>setRoll(v)}}),{store});
   useEffect(()=>set({Pitch:pitch,Roll:roll}),[set,pitch,roll]);
-  const theme=useMemo(()=>({colors:{elevation1:'#151d22',elevation2:'#202b30',elevation3:'#344642',accent1:'#336b5b',accent2:'#60c3a5',accent3:'#a0e6cd',highlight1:'#8fa7a0',highlight2:'#becfca',highlight3:'#edf5f1'},fontSizes:{root:'12px'},sizes:{rootWidth:'100%',controlWidth:'57%'}}),[]);
+  const theme=useMemo(()=>({colors:{elevation1:'#151c24',elevation2:'#222c38',elevation3:'#354255',accent1:'#66558e',accent2:'#a98ae8',accent3:'#c7b4f4',highlight1:'#96a3b2',highlight2:'#c5ccd7',highlight3:'#f0f2f6'},fontSizes:{root:'12px'},sizes:{rootWidth:'100%',controlWidth:'57%'}}),[]);
   const copy=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(gravityExport(up,pitch,roll),null,2));setCopyState('Copied gravity JSON')}catch{setCopyState('Copy unavailable in this browser')}};
   return <><div className="leva-controls"><LevaPanel store={store} fill flat titleBar={false} hideCopyButton theme={theme}/></div><div className="preset-row"><button type="button" onClick={()=>{setPitch(0);setRoll(0)}}>Reset to IMU</button><button type="button" onClick={copy}>Copy gravity JSON</button></div><p className="help-text" aria-live="polite">{copyState||'Preview only. Copied world-up can be used by the Blender alignment helper.'}</p></>;
 }
 function savedAngle(key){try{const n=Number(sessionStorage.getItem(key));return Number.isFinite(n)&&Math.abs(n)<=90?n:0}catch{return 0}}
-function App(){
-  const [state,setState]=useState({progress:null,trajectory:[],points:null});
-  const [sceneChoice,setSceneChoice]=useState('');
-  const [displayDpr]=useState(()=>Math.max(1,Math.min(2,window.devicePixelRatio||1)));
-  const [savedCamera]=useState(readCamera);
-  const captureRef=useRef(null),copyTimer=useRef(null),[copyStatus,setCopyStatus]=useState(''),[manualCopy,setManualCopy]=useState('');
-  useEffect(()=>()=>clearTimeout(copyTimer.current),[]);
-  const [connected,setConnected]=useState(false),[pointSize,setPointSize]=useState(initialPointSize),[representation,setRepresentation]=useState(()=>readChoice('spheredim.representation',['sparse','dense','splat','mesh'],'sparse')),[showRaw,setShowRaw]=useState(()=>readFlag('spheredim.showRaw')),[assetStatus,setAssetStatus]=useState(''),[viewMode,setViewMode]=useState(()=>readChoice('spheredim.viewMode',['orbit','track'],'orbit')),[trackIndex,setTrackIndex]=useState(()=>readNumber('spheredim.trackIndex',0,0,1e7)),[showOriginal,setShowOriginal]=useState(()=>readFlag('spheredim.showOriginal')),[pivotDistance,setPivotDistance]=useState(()=>readNumber('spheredim.viewDistance',1,.05,20)),[settingsOpen,setSettingsOpen]=useState(()=>readFlag('spheredim.settingsOpen')),[logOpen,setLogOpen]=useState(()=>readFlag('spheredim.logOpen')),[rotationMode,setRotationMode]=useState(()=>readChoice('spheredim.rotationMode',['free','turntable'],'turntable')),[centerMode,setCenterMode]=useState(()=>readChoice('spheredim.centerMode',['point','pivot'],'pivot')),[movementSpeed,setMovementSpeed]=useState(()=>readNumber('spheredim.movementSpeed',1,.1,10)),[leftTrack,setLeftTrack]=useState(false),[pitch,setPitch]=useState(()=>savedAngle('spheredim.pitch')),[roll,setRoll]=useState(()=>savedAngle('spheredim.roll'));
-  const reportAssetStatus=useCallback(value=>setAssetStatus(value),[]);
-  const initialViewScene=useRef(null);useEffect(()=>{const v=state.initialView;if(!state.sceneId||initialViewScene.current===state.sceneId)return;initialViewScene.current=state.sceneId;if(!v)return;setViewMode(v.controls.mode);setRotationMode(v.controls.rotation);setCenterMode(v.controls.view);setPivotDistance(v.controls.pivot_distance);setRepresentation(v.representation);if(Number.isInteger(v.track?.index)&&v.track.index>=0)setTrackIndex(v.track.index);if(Number.isFinite(v.alignment?.correction_pitch_degrees))setPitch(v.alignment.correction_pitch_degrees);if(Number.isFinite(v.alignment?.correction_roll_degrees))setRoll(v.alignment.correction_roll_degrees)},[state.sceneId,state.initialView]);
-  useEffect(()=>{if(viewMode==='track'&&centerMode!=='point')setCenterMode('point')},[viewMode,centerMode]);
-  const disengageTrack=useCallback(()=>{setLeftTrack(true);setViewMode('orbit')},[]);
-  useEffect(()=>{const dismiss=e=>{if(e.key==='Escape'){setSettingsOpen(false);setLogOpen(false)}};window.addEventListener('keydown',dismiss);return()=>window.removeEventListener('keydown',dismiss)},[]);
-  const keys=useRef(new Map());
-  useEffect(()=>{const clear=()=>keys.current.clear();const visibility=()=>{if(document.hidden)clear()};window.addEventListener('blur',clear);document.addEventListener('visibilitychange',visibility);return()=>{window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',visibility)}},[]);
-  const keyDown=e=>{if(e.target!==e.currentTarget||e.altKey||e.ctrlKey||e.metaKey)return;const k=e.key.toLowerCase();if(k==='1'){e.preventDefault();keys.current.clear();setPivotDistance(.1);setCenterMode('point')}else if(k==='2'){e.preventDefault();keys.current.clear();setPivotDistance(1);setCenterMode('pivot');setViewMode('orbit')}else if(['w','a','s','d','q','e'].includes(k)){e.preventDefault();if(!keys.current.has(k))keys.current.set(k,performance.now());if(viewMode==='track')disengageTrack()}};
-  const keyUp=e=>{const k=e.key.toLowerCase();if(e.target===e.currentTarget&&['w','a','s','d','q','e'].includes(k)){e.preventDefault();keys.current.delete(k)}};
-  useEffect(()=>{try{sessionStorage.setItem('spheredim.pointSize',String(pointSize));sessionStorage.setItem('spheredim.pitch',String(pitch));sessionStorage.setItem('spheredim.roll',String(roll));for(const [k,v] of Object.entries({representation,showRaw,viewMode,trackIndex,showOriginal,viewDistance:pivotDistance,settingsOpen,logOpen,rotationMode,centerMode,movementSpeed}))sessionStorage.setItem('spheredim.'+k,String(v))}catch{}},[pointSize,pitch,roll,representation,showRaw,viewMode,trackIndex,showOriginal,pivotDistance,settingsOpen,logOpen,rotationMode,centerMode,movementSpeed]);
-  useEffect(()=>{let stopped=false,lastText=null;async function refresh(){try{let r=await fetch('/api/state?scene='+encodeURIComponent(sceneChoice),{cache:'no-store'});if(!r.ok)throw Error();let text=await r.text();if(sceneChoice&&JSON.parse(text).configError==='Unknown scene'){r=await fetch('/api/state',{cache:'no-store'});if(!r.ok)throw Error();text=await r.text()}if(!stopped){if(text!==lastText){const next=JSON.parse(text);lastText=text;setSceneChoice(choice=>reconcileSceneChoice(choice,next));setState(previous=>reuseSceneData(previous,next))}setConnected(true)}}catch{if(!stopped)setConnected(false)}}refresh();let id=setInterval(refresh,2000);return()=>{stopped=true;clearInterval(id)}},[sceneChoice]);
-  const lastScene=useRef(null);useEffect(()=>{if(state.sceneId!==lastScene.current){lastScene.current=state.sceneId;if(state.sceneId&&((representation==='splat'&&!state.splatAvailable&&!state.splatPoints)||(representation==='mesh'&&!state.meshAvailable&&!state.mesh)||(representation==='dense'&&!state.densePoints)))setRepresentation('sparse')}},[state.sceneId,representation,state.splatAvailable,state.splatPoints,state.meshAvailable,state.mesh,state.densePoints]);
-  const stages=Array.isArray(state.stages)?state.stages:[], pipeline=state.currentActivity===null||state.currentActivity===undefined?null:stages[state.currentActivity], logs=Array.isArray(state.logs)?state.logs:[];
-  const poses=Array.isArray(state.cameraPoses)?state.cameraPoses:[];
-  const poseCount=showRaw?poses.length:Math.min(poses.length,state.trajectoryFilter?.cutIndex??poses.length);
-  const selectedIndex=Math.min(trackIndex,Math.max(0,poseCount-1)),selectedPose=poses[selectedIndex];
-  const available=representation==='sparse'?!!state.points:representation==='dense'?!!state.densePoints:representation==='splat'?!!(state.splatAvailable||state.splatPoints):!!(state.meshAvailable||state.mesh);
-  const label=representation==='sparse'?'Sparse points':representation==='dense'?'Dense points':representation==='splat'?'Gaussian splats':'Mesh';
-  const displayStatus=!available?`Waiting for ${representation==='sparse'?'sparse points':representation==='dense'?'dense points':representation==='splat'?'splats':'mesh'}…`:representation==='splat'&&!state.splatAvailable?'Gaussian centers; splat rendering not yet available':assetStatus;
-  const copyView=async()=>{
-    const live=captureRef.current?.();if(!live){setCopyStatus('View unavailable');return}
-    const text=serializeViewInfo({scene:{id:state.sceneId??null,label:state.scenes?.find(s=>s.id===state.sceneId)?.label??null},artifact:{run:state.splatRun??null,checkpoint:state.splatCheckpoint??null,version:state.splatVersion??null},track:{index:selectedPose?selectedIndex:null,source_frame:selectedPose?.sourceFrame??null,timestamp_seconds:selectedPose?.timeSeconds??null},camera:{coordinate_system:'Three.js world',...live.camera},controls:{mode:viewMode,rotation:rotationMode,view:centerMode,pivot_distance:pivotDistance,target:live.target},alignment:{world_from_train:state.worldFromTrain??null,scene_up:state.up??null,correction_pitch_degrees:pitch,correction_roll_degrees:roll,quaternion_xyzw:gravityAlignment(state.up,pitch,roll).toArray()},representation,viewport:live.viewport});
-    try{if(!await copyText(text))throw new Error('Clipboard unavailable');setManualCopy('');setCopyStatus('Copied');clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopyStatus(''),2000)}catch{setManualCopy(text);setCopyStatus('Select and copy below')}
+function App() {
+  const [connected, setConnected] = useState(null);
+  const [state, setState] = useState({ progress: null, trajectory: [], points: null });
+  const [hidePath, setHidePath] = useState(() => readFlag('spheredim.hidePath'));
+  const [gridOverride, setGridOverride] = useState(null);
+  const [sceneChoice, setSceneChoice] = useState('');
+  const [displayDpr] = useState(() => Math.max(1, Math.min(2, window.devicePixelRatio || 1)));
+  const [savedCamera] = useState(readCamera);
+  const captureRef = useRef(null),
+    copyTimer = useRef(null),
+    [copyStatus, setCopyStatus] = useState(''),
+    [manualCopy, setManualCopy] = useState('');
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  const [pointSize, setPointSize] = useState(initialPointSize),
+    [representation, setRepresentation] = useState(() =>
+      readChoice('spheredim.representation', ['sparse', 'dense', 'splat', 'mesh'], 'sparse'),
+    ),
+    [showRaw, setShowRaw] = useState(() => readFlag('spheredim.showRaw')),
+    [assetStatus, setAssetStatus] = useState(''),
+    [viewMode, setViewMode] = useState(() => readChoice('spheredim.viewMode', ['orbit', 'track'], 'orbit')),
+    [trackIndex, setTrackIndex] = useState(() => readNumber('spheredim.trackIndex', 0, 0, 1e7)),
+    [showOriginal, setShowOriginal] = useState(() => readFlag('spheredim.showOriginal')),
+    [pivotDistance, setPivotDistance] = useState(() => readNumber('spheredim.viewDistance', 1, 0.05, 20)),
+    [settingsOpen, setSettingsOpen] = useState(false),
+    [logOpen, setLogOpen] = useState(() => window.matchMedia('(min-width: 851px)').matches),
+    [rotationMode, setRotationMode] = useState(() =>
+      readChoice('spheredim.rotationMode', ['free', 'turntable'], 'turntable'),
+    ),
+    [centerMode, setCenterMode] = useState(() =>
+      readChoice('spheredim.centerMode', ['point', 'pivot'], 'pivot'),
+    ),
+    [movementSpeed, setMovementSpeed] = useState(() => readNumber('spheredim.movementSpeed', 1, 0.1, 10)),
+    [pitch, setPitch] = useState(() => savedAngle('spheredim.pitch')),
+    [roll, setRoll] = useState(() => savedAngle('spheredim.roll'));
+  const showGrid = gridOverride ?? representation !== 'splat';
+  const reportAssetStatus = useCallback((value) => setAssetStatus(value), []);
+  const initialViewScene = useRef(null);
+  useEffect(() => {
+    const v = state.initialView;
+    if (!state.sceneId || initialViewScene.current === state.sceneId) return;
+    initialViewScene.current = state.sceneId;
+    if (!v) return;
+    setViewMode(v.controls.mode);
+    setRotationMode(v.controls.rotation);
+    setCenterMode(v.controls.view);
+    setPivotDistance(v.controls.pivot_distance);
+    setRepresentation(v.representation);
+    if (Number.isInteger(v.track?.index) && v.track.index >= 0) setTrackIndex(v.track.index);
+    if (Number.isFinite(v.alignment?.correction_pitch_degrees))
+      setPitch(v.alignment.correction_pitch_degrees);
+    if (Number.isFinite(v.alignment?.correction_roll_degrees)) setRoll(v.alignment.correction_roll_degrees);
+  }, [state.sceneId, state.initialView]);
+  useEffect(() => {
+    if (viewMode === 'track' && centerMode !== 'point') setCenterMode('point');
+  }, [viewMode, centerMode]);
+  const disengageTrack = useCallback(() => {
+    setViewMode('orbit');
+  }, []);
+  useEffect(() => {
+    const dismiss = (e) => {
+      if (e.key === 'Escape') {
+        setSettingsOpen(false);
+        setLogOpen(false);
+      }
+    };
+    window.addEventListener('keydown', dismiss);
+    return () => window.removeEventListener('keydown', dismiss);
+  }, []);
+  const keys = useRef(new Map());
+  useEffect(() => {
+    const clear = () => keys.current.clear();
+    const visibility = () => {
+      if (document.hidden) clear();
+    };
+    window.addEventListener('blur', clear);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('blur', clear);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, []);
+  const keyDown = (e) => {
+    if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key.toLowerCase();
+    if (k === '1') {
+      e.preventDefault();
+      keys.current.clear();
+      setPivotDistance(0.1);
+      setCenterMode('point');
+    } else if (k === '2') {
+      e.preventDefault();
+      keys.current.clear();
+      setPivotDistance(1);
+      setCenterMode('pivot');
+      setViewMode('orbit');
+    } else if (['w', 'a', 's', 'd', 'q', 'e'].includes(k)) {
+      e.preventDefault();
+      if (!keys.current.has(k)) keys.current.set(k, performance.now());
+      if (viewMode === 'track') disengageTrack();
+    }
   };
-  const stageName=pipeline?.name||'Waiting for a run';
-  const percent=Number.isFinite(pipeline?.total)&&pipeline.total>1&&Number.isFinite(pipeline?.current)&&pipeline.current>=0&&pipeline.current<=pipeline.total?Math.round(pipeline.current/pipeline.total*100):null;
-  return <main className="app-shell">
-    <header className="app-header"><div className="brand"><div className="brand-mark" aria-hidden="true">S</div><div><strong>SphereDim</strong><span>Reconstruction viewer</span></div></div><div className="header-meta"><div className="run-status"><span className={connected?'status-dot':'status-dot offline'}/><span>{connected?(pipeline?.status==='running'?pipeline.name:'Local preview'):'Reconnecting'}</span></div><button className="drawer-toggle" type="button" aria-pressed={!logOpen} onClick={()=>setLogOpen(false)}>Scene</button><button className="drawer-toggle" type="button" aria-pressed={logOpen} onClick={()=>setLogOpen(true)}>Activity</button><button className="drawer-toggle" type="button" aria-expanded={settingsOpen} aria-controls="settings-drawer" onClick={()=>setSettingsOpen(v=>!v)}>Scene controls</button></div></header>
-    {<section className="progress-strip" aria-label="Current activity"><div className="progress-title"><span className="status-dot"/><strong>{stageName}</strong><span>{pipeline?.status==='running'?(pipeline.detail||'In progress'):pipeline?.status==='complete'?'Finished':pipeline?.detail||pipeline?.status||'No current activity'}</span></div>{percent!==null&&<div className="progress-main"><span>{pipeline.current.toLocaleString()} / {pipeline.total.toLocaleString()} · {percent}%</span><Bar value={pipeline.current} total={pipeline.total} label="Current activity progress"/></div>}{pipeline?.status==='running'&&Number.isFinite(pipeline?.etaSeconds)&&pipeline.etaSeconds>=0&&<span className="progress-eta">{duration(pipeline.etaSeconds)} remaining</span>}<button className="drawer-toggle" type="button" onClick={()=>setLogOpen(v=>!v)}>{logOpen?'Close activity':'Activity details'}</button></section>}
-    {state.configError&&<p className="error-message" role="alert">{state.configError}</p>}
-    {pipeline?.error&&<p className="error-message" role="alert">{pipeline.error}</p>}
-    <div className="workspace"><section className="scene-column" aria-label="Reconstruction scene"><div className={`viewport${settingsOpen?' settings-open':''}`} tabIndex={0} aria-label="3D viewport. Drag to orbit, scroll to zoom, and use W A S D to move and Q E for vertical movement while focused." onPointerDown={e=>e.currentTarget.focus({preventScroll:true})} onKeyDown={keyDown} onKeyUp={keyUp} onBlur={()=>keys.current.clear()}><Canvas key={state.sceneId||'default'} dpr={displayDpr} frameloop="demand" gl={{antialias:false}} camera={{position:[4,3,5],fov:55}}><RenderDebug/><DemandInteraction/><AdaptiveCameraDpr displayDpr={displayDpr}/><Scene captureRef={captureRef} state={state} pointSize={pointSize} representation={representation} showRaw={showRaw} onStatus={reportAssetStatus} keys={keys} viewMode={viewMode} selectedPose={selectedPose} pivotDistance={pivotDistance} rotationMode={rotationMode} centerMode={centerMode} onDisengage={disengageTrack} pitch={pitch} roll={roll} savedCamera={savedCamera} selectedIndex={selectedIndex} movementSpeed={movementSpeed} fitScene={!!sceneChoice||Boolean(state.sceneId)}/></Canvas>{state.referenceVideoAvailable&&selectedPose&&<ReferenceFrame sceneId={state.sceneId} label="Reference frame" time={selectedPose?.timeSeconds} visible={showOriginal} onToggle={()=>setShowOriginal(v=>!v)}/>}<div className="view-copy"><button type="button" onClick={copyView}>Copy view info</button><span role="status">{copyStatus}</span>{manualCopy&&<textarea aria-label="View info to copy" readOnly value={manualCopy} onFocus={e=>e.target.select()} onClick={e=>e.target.select()}/>}</div><div className="scene-badge" onPointerDown={e=>e.stopPropagation()}><span className="scene-dot"/><select aria-label="Viewport representation" value={representation} onChange={e=>{setAssetStatus('');setRepresentation(e.target.value)}}>{(state.points||representation==='sparse')&&<option value="sparse">Sparse points</option>}{state.densePoints&&<option value="dense">Dense points</option>}{(state.splatAvailable||state.splatPoints)&&<option value="splat">Gaussian splats</option>}{(state.meshAvailable||state.mesh)&&<option value="mesh">Mesh</option>}</select>{leftTrack&&viewMode==='orbit'&&<span> · Free Roam (left track)</span>}</div><div className="legend"><span>●</span> {selectedPose?'Selected camera':'Latest camera'} <i>━</i> Camera path {centerMode==='pivot'&&viewMode==='orbit'&&<><em>●</em> Orbit pivot</>}</div>{!available&&<div className="empty">{displayStatus}</div>}</div>
-      <div className="scene-footer">{<div className="timeline"><div className="timeline-head"><div><strong>Camera path</strong><span>{trajectoryFilterNotice(state.trajectoryFilter,showRaw,poses.length)||'Move through the recorded track'}</span></div><output htmlFor="track-frame">{poseCount?selectedIndex+1:0} <span>/ {poseCount}</span> {Number.isFinite(selectedPose?.timeSeconds)&&<b>{selectedPose.timeSeconds.toFixed(2)}s</b>}</output></div><input id="track-frame" aria-label="Camera path frame" disabled={!poseCount} type="range" min="0" max={Math.max(0,poseCount-1)} step="1" value={selectedIndex} onChange={e=>setTrackIndex(Number(e.target.value))}/><div className="timeline-ends"><span>Start</span><span>End</span></div></div>}</div>
-      </section>
-      <aside id="settings-drawer" className="inspector" hidden={!settingsOpen} aria-label="Scene controls"><div className="inspector-head"><div><span className="eyebrow">EXPLORE</span><h1>Scene view</h1></div><button className="drawer-close" type="button" aria-label="Close scene controls" onClick={()=>setSettingsOpen(false)}>×</button></div><section className="control-group"><h2>Representation</h2>{state.scenes?.length>1&&<><label className="field-label" htmlFor="scene-choice">Reconstruction</label><select id="scene-choice" value={sceneChoice||state.sceneId||''} onChange={e=>{setSceneChoice(e.target.value);setTrackIndex(0);setShowRaw(false);setAssetStatus('')}}>{state.scenes.map(scene=><option key={scene.id} value={scene.id}>{scene.label}</option>)}</select></>}<label className="field-label" htmlFor="representation">Display as</label><select id="representation" value={representation} onChange={e=>{setAssetStatus('');setRepresentation(e.target.value)}}>{(state.points||representation==='sparse')&&<option value="sparse">Sparse points</option>}{state.densePoints&&<option value="dense">Dense points</option>}{(state.splatAvailable||state.splatPoints)&&<option value="splat">Gaussian splats</option>}{(state.meshAvailable||state.mesh)&&<option value="mesh">Mesh</option>}</select>{displayStatus&&available&&<p className="help-text" role="status">{displayStatus}</p>}</section>
-      <section className="control-group"><h2>Mode</h2><div className="mode-switch" role="group" aria-label="Mode"><button type="button" aria-pressed={viewMode==='orbit'} onClick={()=>{keys.current.clear();setViewMode('orbit')}}>Free Roam</button><button type="button" aria-pressed={viewMode==='track'} disabled={!poseCount} onClick={()=>{keys.current.clear();if(savedCamera)savedCamera.used=true;setLeftTrack(false);setCenterMode('point');setViewMode('track')}}>Follow Track</button></div>{viewMode==='track'&&<p className="help-text">Pan or use WASD / Q/E to leave the track.</p>}<div className="camera-controls"><span className="field-label">Rotation</span><div className="mode-switch" role="group" aria-label="Rotation"><button type="button" aria-pressed={rotationMode==='free'} onClick={()=>setRotationMode('free')}>Free Orbit</button><button type="button" aria-pressed={rotationMode==='turntable'} onClick={()=>setRotationMode('turntable')}>Turntable</button></div></div><div className="camera-controls"><span className="field-label">View</span><div className="mode-switch" role="group" aria-label="View"><button type="button" title="Shortcut: 1 when the viewport is focused" aria-pressed={centerMode==='point'} onClick={()=>setCenterMode('point')}>Point View</button><button type="button" title="Shortcut: 2 when the viewport is focused" aria-pressed={centerMode==='pivot'} disabled={viewMode==='track'} onClick={()=>setCenterMode('pivot')}>Pivot View</button></div><p className="control-description">{viewMode==='track'?'Camera stays at the selected track point.':centerMode==='point'?'Look from the current camera position.':'Orbit around an adjustable pivot.'}</p></div>{centerMode==='pivot'&&viewMode==='orbit'&&<div className="pivot-distance"><label htmlFor="pivot-distance">Pivot distance <output htmlFor="pivot-distance">{pivotDistance.toFixed(2)}</output></label><input id="pivot-distance" type="range" min="0.05" max="20" step="0.05" value={pivotDistance} onChange={e=>setPivotDistance(Number(e.target.value))}/><div className="distance-presets"><button type="button" onClick={()=>setPivotDistance(.1)}>Near</button><button type="button" onClick={()=>setPivotDistance(1)}>Default</button><span>Scene units</span></div></div>}</section>
-      {<section className="control-group adjustment-group"><h2>Fine tune</h2><SceneAdjustments pointSize={pointSize} setPointSize={setPointSize} movementSpeed={movementSpeed} setMovementSpeed={setMovementSpeed} viewMode={viewMode} showPointSize={representation==='sparse'||representation==='dense'||(representation==='splat'&&!state.splatAvailable)}/></section>}<details className="advanced"><summary>Preview alignment</summary><div className="advanced-content"><p className="help-text">Adjust pitch and roll to level the scene.</p><AlignmentControls pitch={pitch} setPitch={setPitch} roll={roll} setRoll={setRoll} up={state.up}/></div></details><details className="advanced"><summary>View options</summary><div className="advanced-content"><label className="check-row"><input type="checkbox" checked={showRaw} disabled={!Array.isArray(state.rawTrajectory)} onChange={e=>setShowRaw(e.target.checked)}/><span><strong>Show unfiltered path</strong><small>Include positions beyond the cutoff</small></span></label><p className="help-text">{state.up?'Scene aligned to the estimated horizon.':'Scene uses its original orientation.'}</p></div></details>
-</aside><div id="activity-drawer" hidden={!logOpen}><LogTail stages={stages} logs={logs} details={state.details||[]} open={logOpen} onClose={()=>setLogOpen(false)} splatRun={state.splatRun} splatCheckpoint={state.splatCheckpoint} denseLabel={state.denseLabel} referenceLabel={state.referenceVideoLabel}/></div></div>
-    <footer>Local preview</footer></main>;
+  const keyUp = (e) => {
+    const k = e.key.toLowerCase();
+    if (e.target === e.currentTarget && ['w', 'a', 's', 'd', 'q', 'e'].includes(k)) {
+      e.preventDefault();
+      keys.current.delete(k);
+    }
+  };
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('spheredim.pointSize', String(pointSize));
+      sessionStorage.setItem('spheredim.pitch', String(pitch));
+      sessionStorage.setItem('spheredim.roll', String(roll));
+      for (const [k, v] of Object.entries({
+        representation,
+        hidePath,
+        showRaw,
+        viewMode,
+        trackIndex,
+        showOriginal,
+        viewDistance: pivotDistance,
+        settingsOpen,
+        logOpen,
+        rotationMode,
+        centerMode,
+        movementSpeed,
+      }))
+        sessionStorage.setItem('spheredim.' + k, String(v));
+    } catch {}
+  }, [
+    hidePath,
+    pointSize,
+    pitch,
+    roll,
+    representation,
+    showRaw,
+    viewMode,
+    trackIndex,
+    showOriginal,
+    pivotDistance,
+    settingsOpen,
+    logOpen,
+    rotationMode,
+    centerMode,
+    movementSpeed,
+  ]);
+  useEffect(() => {
+    const controller = new AbortController();
+    let geometry, timer, lastText;
+    async function refresh() {
+      try {
+        const params = new URLSearchParams({ scene: sceneChoice });
+        if (geometry) params.set('geometry', geometry);
+        const options = { cache: 'no-store', signal: controller.signal };
+        let response = await fetch('/api/state?' + params, options);
+        if (!response.ok) throw Error();
+        let text = await response.text();
+        if (text !== lastText) {
+          let next = JSON.parse(text);
+          if (sceneChoice && next.configError === 'Unknown scene') {
+            response = await fetch('/api/state', options);
+            if (!response.ok) throw Error();
+            text = await response.text();
+            next = JSON.parse(text);
+          }
+          if (controller.signal.aborted) return;
+          lastText = text;
+          geometry = next.geometryVersion;
+          setSceneChoice((choice) => reconcileSceneChoice(choice, next));
+          setState((previous) => reuseSceneData(previous, next));
+        }
+        setConnected(true);
+      } catch {
+        if (!controller.signal.aborted) setConnected(false);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(refresh, 2000);
+      }
+    }
+    refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [sceneChoice]);
+  const lastScene = useRef(null);
+  useEffect(() => {
+    if (state.sceneId !== lastScene.current) {
+      lastScene.current = state.sceneId;
+      if (
+        state.sceneId &&
+        ((representation === 'splat' && !state.splatAvailable && !state.splatPoints) ||
+          (representation === 'mesh' && !state.meshAvailable && !state.mesh) ||
+          (representation === 'dense' && !state.densePoints))
+      )
+        setRepresentation('sparse');
+    }
+  }, [
+    state.sceneId,
+    representation,
+    state.splatAvailable,
+    state.splatPoints,
+    state.meshAvailable,
+    state.mesh,
+    state.densePoints,
+  ]);
+  const stages = Array.isArray(state.stages) ? state.stages : [],
+    pipeline =
+      state.currentActivity === null || state.currentActivity === undefined
+        ? null
+        : stages[state.currentActivity];
+  const poses = Array.isArray(state.cameraPoses) ? state.cameraPoses : [];
+  const poseCount = showRaw
+    ? poses.length
+    : Math.min(poses.length, state.trajectoryFilter?.cutIndex ?? poses.length);
+  const selectedIndex = Math.min(trackIndex, Math.max(0, poseCount - 1)),
+    selectedPose = poses[selectedIndex];
+  const available =
+    representation === 'sparse'
+      ? !!state.points
+      : representation === 'dense'
+        ? !!state.densePoints
+        : representation === 'splat'
+          ? !!(state.splatAvailable || state.splatPoints)
+          : !!(state.meshAvailable || state.mesh);
+  const displayStatus = !available
+    ? `Waiting for ${representation === 'sparse' ? 'sparse points' : representation === 'dense' ? 'dense points' : representation === 'splat' ? 'splats' : 'mesh'}…`
+    : representation === 'splat' && !state.splatAvailable
+      ? 'Gaussian centers; splat rendering not yet available'
+      : assetStatus;
+  const copyView = async () => {
+    const live = captureRef.current?.();
+    if (!live) {
+      setCopyStatus('View unavailable');
+      return;
+    }
+    const text = serializeViewInfo({
+      scene: {
+        id: state.sceneId ?? null,
+        label: state.scenes?.find((s) => s.id === state.sceneId)?.label ?? null,
+      },
+      artifact: {
+        run: state.splatRun ?? null,
+        checkpoint: state.splatCheckpoint ?? null,
+        version: state.splatVersion ?? null,
+      },
+      track: {
+        index: selectedPose ? selectedIndex : null,
+        source_frame: selectedPose?.sourceFrame ?? null,
+        timestamp_seconds: selectedPose?.timeSeconds ?? null,
+      },
+      camera: { coordinate_system: 'Three.js world', ...live.camera },
+      controls: {
+        mode: viewMode,
+        rotation: rotationMode,
+        view: centerMode,
+        pivot_distance: pivotDistance,
+        target: live.target,
+      },
+      alignment: {
+        world_from_train: state.worldFromTrain ?? null,
+        scene_up: state.up ?? null,
+        correction_pitch_degrees: pitch,
+        correction_roll_degrees: roll,
+        quaternion_xyzw: gravityAlignment(state.up, pitch, roll).toArray(),
+      },
+      representation,
+      viewport: live.viewport,
+    });
+    try {
+      if (!(await copyText(text))) throw new Error('Clipboard unavailable');
+      setManualCopy('');
+      setCopyStatus('Copied');
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopyStatus(''), 2000);
+    } catch {
+      setManualCopy(text);
+      setCopyStatus('Select and copy below');
+    }
+  };
+  return (
+    <main className="app-shell">
+      <header className="app-header">
+        <div className="brand">
+          <Globe size={34} weight="thin" aria-hidden="true" />
+          <strong>SphereDim</strong>
+        </div>
+        <div className="header-scene">
+          <span className="header-stage">Reconstruction</span>
+          <CaretRight className="header-separator" size={14} />
+          {state.scenes?.length > 1 ? (
+            <select
+              title={state.scenes.find((s) => s.id === state.sceneId)?.label}
+              aria-label="Reconstruction"
+              value={sceneChoice || state.sceneId || ''}
+              onChange={(e) => {
+                setSceneChoice(e.target.value);
+                setTrackIndex(0);
+                setShowRaw(false);
+                setAssetStatus('');
+              }}
+            >
+              {state.scenes.map((scene) => (
+                <option key={scene.id} value={scene.id}>
+                  {scene.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span>{state.scenes?.[0]?.label || 'Local preview'}</span>
+          )}
+        </div>
+        <div className="header-actions">
+          <div className="header-mode" role="group" aria-label="Mode">
+            <button
+              type="button"
+              aria-pressed={viewMode === 'orbit'}
+              onClick={() => {
+                keys.current.clear();
+                setViewMode('orbit');
+              }}
+            >
+              Free Roam
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'track'}
+              disabled={!poseCount}
+              onClick={() => {
+                keys.current.clear();
+                if (savedCamera) savedCamera.used = true;
+                setCenterMode('point');
+                setViewMode('track');
+              }}
+            >
+              Follow Track
+            </button>
+          </div>
+          <button
+            className="header-settings"
+            aria-label="Scene controls"
+            type="button"
+            aria-expanded={settingsOpen}
+            aria-controls="settings-drawer"
+            onClick={() => setSettingsOpen((v) => !v)}
+          >
+            <SlidersHorizontal size={23} /> <span>Scene controls</span> <CaretDown size={15} />
+          </button>
+          <JobMeter state={state} open={logOpen} onToggle={() => setLogOpen((v) => !v)} />
+        </div>
+      </header>
+      {connected === false && (
+        <p className="error-message" role="alert">
+          {state.sceneId ? 'Reconnecting · showing last update' : 'Connecting to viewer…'}
+        </p>
+      )}
+      {state.configError && (
+        <p className="error-message" role="alert">
+          {state.configError}
+        </p>
+      )}
+      {pipeline?.error && (
+        <p className="error-message" role="alert">
+          {pipeline.error}
+        </p>
+      )}
+      <div className="workspace">
+        <section className="scene-column" aria-label="Reconstruction scene">
+          <div
+            className={`viewport${settingsOpen ? ' settings-open' : ''}`}
+            tabIndex={0}
+            aria-label="3D viewport. Drag to orbit, scroll to zoom, and use W A S D to move and Q E for vertical movement while focused."
+            onPointerDown={(e) => {
+              if (e.target.tagName === 'CANVAS') e.currentTarget.focus({ preventScroll: true });
+            }}
+            onKeyDown={keyDown}
+            onKeyUp={keyUp}
+            onBlur={() => keys.current.clear()}
+          >
+            <Canvas
+              key={state.sceneId || 'default'}
+              dpr={displayDpr}
+              frameloop="demand"
+              gl={{ antialias: false }}
+              camera={{ position: [4, 3, 5], fov: 55 }}
+            >
+              <RenderDebug />
+              <DemandInteraction />
+              <AdaptiveCameraDpr displayDpr={displayDpr} />
+              <Scene
+                captureRef={captureRef}
+                state={state}
+                pointSize={pointSize}
+                representation={representation}
+                showRaw={showRaw}
+                hidePath={hidePath}
+                showGrid={showGrid}
+                onStatus={reportAssetStatus}
+                keys={keys}
+                viewMode={viewMode}
+                selectedPose={selectedPose}
+                pivotDistance={pivotDistance}
+                rotationMode={rotationMode}
+                centerMode={centerMode}
+                onDisengage={disengageTrack}
+                pitch={pitch}
+                roll={roll}
+                savedCamera={savedCamera}
+                selectedIndex={selectedIndex}
+                movementSpeed={movementSpeed}
+                fitScene={!!sceneChoice || Boolean(state.sceneId)}
+              />
+            </Canvas>
+            {state.referenceVideoAvailable && selectedPose && (
+              <ReferenceFrame
+                sceneId={state.sceneId}
+                label="Reference frame"
+                time={selectedPose?.timeSeconds}
+                visible={showOriginal}
+                onToggle={() => setShowOriginal((v) => !v)}
+              />
+            )}
+            <div className="scene-tools">
+              <div className="view-copy">
+                <button type="button" onClick={copyView}>
+                  <Copy size={20} /> Copy view
+                </button>
+                <span role="status">{copyStatus}</span>
+                {manualCopy && (
+                  <textarea
+                    aria-label="View info to copy"
+                    readOnly
+                    value={manualCopy}
+                    onFocus={(e) => e.target.select()}
+                    onClick={(e) => e.target.select()}
+                  />
+                )}
+              </div>
+              <div className="scene-badge" onPointerDown={(e) => e.stopPropagation()}>
+                <DotsNine size={21} />
+                <select
+                  aria-label="Viewport representation"
+                  value={representation}
+                  onChange={(e) => {
+                    setAssetStatus('');
+                    setRepresentation(e.target.value);
+                  }}
+                >
+                  {(state.points || representation === 'sparse') && (
+                    <option value="sparse">Sparse points</option>
+                  )}
+                  {state.densePoints && <option value="dense">Dense points</option>}
+                  {(state.splatAvailable || state.splatPoints) && (
+                    <option value="splat">Gaussian splats</option>
+                  )}
+                  {(state.meshAvailable || state.mesh) && <option value="mesh">Mesh</option>}
+                </select>
+              </div>
+            </div>
+            {displayStatus && <div className="empty">{displayStatus}</div>}
+          </div>
+        </section>
+        <div className="scene-footer">
+          <div className="timeline">
+            <label htmlFor="track-frame">Camera timeline</label>
+            <div
+              className="timeline-ruler"
+              style={{ '--position': selectedIndex / Math.max(1, poseCount - 1) }}
+            >
+              <input
+                id="track-frame"
+                aria-label="Camera path frame"
+                disabled={!poseCount}
+                type="range"
+                min="0"
+                max={Math.max(0, poseCount - 1)}
+                step="1"
+                value={selectedIndex}
+                onChange={(e) => setTrackIndex(Number(e.target.value))}
+              />
+            </div>
+            <output htmlFor="track-frame">
+              {poseCount ? selectedIndex + 1 : 0} <span>/ {poseCount}</span>
+              {Number.isFinite(selectedPose?.timeSeconds) && <b>{selectedPose.timeSeconds.toFixed(2)} s</b>}
+            </output>
+          </div>
+        </div>
+        <aside id="settings-drawer" className="inspector" hidden={!settingsOpen} aria-label="Scene controls">
+          <div className="inspector-head">
+            <div>
+              <h1>Scene controls</h1>
+            </div>
+            <button
+              className="drawer-close"
+              type="button"
+              aria-label="Close scene controls"
+              onClick={() => setSettingsOpen(false)}
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <section className="control-group">
+            <h2>Camera</h2>
+            <div className="camera-controls">
+              <span className="field-label">Rotation</span>
+              <div className="mode-switch" role="group" aria-label="Rotation">
+                <button
+                  type="button"
+                  aria-pressed={rotationMode === 'free'}
+                  onClick={() => setRotationMode('free')}
+                >
+                  Free Orbit
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={rotationMode === 'turntable'}
+                  onClick={() => setRotationMode('turntable')}
+                >
+                  Turntable
+                </button>
+              </div>
+            </div>
+            <div className="camera-controls">
+              <span className="field-label">View</span>
+              <div className="mode-switch" role="group" aria-label="View">
+                <button
+                  type="button"
+                  title="Shortcut: 1 when the viewport is focused"
+                  aria-pressed={centerMode === 'point'}
+                  onClick={() => setCenterMode('point')}
+                >
+                  Point View
+                </button>
+                <button
+                  type="button"
+                  title="Shortcut: 2 when the viewport is focused"
+                  aria-pressed={centerMode === 'pivot'}
+                  disabled={viewMode === 'track'}
+                  onClick={() => setCenterMode('pivot')}
+                >
+                  Pivot View
+                </button>
+              </div>
+              <p className="control-description">
+                {viewMode === 'track'
+                  ? 'Camera stays at the selected track point.'
+                  : centerMode === 'point'
+                    ? 'Look from the current camera position.'
+                    : 'Orbit around an adjustable pivot.'}
+              </p>
+            </div>
+            {centerMode === 'pivot' && viewMode === 'orbit' && (
+              <div className="pivot-distance">
+                <label htmlFor="pivot-distance">
+                  Pivot distance <output htmlFor="pivot-distance">{pivotDistance.toFixed(2)}</output>
+                </label>
+                <input
+                  id="pivot-distance"
+                  type="range"
+                  min="0.05"
+                  max="20"
+                  step="0.05"
+                  value={pivotDistance}
+                  onChange={(e) => setPivotDistance(Number(e.target.value))}
+                />
+                <div className="distance-presets">
+                  <button type="button" onClick={() => setPivotDistance(0.1)}>
+                    Near
+                  </button>
+                  <button type="button" onClick={() => setPivotDistance(1)}>
+                    Default
+                  </button>
+                  <span>Scene units</span>
+                </div>
+              </div>
+            )}
+          </section>
+          <section className="control-group adjustment-group">
+            <h2>Navigation</h2>
+            <SceneAdjustments
+              pointSize={pointSize}
+              setPointSize={setPointSize}
+              movementSpeed={movementSpeed}
+              setMovementSpeed={setMovementSpeed}
+              viewMode={viewMode}
+              showPointSize={
+                representation === 'sparse' ||
+                representation === 'dense' ||
+                (representation === 'splat' && !state.splatAvailable)
+              }
+            />
+          </section>
+          <details className="advanced">
+            <summary>Preview alignment</summary>
+            <div className="advanced-content">
+              <p className="help-text">Adjust pitch and roll to level the scene.</p>
+              <AlignmentControls
+                pitch={pitch}
+                setPitch={setPitch}
+                roll={roll}
+                setRoll={setRoll}
+                up={state.up}
+              />
+            </div>
+          </details>
+          <details className="advanced">
+            <summary>View options</summary>
+            <div className="advanced-content">
+              <label className="check-row">
+                <input type="checkbox" checked={!hidePath} onChange={(e) => setHidePath(!e.target.checked)} />
+                Camera path
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={showGrid}
+                  onChange={(e) => setGridOverride(e.target.checked)}
+                />
+                Grid and axes
+              </label>
+              {state.trajectoryFilter && (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={showRaw}
+                    disabled={!Array.isArray(state.rawTrajectory)}
+                    onChange={(e) => setShowRaw(e.target.checked)}
+                  />
+                  <span>
+                    <strong>Show unfiltered path</strong>
+                    <small>{trajectoryFilterNotice(state.trajectoryFilter, showRaw, poses.length)}</small>
+                  </span>
+                </label>
+              )}
+              <p className="help-text">
+                {state.up
+                  ? 'Scene aligned to the estimated horizon.'
+                  : 'Scene uses its original orientation.'}
+              </p>
+            </div>
+          </details>
+        </aside>
+      </div>
+      <JobDock state={state} open={logOpen} onToggle={() => setLogOpen((v) => !v)} />
+    </main>
+  );
 }
-createRoot(document.getElementById('root')).render(<App/>);
+createRoot(document.getElementById('root')).render(<App />);

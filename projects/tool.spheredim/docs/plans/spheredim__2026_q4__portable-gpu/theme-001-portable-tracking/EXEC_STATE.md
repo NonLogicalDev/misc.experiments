@@ -139,3 +139,11 @@ The fixed-pose control completed: 366.65 seconds, 296,396 Gaussians, spherical M
 Completed `/root/detail_diagnostic`: masked landmark coverage audit and conservative constraint feasibility probe; six focused tests passed at root. The previous selection loses two-view support for 15,747 landmarks. The three-view-per-track probe retains all 394 original training timestamps and is not a production selector. Completed trainer source audit shows calibration correction warps per-image reference pixels rather than optimizing a rigid camera pose; it stays disabled.
 
 Active `/root/trainer_profile`: implement and test a bounded four-worker source scan using the unchanged original exporter. The old 20-candidate pilot spawned 16 native workers. Preserve exact paired PTS and pixels, common-window masks and scores, and bounded temporary storage; measure parity and timing before wider scanning. Do not start a native build until its support budget is measured. `/root` is losslessly archiving inactive temporary source/build artifacts and restoring the verified original runtime within the storage cap. The goal remains half the dense 6k image error plus convincing fine-detail recovery at matching viewpoints; frame-count reduction alone is not a success.
+
+## Live viewer redesign
+
+- Active `/root/viewer112` handles the selected cutting room layout, viewport and timeline.
+- Active `/root/dock` handles the current job, measured chart, history and logs.
+- Active `/root` handles trainer telemetry, publishing, integration and visual checks. The running trainer remains independent of the viewer.
+
+- Completed `/root/viewer112` and `/root/dock` implementation. Completed `/root` integration, data publication and layout checks. The live viewer switched to the 6,000-step fine preview while training continued independently.

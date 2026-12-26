@@ -1,0 +1,680 @@
+.job-dock {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  background: #11171c;
+  color: #f1f2f6;
+  border-top: 1px solid #3b444f;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+}
+.job-dock.is-open {
+  height: 34vh;
+  min-height: 190px;
+  max-height: 380px;
+}
+.job-tabs {
+  height: 48px;
+  min-height: 48px;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid #343c46;
+  padding: 0 20px;
+  gap: 30px;
+}
+.job-tabs button,
+.job-log button,
+.job-meter {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.job-tabs [role='tab'] {
+  padding: 0 7px;
+  color: #bbc0ca;
+  position: relative;
+}
+.job-tabs [role='tab'][aria-selected='true'] {
+  color: #fff;
+  font-weight: 650;
+}
+.job-tabs [role='tab'][aria-selected='true']:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: #bda1f6;
+  border-radius: 3px;
+}
+.job-tabs .job-collapse {
+  margin-left: auto;
+  padding: 0 4px;
+}
+.job-dock-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 12px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.job-dock-grid {
+  display: grid;
+  grid-template-columns: minmax(255px, 30.5%) minmax(260px, 1fr) minmax(265px, 22.5%);
+  min-height: 0;
+  flex: 1;
+}
+.job-summary,
+.job-chart,
+.job-metrics {
+  min-width: 0;
+  padding: 0 20px;
+}
+.job-summary {
+  padding-left: 12px;
+  border-right: 1px solid #56606b;
+}
+.job-summary h2 {
+  font-size: clamp(16px, 1.7vw, 25px);
+  margin: 12px 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.job-dot {
+  display: inline-block;
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #bba2f5;
+}
+.job-status {
+  font-size: 12px;
+  font-weight: 500;
+  color: #d2c1ff;
+  background: #343143;
+  border: 1px solid #8976af;
+  border-radius: 5px;
+  padding: 3px 8px;
+  text-transform: capitalize;
+}
+.job-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.job-progress,
+.job-meter-track {
+  height: 12px;
+  background: #3e4a5b;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: 1;
+}
+.job-progress span,
+.job-meter-track span {
+  display: block;
+  height: 100%;
+  background: #bba2f5;
+  border-radius: inherit;
+}
+.job-progress-row strong {
+  font-size: 19px;
+}
+.job-summary p {
+  margin: 12px 0;
+  font-size: 15px;
+}
+.job-summary .job-detail {
+  color: #bec5cf;
+  font-size: 13px;
+}
+.job-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.job-error {
+  color: #ffa8a8;
+}
+.job-chart {
+  display: flex;
+  flex-direction: column;
+  min-height: 100px;
+}
+.job-chart-title {
+  font-weight: 600;
+  font-size: 14px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.job-chart-title span,
+.job-chart small {
+  font-weight: 400;
+  color: #bfc3ce;
+  font-size: 11px;
+}
+.job-chart-canvas {
+  position: relative;
+  flex: 1 1 0;
+  height: 0;
+  min-height: 75px;
+}
+.job-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8994a0;
+  font-size: 13px;
+  padding: 20px;
+}
+.job-metrics {
+  border-left: 1px solid #56606b;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+}
+.job-metric {
+  display: grid;
+  grid-template-columns: 24px minmax(85px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+.job-metric svg {
+  color: #d3d7df;
+}
+.job-metric span {
+  color: #c6cad1;
+}
+.job-metric strong {
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+.job-log {
+  flex: none;
+  border: 1px solid #303a45;
+  background: #12181e;
+  border-radius: 6px;
+  min-width: 0;
+}
+.job-log-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  min-width: 0;
+  font-size: 13px;
+}
+.job-log-head select {
+  max-width: 180px;
+  background: #1c252d;
+  color: #d9dce3;
+  border: 1px solid #43505d;
+  border-radius: 4px;
+  padding: 3px;
+}
+.job-log-last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #c5c8d0;
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.job-log-head button {
+  margin-left: auto;
+  display: flex;
+}
+.job-log pre {
+  max-height: clamp(100px, 34vh - 130px, 250px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 10px 14px;
+  border-top: 1px solid #303a45;
+  color: #c9ced7;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+}
+.job-log.is-expanded {
+  min-height: 0;
+}
+.job-history {
+  overflow: auto;
+}
+.job-history-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: baseline;
+  padding: 8px 4px;
+  border-bottom: 1px solid #303a45;
+  font-size: 13px;
+}
+.job-history-item strong {
+  min-width: 180px;
+}
+.job-history-item span {
+  color: #c0c6cf;
+}
+.job-history details {
+  padding: 12px 4px;
+  font-size: 13px;
+  color: #c0c6cf;
+}
+.job-history details p {
+  margin: 8px 0;
+}
+.job-meter {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  color: #eee;
+  padding: 4px 10px;
+}
+.job-meter > svg {
+  color: #bba2f5;
+}
+.job-meter-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 140px;
+  max-width: 230px;
+  font-size: 13px;
+}
+.job-meter-copy > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job-meter-copy b {
+  margin-left: auto;
+  color: #d7c8ff;
+}
+.job-meter-track {
+  display: block;
+  width: 100%;
+  height: 6px;
+  flex: none;
+}
+.job-meter .job-dot {
+  width: 8px;
+  height: 8px;
+}
+.job-dock button:focus-visible,
+.job-dock select:focus-visible,
+.job-meter:focus-visible {
+  outline: 2px solid #c9b3ff;
+  outline-offset: 2px;
+}
+@media (max-width: 800px) {
+  .job-dock.is-open {
+    height: 38vh;
+    min-height: 180px;
+  }
+  .job-dock-grid {
+    grid-template-columns: minmax(180px, 1fr) minmax(200px, 1.3fr);
+  }
+  .job-metrics {
+    grid-column: 1/-1;
+    border: 0;
+    border-top: 1px solid #343c46;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    padding: 12px;
+    gap: 8px;
+  }
+  .job-chart {
+    min-height: 130px;
+  }
+  .job-summary h2 {
+    margin: 8px 0 14px;
+  }
+  .job-tabs {
+    gap: 16px;
+  }
+}
+@media (max-width: 520px) {
+  .job-dock.is-open {
+    height: 42vh;
+  }
+  .job-dock-content {
+    padding: 10px;
+  }
+  .job-dock-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .job-summary {
+    border: 0;
+    padding: 0;
+  }
+  .job-chart {
+    padding: 0;
+    min-height: 160px;
+  }
+  .job-metrics {
+    padding: 10px 0;
+  }
+  .job-history-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .job-tabs {
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .job-meter-copy {
+    min-width: 80px;
+    max-width: 120px;
+  }
+}
+/* Keep the content in normal flow so the log stays below the tallest column. */
+.job-dock-grid {
+  flex: 1 0 auto;
+  min-height: 150px;
+  grid-template-columns: minmax(230px, 1fr) minmax(230px, 1fr);
+}
+.job-dock-grid.has-chart {
+  grid-template-columns: minmax(255px, 30.5%) minmax(260px, 1fr) minmax(265px, 22.5%);
+}
+.job-dock-grid:not(.has-chart) .job-metrics {
+  border-left: 0;
+}
+.job-chart {
+  min-height: 150px;
+}
+.job-chart-canvas {
+  min-height: 120px;
+}
+.job-meter-line {
+  min-width: 0;
+}
+.job-meter-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-meter-status {
+  flex: none;
+  color: #d7c8ff;
+  text-transform: capitalize;
+}
+.job-meter-copy b {
+  flex: none;
+}
+@media (max-width: 900px) {
+  .job-dock-grid.has-chart {
+    grid-template-columns: minmax(180px, 1fr) minmax(200px, 1.3fr);
+  }
+  .job-dock-grid.has-chart .job-metrics {
+    grid-column: 1/-1;
+    border-left: 0;
+    border-top: 1px solid #343c46;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    padding: 12px;
+    gap: 8px;
+  }
+}
+@media (max-width: 520px) {
+  .job-dock-grid,
+  .job-dock-grid.has-chart {
+    display: flex;
+    flex-direction: column;
+  }
+  .job-meter-copy {
+    min-width: 0;
+    max-width: 160px;
+  }
+  .job-meter-name {
+    max-width: 70px;
+  }
+}
+
+.job-log-head strong {
+  white-space: nowrap;
+}
+.job-meter-copy {
+  width: clamp(160px, 15vw, 230px);
+}
+.job-log-head {
+  min-height: 42px;
+}
+.job-log-head button {
+  min-width: 28px;
+  min-height: 26px;
+  align-items: center;
+  justify-content: center;
+}
+.job-metrics {
+  padding-right: 10px;
+  gap: clamp(6px, 1.3vh, 17px);
+}
+.job-meter-name {
+  font-weight: 500;
+}
+.job-chart-title {
+  align-items: center;
+}
+.job-chart-title span {
+  font-size: 12px;
+}
+.job-chart {
+  padding: 0 26px;
+}
+.job-summary {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 8px;
+}
+.job-summary h2,
+.job-summary p {
+  margin: 0;
+}
+.job-summary p {
+  font-size: clamp(14px, 1.15vw, 18px);
+}
+.job-summary h2 {
+  letter-spacing: -0.025em;
+}
+.job-dock-content {
+  overscroll-behavior: contain;
+}
+.job-log pre {
+  overscroll-behavior: contain;
+}
+@media (min-width: 901px) and (max-width: 1200px) {
+  .job-dock-content {
+    padding-inline: 12px;
+  }
+  .job-summary,
+  .job-chart {
+    padding-inline: 12px;
+  }
+  .job-metrics {
+    padding-inline: 14px 2px;
+  }
+  .job-metric {
+    gap: 6px;
+  }
+  .job-chart-title span {
+    font-size: 10px;
+  }
+  .job-summary h2 {
+    font-size: 17px;
+  }
+  .job-metric strong {
+    font-size: 13px;
+  }
+}
+@media (min-width: 901px) and (max-height: 900px) {
+  .job-dock.is-open {
+    height: clamp(230px, 34vh, 306px);
+  }
+  .job-tabs {
+    height: 37px;
+    min-height: 37px;
+    font-size: 14px;
+  }
+  .job-dock-content {
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .job-log-head {
+    min-height: 32px;
+    padding: 3px 10px;
+  }
+  .job-chart,
+  .job-dock-grid {
+    min-height: 126px;
+  }
+  .job-chart-canvas {
+    min-height: 98px;
+  }
+  .job-metrics {
+    gap: 6px;
+  }
+  .job-metric svg {
+    height: 18px;
+  }
+  .job-summary h2 {
+    font-size: 18px;
+  }
+  .job-progress {
+    height: 9px;
+  }
+}
+@media (min-width: 901px) and (min-height: 901px) {
+  .job-tabs {
+    height: clamp(48px, 5.4vh, 58px);
+    min-height: 48px;
+    font-size: 17px;
+  }
+  .job-chart-title {
+    font-size: 16px;
+  }
+  .job-log-head {
+    min-height: 48px;
+    font-size: 15px;
+  }
+  .job-log-last {
+    font-size: 13px;
+  }
+}
+@media (max-width: 900px) {
+  .job-dock-grid.has-chart {
+    flex: none;
+    min-height: max-content;
+  }
+  .job-metrics {
+    gap: 8px;
+  }
+  .job-chart {
+    padding: 0 10px;
+  }
+  .job-chart-canvas {
+    min-height: 132px;
+  }
+  .job-summary {
+    gap: 12px;
+  }
+  .job-chart-title {
+    font-size: 13px;
+  }
+  .job-chart-title span {
+    font-size: 11px;
+  }
+  .job-meter {
+    padding: 0 4px;
+    gap: 6px;
+  }
+  .job-meter-copy {
+    min-width: 0;
+    width: 150px;
+  }
+  .job-meter svg {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .job-meter {
+    margin-left: auto;
+    min-width: 0;
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .job-meter-name {
+    max-width: none;
+  }
+  .job-meter-copy {
+    font-size: 11px;
+    width: 100%;
+    max-width: 175px;
+  }
+  .job-meter-line {
+    gap: 4px;
+  }
+  .job-meter-status {
+    font-size: 10px;
+  }
+  .job-meter .job-dot {
+    display: none;
+  }
+  .job-chart {
+    padding: 0;
+  }
+  .job-dock-grid.has-chart .job-metrics {
+    display: flex;
+    align-items: stretch;
+    padding: 10px 0;
+  }
+  .job-metric strong {
+    text-align: right;
+  }
+  .job-log-head {
+    gap: 6px;
+  }
+  .job-log-head select {
+    max-width: 48%;
+  }
+  .job-log-last {
+    min-width: 0;
+  }
+  .job-tabs {
+    min-height: 40px;
+    height: 40px;
+    font-size: 14px;
+  }
+  .job-tabpanel {
+    min-width: 0;
+  }
+  .job-history-item {
+    gap: 3px;
+  }
+  .job-dock-grid {
+    min-height: max-content;
+  }
+}

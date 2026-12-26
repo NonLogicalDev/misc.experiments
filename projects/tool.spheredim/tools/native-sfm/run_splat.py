@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import prepare_splat as prep
+from training_job import training_job
 
 
 def verify(path):
@@ -132,7 +133,9 @@ def publish_activity(path,state,output,log,ready):
     except FileNotFoundError:activity={}
     if not isinstance(activity,dict):raise ValueError('Activity state must be an object')
     status={'starting':'running','running':'running','complete':'complete','error':'failed','cancelled':'failed'}[state['status']]
-    training={'name':'Gaussian training','status':status,'current':state['current'],'total':state['total']}
+    training={'name':'Gaussian training','status':status,'current':state['current'],'total':state['total'],'unit':'steps'}
+    training['job']=training_job(state,log,training['name'],checkpoint=ready[-1][0] if ready else None,
+                                 save_every=state.get('save_every'),resolution=state.get('resolution'))
     if state.get('error'):training['detail']=state['error']
     activity.update(stages=[training,{'name':'Image comparison','status':'pending'}],currentActivity=1 if status=='complete' else 0,logs=[{'name':'Gaussian training','file':os.path.relpath(log,path.parent)}])
     artifacts=activity.get('artifacts',{})
@@ -143,6 +146,15 @@ def publish_activity(path,state,output,log,ready):
 
 def monitor(command,output,progress,log,expected,total=3000,timeout=600,limit=1024**3,reserve=35*1024**3,interval=1,activity=None):
     state={'stage':'gaussian_training','status':'starting','current':0,'total':total,'iteration':0,'camera_count':None,'camera_count_after_splitting':None,'output_dir':str(output),'log':str(log),'checkpoints':[],'error':None};start=time.monotonic();proc=None;reason=None;q=queue.Queue();observed={}
+    if activity is not None and '--steps-per-save' in command:
+        state['save_every']=int(command[command.index('--steps-per-save')+1])
+        if '--data' in command:
+            cameras=Path(command[command.index('--data')+1])/'sparse/0/cameras.txt'
+            try:
+                sizes={tuple(map(int,line.split()[2:4])) for line in cameras.read_text().splitlines()
+                       if line.strip() and not line.lstrip().startswith('#')}
+                if len(sizes)==1:state['resolution']=list(sizes.pop())
+            except (OSError,ValueError):pass
     def update():
         nonlocal observed
         observed,ready=checkpoints(output,observed,state['status']=='complete')

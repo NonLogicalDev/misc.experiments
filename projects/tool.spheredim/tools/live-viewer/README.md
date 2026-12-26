@@ -4,11 +4,21 @@ Set `SPHEREDIM_STATE` to an atomically published JSON state file and run `./serv
 
 The version 1 state contains `trajectory` (`poses`, `points`, and optional `filter` with `cutIndex`, `timeSeconds`, and `reason`), `artifacts` (`splat`, `dense`, and `mesh` descriptors), `reference` (`file` and `label`), `up`, `stages`, `currentActivity` (the selected stage array index or null), `logs` (named file descriptors), and optional `details` strings. A splat descriptor may include `file`, `transform`, `run`, and `checkpoint`; a dense descriptor may include `file`, `label`, and `space` (`train` or `world`). The pose file contains `frames` with `world_from_camera` 3×4 matrices and optional `time_seconds`. The producer owns filtering decisions, stage descriptions, and artifact selection; the viewer does not infer them from a particular run. Missing optional fields are allowed.
 
-The Scene view retains the track scrubber, movement and rotation modes, alignment, and reference picture-in-picture. Activity contains stage history, details, and named logs. The state-selected current activity is summarized above the scene. The full path can be restored in View options.
+The header shows the selected reconstruction and the current job separately. Choose a representation beside Copy view. Scrub the timeline by dragging it or using the arrow keys. Follow Track places the camera at the selected sample and keeps the viewing direction. Use Scene controls to change rotation, speed and point size, or hide the path and grid under View options.
+
+The bottom dock opens on desktop. Current job shows the selected stage and its log tail. History lists stages and details for the selected reconstruction. Logs lets you switch sources. On smaller screens, select a dock tab to expand it. The header meter stays visible when the dock is closed.
+
+### Job measurements
+
+A stage may include a `unit` and a `job` object. Set `job.log` to a name in `logs`. Use numeric seconds for `elapsedSeconds` and `etaSeconds`, a pixel pair for `resolution`, and the selected device name for `gpu`. For splat training, publish `splats`, a series of measured `{step, splats}` samples in `samples`, and the next scheduled step in `nextPreview`. Set `checkpoint` only after verifying the saved model. Omit unavailable values. The scene's own `artifacts.splat.checkpoint` identifies the displayed model, which can belong to a different run.
+
+The native trainer publishes these measurements when given `--activity-state`. For a multi-scene run, the producer can include the same active stage and log in each profile to keep the job visible while inspecting earlier results. The viewer never combines independent profiles.
+
+The initial `/api/state` response contains a `geometryVersion`. Subsequent requests can send that value in the `geometry` query parameter. A matching version omits the unchanged point and camera arrays. A changed scene, trajectory cutoff, pose file or point cloud triggers a complete response.
 
 `tools/run-state/publish.mjs` adapts the existing legacy run configuration and progress files to this contract. Run `node ../run-state/publish.mjs legacy.json viewer-state.json --watch` from this directory to refresh it every two seconds. The adapter selects available artifacts and computes the trajectory filter; it atomically replaces the published state. Run it once without `--watch` for a snapshot. The adapter configuration may include `extraStages`, an ordered array of `{ "name": "Source alignment and color", "statusFile": "source-alignment-status.json", "logFile": "source-alignment.log" }` records; `logFile` is optional. Paths resolve relative to the configuration file. Each status file is a JSON object with `status` (for example `running`, `complete`, or `blocked`) and optional `stage`, `current` (or `done`), `total`, `eta_seconds`, and `error`. Publish status files atomically; omit progress counts when they are not measured. Extra stages appear before legacy stages and can become the current activity.
 
-Run `node test.mjs`, `node test-state.mjs`, `node test-quality.mjs`, `node test-artifacts.mjs`, `node test-camera.mjs`, `node test-track-scrub.mjs`, `node test-rotation.mjs`, `node test-alignment.mjs`, and `node test-motion.mjs`. Build with `SPHEREDIM_STATE=/path/to/state.json npx vite build --configLoader runner`.
+Run `npm test` for the viewer tests and `npm run build` for the production bundle.
 
 A state file can instead be an explicit catalog, for example:
 

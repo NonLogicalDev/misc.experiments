@@ -3,6 +3,7 @@ import {mkdtemp,writeFile,rm,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {stateReader} from './state.mjs';
+import {reuseSceneData} from './scene-cache.mjs';
 import {trajectoryFilterNotice} from './quality.mjs';
 const dir=await mkdtemp(path.join(os.tmpdir(),'viewer-state-'));
 try {
@@ -30,6 +31,20 @@ try {
  await writeFile(file,JSON.stringify(catalog));s=await reader.snapshot();assert.equal(s.sceneId,'blue-sky');assert.equal(s.trajectory[0],90);assert.equal(s.logs[0].lines[0],'second');assert.equal(s.stages[0].name,'Meshing');
  s=await reader.snapshot('orchid');assert.equal(s.densePoints.vertices[0],123);assert.equal(s.logs[0].lines[0],'first');assert.equal(s.stages[0].name,'Mapping');
  assert.equal((await reader.snapshot('absent')).configError,'Unknown scene');
+ const latest=await reader.snapshot('orchid');
+ const job={log:'A log',samples:[{step:5,splats:103}]};
+ profileA.stages[0].job=job;
+ await writeFile(path.join(dir,'profiles','a.json'),JSON.stringify(profileA));
+ const poll=await reader.snapshot('orchid',latest.geometryVersion);
+ assert.ok(!('cameraPoses' in poll) && !('densePoints' in poll));
+ const refreshed=reuseSceneData(latest,poll);
+ assert.deepEqual(refreshed.stages[0].job,job);
+ assert.equal(refreshed.densePoints,latest.densePoints);
+ assert.equal(refreshed.trajectory,latest.trajectory);
+ assert.equal((await reader.snapshot('blue-sky',latest.geometryVersion)).trajectory[0],90);
+ profileA.trajectory={...profileA.trajectory,filter:{cutIndex:2}};
+ await writeFile(path.join(dir,'profiles','a.json'),JSON.stringify(profileA));
+ assert.equal((await reader.snapshot('orchid',latest.geometryVersion)).trajectory.length,6);
  catalog.scenes.reverse();catalog.currentScene='orchid';catalog.scenes.push({id:'new-id',label:'Third run',stateFile:'profiles/b.json'});await writeFile(file,JSON.stringify(catalog));s=await reader.snapshot();assert.equal(s.sceneId,'orchid');assert.equal(s.scenes[0].id,'blue-sky');assert.equal(s.scenes[2].label,'Third run');assert.equal((await reader.snapshot('new-id')).trajectory[0],90);
  await writeFile(file,JSON.stringify(b));await reader.snapshot();
  await writeFile(file,'{');assert.equal((await reader.snapshot()).stages[0].name,'Meshing');

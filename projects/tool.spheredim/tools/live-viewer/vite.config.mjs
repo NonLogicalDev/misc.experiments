@@ -28,7 +28,18 @@ async function sendReferenceVideo(req,res) {
 }
 export default defineConfig({server:{host,port,strictPort:true,fs:{strict:true,allow:[path.dirname(fileURLToPath(import.meta.url))]}},plugins:[{name:'local-reconstruction',configureServer(server){
   server.middlewares.use('/api/reference-video',(req,res)=>{sendReferenceVideo(req,res).catch(()=>{if(!res.headersSent){res.statusCode=500;res.end()}else res.destroy()})});
-  server.middlewares.use('/api/state',async (req,res)=>{try{const data=await reader.snapshot(new URL(req.url,'http://localhost').searchParams.get('scene'));res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data))}catch(e){res.statusCode=500;res.end(JSON.stringify({error:String(e)}))}});
+  server.middlewares.use('/api/state',async (req,res)=>{
+    try {
+      const params=new URL(req.url,'http://localhost').searchParams;
+      const data=await reader.snapshot(params.get('scene'),params.get('geometry'));
+      res.setHeader('Content-Type','application/json');
+      res.setHeader('Cache-Control','no-store');
+      res.end(JSON.stringify(data));
+    } catch(e) {
+      res.statusCode=500;
+      res.end(JSON.stringify({error:String(e)}));
+    }
+  });
   server.middlewares.use('/api/splat.ply',async (req,res)=>{const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);sendFile(res,loaded?.resolveScene(loaded.scene.artifacts?.splat?.file))});
   server.middlewares.use('/api/mesh.ply',async (req,res)=>{const id=new URL(req.url,'http://localhost').searchParams.get('scene');const loaded=await reader.loadScene(id).catch(()=>null);sendFile(res,loaded?.resolveScene(loaded.scene.artifacts?.mesh?.file))});
 }}]});

@@ -54,3 +54,9 @@ The operator explicitly requested direct port access without pairing. Root resta
 - 2026-11-16: Support an optional validated state-provided initial view so copied camera reports can be reproduced independently; use it to verify distinct scene artifacts and preserve ordinary camera behavior when absent.
 
 - 2026-11-16: The isolated viewer reproduced the supplied orbit camera and rendered its clock/wall view; all six checked scenes initialized Spark with counts matching their PLY vertex headers and retained 412 track frames. A separate track import retained the supplied quaternion over subsequent polls and matched the selected track pose position. The temporary test server and profiles were removed; the screenshot remains at /private/tmp/spheredim-clock-view.png.
+
+### Live job dock
+
+The selected cutting room design keeps the active job in the header and reserves a bottom dock for measurements, stage history and logs. The scene selector describes the displayed artifact. The publisher provides measured splat counts, elapsed time, trainer ETA, device, resolution and preview schedule. The chart ends at the last observed step. A changed geometry version refreshes the full scene on the next poll.
+
+Verified the live 3,000 and 6,000 step previews, a prior base model with a different camera path, sparse rendering, the timeline and controls, and the active log. Compared the desktop design with the live viewer at the same aspect ratio and tested narrow desktop and phone layouts in the browser. All 14 viewer test files, the state publisher test, the production build and 12 native runner and telemetry tests passed. Physical phone testing remains open.
