@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>dev.nonlogical.Insta360QuickLook.Preview</string>
+    <key>CFBundleExecutable</key><string>Preview</string>
+    <key>CFBundleName</key><string>Insta360 Panorama</string>
+    <key>CFBundlePackageType</key><string>XPC!</string>
+    <key>CFBundleVersion</key><string>9</string>
+    <key>CFBundleShortVersionString</key><string>0.9</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>
+        <key>NSExtensionPrincipalClass</key><string>Preview.PreviewProvider</string>
+        <key>NSExtensionAttributes</key>
+        <dict>
+            <key>QLIsDataBasedPreview</key><false/>
+            <key>QLSupportedContentTypes</key>
+            <array>
+                <string>com.insta360.insp</string>
+                <string>com.insta360.insv</string>
+                <string>com.insta360.lrv</string>
+                <string>dyn.ah62d4rv4ge8026x0</string>
+                <string>dyn.ah62d4rv4ge80w5xxs2</string>
+                <string>dyn.ah62d4rv4ge80w5xxsa</string>
+            </array>
+        </dict>
+    </dict>
+</dict>
+</plist>

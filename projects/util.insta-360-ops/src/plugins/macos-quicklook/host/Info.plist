@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>dev.nonlogical.Insta360QuickLook</string>
+    <key>CFBundleExecutable</key><string>Insta360QuickLook</string>
+    <key>CFBundleName</key><string>Insta360 Quick Look</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>9</string>
+    <key>CFBundleShortVersionString</key><string>0.9</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.insta360.insp</string>
+            <key>UTTypeDescription</key><string>Insta360 panoramic photo</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>insp</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.insta360.insv</string>
+            <key>UTTypeDescription</key><string>Insta360 panoramic video</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>insv</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.insta360.lrv</string>
+            <key>UTTypeDescription</key><string>Insta360 video proxy</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>lrv</string></array></dict>
+        </dict>
+    </array>
+</dict>
+</plist>

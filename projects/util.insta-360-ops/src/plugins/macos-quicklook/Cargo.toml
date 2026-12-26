@@ -1,0 +1,13 @@
+[package]
+name = "insta360-quicklook"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+path = "bridge/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+insta360-core.workspace = true
+anyhow.workspace = true

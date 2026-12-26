@@ -15,3 +15,8 @@ git-configure:
     git remote add origin git@github.com:NonLogicalDev/misc.experiments
     git fetch origin
     git branch --set-upstream-to=origin/main main
+
+# Inspect, view and export Insta360 media.
+[positional-arguments]
+insta360 *args:
+    @cd projects/util.insta-360-ops && exec ./scripts/insta360.py "$@"

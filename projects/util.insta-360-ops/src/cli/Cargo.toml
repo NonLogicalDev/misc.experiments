@@ -1,0 +1,13 @@
+[package]
+name = "insta360-ops"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+insta360-core.workspace = true
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+serde_json.workspace = true
+image.workspace = true
+tempfile = "3"

@@ -11,6 +11,9 @@ Use [uv](https://docs.astral.sh/uv/) for Python environments, dependencies, and 
 - [webext.tabfold](projects/webext.tabfold)
   - Save, organize and restore tabs locally in Chrome and Firefox. Built with Vite and Expo Exact.
 
+- [The missing lightweight Insta360 viewer](projects/util.insta-360-ops)
+  - Open 360° footage on macOS, preview it in Finder with Quick Look and process whole folders with the cross-platform CLI.
+
 - [tool.spheredim](projects/tool.spheredim)
   - Native 360-degree camera tracking and pose export.
 

@@ -1,0 +1,175 @@
+# Insta360 Viewer
+
+Open an X5 INSP or INSV from Finder, drag it onto the window or choose **File → Open**. The viewer also reads LRV
+proxies and stitched 2:1 JPEG, MP4 and MOV files. Press **B** for a strip of nearby files. Use **[** and **]** to
+move between them. On a card the browser groups 360° originals separately from their low-resolution proxies.
+
+Press **I** or choose **View → Toggle Metadata** to open the right sidebar. It follows the selected file and shows
+available capture details, dimensions, GPS and stream information. Click the folder icon there to reveal the file
+in Finder. For a shot with a GPS location, the sidebar requests a map of the area from Apple Maps. Click the map to
+open the location in Maps. If the map cannot load, you can still read the coordinates.
+
+## Adjust light and color
+
+Press **A** or click the sliders in the toolbar. **Light** controls exposure (±2 EV), contrast, highlights and shadows.
+**Color** controls vibrance, saturation, warmth and tint. Vibrance favors muted colors. Saturation affects all colors.
+
+- Switch between **Original** and **Adjusted** to compare the same framing. Closing the sidebar restores **Adjusted**.
+- Double-click a slider or click its value to reset it. **Reset all** clears light and color edits for this shot.
+- The viewer remembers each file’s settings until you quit. It leaves the source file untouched.
+- Current-view JPEGs and 360° exports use the selected comparison state. Select **Adjusted** to include your edits.
+  A 360° export also records active adjustments in `metadata.json`.
+
+## Choose what moves
+
+Open the camera dropdown in the toolbar or press **V**. You can change four settings on a dual-lens file.
+
+| Setting | Options |
+| --- | --- |
+| Source | **Raw** shows both fisheyes side by side. **Stitched** joins the lenses into a 360° sphere. |
+| Stitching | **Feather**, **Optical Flow**, **Hard Cut** or **No Fill** controls the seam between the two lenses. |
+| View | **Look Around** lets you aim inside the sphere. **Panorama** shows the entire sphere in a 2:1 rectangle. |
+| Stabilization | **Off** keeps all camera motion. **Horizon** levels the view and follows turns. **Full Lock** also compensates for changes in heading. |
+
+Raw bypasses the other three settings. Switch back to Stitched to restore them. Raw INSV shows video track 0 on the
+left and track 1 on the right. INSP and dual LRV retain their encoded layout.
+
+Press **1** for Raw. **4**, **2** and **3** select Stitched with stabilization Off, Horizon and Full Lock respectively.
+Full Lock is the default. Heading is relative to the start of the clip and can drift.
+
+Choose **Horizon** or **Full Lock**, then click **Angle trim** beside Stabilization. Adjust **Roll** to level a
+tilted horizon, **Pitch** to aim up or down, and **Heading** to turn left or right. Positive values rotate the
+picture clockwise, look up and turn right respectively. Drag a number horizontally or use the minus and plus
+buttons for 0.1° steps. Hold Shift for 1° steps. **Reset all** clears the three angles for this file.
+
+Each photo or clip opens with its own defaults. Return to it in the same window to restore the projection, aim,
+roll, zoom, crop, source, stitching, stabilization and angle trim. Cube visibility and snapping apply to the whole
+window. Closing the window clears the session. Videos reopen paused at the beginning.
+
+Raw and Off bypass the trim. Both current-view and 360° exports include active trim. A 360° export records the
+angles in `metadata.json` and keeps the original motion samples in the CSV files. The camera files stay unchanged.
+
+Switch while paused to compare the same frame. Use two fingers on the trackpad or drag to pan. Pinch, turn the mouse
+wheel or hold Control while scrolling to zoom. The viewer tries to keep the point under the cursor in place. Near
+a pole, this can require an impossible camera angle, so the view uses the closest stable position.
+
+Press **P** for a 2:1 panorama and press it again to return to the previous framing. Raw Footage and Panorama let
+you zoom into the original view and pan the crop. **R** or a double-click restores the full image in those views.
+In a projected view, reset returns to the default Linear lens and view direction.
+
+## Navigate with the reference cube
+
+In Look Around, the cube follows the displayed frame. Each colored face names the direction you would see if you
+clicked it. Front is the initial heading of the clip, not compass north. With stabilization Off the cube shows camera
+tilt and heading. Horizon removes tilt, and Full Lock leaves only your own view changes. For files without motion
+data, the cube uses the panorama's own axes.
+
+| Gesture | Result |
+| --- | --- |
+| Click a face, edge or corner | Aim along one of 26 directions while keeping zoom, projection and roll. |
+| Drag the cube | Turn and tilt the view. Hold Shift for yaw alone. |
+| Drag the outer circle | Roll the picture around the view center. Double-click the circle to reset roll. |
+| Press **C** or choose **View → Toggle Reference Cube** | Hide or restore the cube for this window. Dual-lens files also have a checkbox in the camera dropdown. |
+
+Two-finger pan and pinch remain available. **Tab** hides the controls and the cube. The cube stays out of exports.
+Both JPEG view commands include your roll, while a full-sphere export ignores manual view rotation.
+
+## Compare seams
+
+Press **4** and switch to Panorama to see the seams at one quarter and three quarters of the image width.
+Pause on a frame with a nearby object crossing a seam and change **Stitching** to compare the results.
+
+- **Feather** is the default. It crossfades the two lenses across a strip about 3.1° wide.
+- **Optical Flow** estimates a local shift between lenses before blending each frame. It can reduce double edges.
+  In low texture or where one lens sees behind an object, the match can be wrong or jump between frames.
+- **Hard Cut** switches lenses at the midpoint. It makes alignment and exposure differences easy to spot.
+- **No Fill** masks the entire blend strip in black, including overlap where both cameras recorded pixels.
+  **Feather edges** fades each side into black by default. Turn it off to see a sharp boundary.
+
+## Choose a lens
+
+Drag the projection slider to blend from Linear through Tiny Planet. Turn off **View → Snap to Projection Presets**
+in the macOS menu bar for fine adjustments. The dashed section previews the blend from Tiny Planet to Crystal Ball.
+Releasing there always settles on the nearer endpoint. Click a preset to animate to it. Zoom and pan work between presets.
+
+Press **L** for six clickable previews of the same frame. A narrow window keeps the slider in this picker.
+Choosing a projection switches Panorama to Look Around.
+
+| Lens | Starting field of view | Projection |
+| --- | ---: | --- |
+| Linear | 90° | Rectilinear. Straight lines stay straight. |
+| Dewarp | 110° | Stereographic. Preserves local shapes but enlarges objects toward the edges. |
+| MegaView | 135° | Balances edge enlargement and line curvature between Dewarp and UltraWide. |
+| UltraWide | 155° | Cylindrical Mercator. Keeps horizontal pans steady and preserves local shapes. |
+| Tiny Planet | 300° | Stereographic view centered on the ground. |
+| Crystal Ball | 360° | Entire sphere in one circle. The opposite direction maps to the outer rim. |
+
+The angle describes a level landscape view. Portrait windows use the longer dimension for scale so a narrow
+window crops the sides. Crystal Ball fits the shorter dimension to keep the globe round.
+
+Linear keeps lines straight but can elongate faces near the edges. Dewarp, MegaView and UltraWide trade some
+line curvature for more natural proportions. Each can still change apparent size across the frame.
+
+UltraWide uses a fixed cylindrical lens. A level horizontal pan slides the scene sideways. Tilting and rolling
+rotate the same lens through the full range. The horizon can curve when tilted, and objects near the top and
+bottom can appear larger.
+
+The names follow [Studio's FOV picker](https://onlinemanual.insta360.com/studio/en-us/operation-guide/edit-function/adjust-the-perspective).
+The projection curves and initial angles are our own. Drag to tilt a planet.
+Pinch or turn the mouse wheel to change its size. Tiny Planet limits mouse and two-finger panning to a half turn
+per long edge of the viewport, even when fully zoomed out.
+
+## Playback and export
+
+| Action | Control |
+| --- | --- |
+| Open a file | ⌘O |
+| Play, pause or replay | Space |
+| Seek five seconds | Left or Right arrow |
+| Jump to a position | Click or drag the timeline |
+| View file details | I |
+| Adjust light and color | A |
+| Hide or restore the controls | Tab |
+| Full screen | F |
+| Export | E |
+
+The Export menu shows two ways to save the current framing as a JPEG without the controls. Each shows its output
+dimensions before you save.
+
+- **Save view at source detail** estimates one output pixel per source pixel at the center of the view. A wide view can exceed
+  the window resolution. Zooming in can produce a smaller image. For example, a 11904-pixel photo in landscape
+  Linear view gives about 3789 pixels across at 90° and 805 at 24°. Raw Footage and Panorama use the native crop
+  dimensions. Exports are limited to the source pixel count and 16384 pixels on either side.
+- **Save view at window size** uses the displayed image's backing resolution, including Retina scaling.
+
+**Export full panorama** and **Export 360°** use the original lenses and the chosen stitching and stabilization.
+With **Stabilization** set to **Off**, exports preserve camera motion like the CLI’s `--camera-frame` option.
+They write the entire sphere, independent of the lens and zoom, alongside timing and motion data. Choose a destination
+folder with room for a new directory named after the source. Video exports preserve source audio. H.264 uses software
+encoding. HEVC uses VideoToolbox. The viewer plays silently.
+
+## Development
+
+From the [project directory](../../README.md), run the following on a Mac with Xcode, Rust and FFmpeg installed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export CARGO_HOME="${CARGO_HOME:-$PWD/build/cargo}"
+cargo test --locked -p insta360-viewer
+./scripts/insta360.py view --bundle
+```
+
+The bundle is in `build/Insta360 Viewer.app`. To make a local installation, move it to `~/Applications` and select
+it under Finder's **Get Info → Open with → Change All** for INSP and INSV. Quit any previous instance to load a new build.
+
+[Renderer.swift](native/Renderer.swift) uses ImageIO for full-resolution stills and AVFoundation for the two original
+video streams. Metal samples the decoder textures directly. GPUI displays the result through an IOSurface. Reframing
+a paused original reuses the decoded surfaces. The software fallback and LRV preview request 12 fps. Single-lens
+proxies display flat with their track rotation. A stitched file has no original lens pair or camera pose to recover.
+
+Set `X5_PHOTO` and `X5_VIDEO` to a real INSP and a multi-second INSV to check playback, seeking, capture, raw track order
+and agreement between CPU and Metal projections. Run the timing test without competing decoders.
+
+```sh
+cargo test --locked --release -p insta360-viewer -- --ignored --nocapture --test-threads=1
+```
