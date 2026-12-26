@@ -2,6 +2,20 @@
 
 `prepare.py` and `run_sfm.py` prepare and reconstruct a full equirectangular video. The rig experiment instead keeps the two physical lens observations separate, with one rigid body pose per synchronized timestamp. It never extracts perspective views or cube faces.
 
+## Registering an intermediate timestamp
+
+Use `refine_intermediate.register` when adding a sharper frame pair between two solved rig positions. The function initializes the pose from the timestamp, tracks existing landmarks from both ends of the interval and fits one body pose to the two physical lenses. It checks forward and backward optical flow and reserves every fifth landmark ID for evaluation. The reserved points check registration against the existing model. Testing a Gaussian reconstruction also requires excluding whole timestamps from training.
+
+Supply two 3×4 world-from-rig matrices and the fractional time between them. Each rig entry contains the rotation from body to lens and the lens center in body coordinates. The landmarks, camera centers and lens offsets must use the same world scale. Supply native 2:1 grayscale images and white keep masks per lens, with a margin around invalid regions for the optical flow window. The input landmarks use COLMAP pixel coordinates and can come from a lower resolution than the images.
+
+```python
+from refine_intermediate import register
+
+pose, per_lens = register(left_pose, right_pose, fraction, rig, frames, landmarks, coordinate_width)
+```
+
+For each lens, `frames` holds three pairs of image and mask in timestamp order. The corresponding entry in `landmarks` contains two tuples of pixel locations, world points and point IDs, one tuple per anchor. Inspect each lens's held-out median before and after fitting and its 90th percentile. Errors are unit-ray chord distances scaled to equatorial pixels at the input image width. Reject unreliable observations before adding them to the training set.
+
 ## Operator masks for a stick-mounted X5
 
 `segment_operator.py` finds the operator in a paired X5 recording with either OpenCV or Apple Vision. The crop assumes the grip crosses the bottom center of both sensors. It joins the torso and leg crops for detection, then maps each silhouette back to its own lens. Only the detector sees the joined image.
