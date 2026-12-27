@@ -20,9 +20,24 @@ The adapter expects row-major ARKit poses, millimeter depth along the optical ax
 
 The depth check projects high-confidence samples into the next frame for camera movements over 2 cm. It reports absolute depth differences in millimeters at the recorded scale, half scale and double scale. Occlusions can increase these differences. Absolute position accuracy requires an independent reference.
 
+## Refine the camera poses
+
+The project recipe runs `refine.py` before fusion. It matches corners in nearby pictures and revisits, then adjusts the camera poses together using depth and the original ARKit trajectory. It reserves a fifth of the source corners to check the correction. Depth-only frames get interpolated corrections. The scan digest prevents applying the result to a different archive.
+
+```sh
+uv run --script adapters/ios/refine.py inputs/scan.zip corrections.json
+uv run --script adapters/ios/prepare.py inputs/scan.zip outputs --refinement corrections.json
+```
+
+To keep the original ARKit poses, use the standalone command at the top. The default training recipe runs 6,000 steps. Add `--detail` to the training command for a 12,000-step fit and `--quality` to the paging command to retain more detail.
+
+## Compare the surface with the trained model
+
+The optional `surface` node chooses a sharp photograph for each patch using depth, viewing angle and distance. It matches each photograph to the measured colors at the same surface points before painting the mesh. Thin Gaussian discs represent the triangles. This can preserve the detail of a framed print, but a missing spoke in the depth scan still leaves a hole. The original JPEGs stay unchanged.
+
 ## Regression test
 
-The synthetic scan contains a plane 1.25 m away, one depth-only frame and a strip of low-confidence pixels. The test checks scale, triangle orientation, color, camera coordinates, training images and seed parity.
+The synthetic scan contains a plane 1.25 m away, one depth-only frame and a strip of low-confidence pixels. The test checks scale, triangle orientation, color, camera coordinates, training images and seed parity. Additional tests check recovery of a known camera offset and exposure correction with outliers and missing color measurements.
 
 ```sh
 uv run --isolated --python 3.12 --with numpy --with opencv-python-headless --with numba --with scipy --with scikit-image python -B adapters/ios/test_prepare.py

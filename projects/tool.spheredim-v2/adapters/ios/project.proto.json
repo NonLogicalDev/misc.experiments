@@ -39,6 +39,22 @@
         "train.py"
       ],
       "contentType": "text/x-python"
+    },
+    {
+      "id": "solver",
+      "mediaType": "text/plain",
+      "locations": [
+        "refine.py"
+      ],
+      "contentType": "text/x-python"
+    },
+    {
+      "id": "projector",
+      "mediaType": "text/plain",
+      "locations": [
+        "surface.py"
+      ],
+      "contentType": "text/x-python"
     }
   ],
   "checkpoints": [
@@ -68,6 +84,67 @@
               }
             },
             {
+              "id": "sfm",
+              "title": "Refine camera poses",
+              "notes": "Match nearby photos and revisits, then refine camera poses using measured depth and the recorded trajectory.",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CommandNode"
+              },
+              "dependencies": {
+                "source": {
+                  "upstream": {
+                    "nodeId": "input",
+                    "port": "recording"
+                  }
+                },
+                "program": {
+                  "artifactId": "solver"
+                }
+              },
+              "outputs": {
+                "corrections": {
+                  "mediaType": "application/json",
+                  "contentType": "application/vnd.spheredim.pose-corrections+json"
+                }
+              },
+              "executor": {
+                "name": "sfm",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "native",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native"
+                    }
+                  },
+                  "argv": [
+                    "uv",
+                    "run",
+                    "--script",
+                    "inputs/refine.py",
+                    "inputs/scan.zip",
+                    "outputs/corrections.json"
+                  ],
+                  "inputs": {
+                    "source": "scan.zip",
+                    "program": "refine.py"
+                  },
+                  "outputs": {
+                    "corrections": "corrections.json"
+                  }
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Pose corrections",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ArtifactPanel",
+                    "port": "corrections"
+                  }
+                }
+              ]
+            },
+            {
               "id": "fuse",
               "title": "Fuse depth frames",
               "notes": "Use raw depth, confidence, poses and photographs. Preserve metric scale.",
@@ -83,6 +160,12 @@
                 },
                 "program": {
                   "artifactId": "program"
+                },
+                "corrections": {
+                  "upstream": {
+                    "nodeId": "sfm",
+                    "port": "corrections"
+                  }
                 }
               },
               "outputs": {
@@ -130,11 +213,14 @@
                     "--script",
                     "inputs/prepare.py",
                     "inputs/scan.zip",
-                    "outputs"
+                    "outputs",
+                    "--refinement",
+                    "inputs/corrections.json"
                   ],
                   "inputs": {
                     "source": "scan.zip",
-                    "program": "prepare.py"
+                    "program": "prepare.py",
+                    "corrections": "corrections.json"
                   },
                   "outputs": {
                     "mesh": "mesh.ply",
@@ -259,6 +345,148 @@
                 "splat": {
                   "upstream": {
                     "nodeId": "train",
+                    "port": "splat"
+                  }
+                },
+                "program": {
+                  "artifactId": "converter"
+                }
+              },
+              "outputs": {
+                "preview": {
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.splat+rad"
+                }
+              },
+              "executor": {
+                "name": "page",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "native",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native"
+                    }
+                  },
+                  "argv": [
+                    "uv",
+                    "run",
+                    "--script",
+                    "inputs/page.py",
+                    "build-lod"
+                  ],
+                  "inputs": {
+                    "splat": "splat.ply",
+                    "program": "page.py"
+                  },
+                  "outputs": {
+                    "preview": "preview.rad"
+                  }
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Splats",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ModelPanel",
+                    "port": "preview",
+                    "format": "rad",
+                    "cameraPort": "poses"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "surface",
+              "title": "Project photos onto depth",
+              "notes": "Match each photo to measured surface colors and project sharp views onto the fused triangles.",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CommandNode"
+              },
+              "dependencies": {
+                "mesh": {
+                  "upstream": {
+                    "nodeId": "fuse",
+                    "port": "mesh"
+                  }
+                },
+                "poses": {
+                  "upstream": {
+                    "nodeId": "fuse",
+                    "port": "poses"
+                  }
+                },
+                "source": {
+                  "upstream": {
+                    "nodeId": "input",
+                    "port": "recording"
+                  }
+                },
+                "program": {
+                  "artifactId": "projector"
+                }
+              },
+              "outputs": {
+                "mesh": {
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.mesh+ply"
+                },
+                "splat": {
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.splat+ply"
+                }
+              },
+              "executor": {
+                "name": "surface",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "native",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native"
+                    }
+                  },
+                  "argv": [
+                    "uv",
+                    "run",
+                    "--script",
+                    "inputs/surface.py"
+                  ],
+                  "inputs": {
+                    "source": "scan.zip",
+                    "program": "surface.py",
+                    "poses": "poses.json",
+                    "mesh": "mesh.ply"
+                  },
+                  "outputs": {
+                    "mesh": "mesh.ply",
+                    "splat": "splat.ply"
+                  }
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Mesh",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ModelPanel",
+                    "port": "mesh",
+                    "format": "mesh-ply",
+                    "cameraPort": "poses"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "page-surface",
+              "title": "Stream surface splats",
+              "notes": "Build a paged preview of the projected surface.",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CommandNode"
+              },
+              "dependencies": {
+                "splat": {
+                  "upstream": {
+                    "nodeId": "surface",
                     "port": "splat"
                   }
                 },

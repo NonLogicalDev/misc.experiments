@@ -6,10 +6,15 @@
 from pathlib import Path
 import os
 import subprocess
-import sys
+import argparse
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("converter")
+parser.add_argument("--quality", action="store_true")
+args = parser.parse_args()
 
 source = Path("scratch/model.ply")
 source.symlink_to(Path("inputs/splat.ply").resolve())
-subprocess.run([sys.argv[1], "--quick", "--rad", str(source.absolute())],
+subprocess.run([args.converter, "--quality" if args.quality else "--quick", "--rad", str(source.absolute())],
                env=dict(os.environ, RAYON_NUM_THREADS="8"), check=True)
 Path("scratch/model-lod.rad").rename("outputs/preview.rad")

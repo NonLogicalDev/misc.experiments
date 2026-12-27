@@ -16,6 +16,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trainer", default="spirula")
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--detail", action="store_true",
+                        help="Spend more steps resolving fine detail and discourage floating geometry")
     args = parser.parse_args()
     trainer = shutil.which(args.trainer)
     if not trainer:
@@ -25,7 +27,7 @@ def main():
     data.mkdir()
     with zipfile.ZipFile("inputs/colmap.zip") as archive:
         archive.extractall(data)
-    steps = 6000
+    steps = 12000 if args.detail else 6000
     options = {
         "data": data,
         "data-format": "colmap",
@@ -70,6 +72,19 @@ def main():
         "split-batch": 1,
         "log-performance": 1,
     }
+    if args.detail:
+        options.update({
+            "cap-max": 3_500_000,
+            "refine-stop-iter": 9000,
+            "refine-stop-num-iter": 3000,
+            "refine-every": 95,
+            "growth-factor": 1.04,
+            "progressive-resolution-full-at": 0.2,
+            "floater-suppression": "moderate",
+            "distortion-reg-warmup": 1800,
+            "means-lr": .00014,
+            "densify-loss-map-mode": "robust_edge_aware",
+        })
     command = [trainer, "train", "3dgs"]
     for key, value in options.items():
         command.extend(["--" + key, str(value)])

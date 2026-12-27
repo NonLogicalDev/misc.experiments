@@ -12,9 +12,32 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 import prepare
+import refine
+import surface
 
 
 class CaptureTest(unittest.TestCase):
+    def test_pose_refinement(self):
+        rng = np.random.default_rng(5)
+        x, y = rng.uniform(100, 600, (2, 1000))
+        z = rng.uniform(1, 3, len(x))
+        edges = np.column_stack((np.zeros_like(x), np.ones_like(x), x, y, z, x-80/z, y))
+        k = np.array([[800, 0, 320], [0, 800, 320], [0, 0, 1]])
+        _, _, report = refine.solve(edges, np.stack([np.eye(3)]*2),
+                                    np.array([[0., 0, 0], [.106, 0, 0]]), np.stack([k]*2))
+        self.assertLess(report["after"]["median_px"], .1 * report["before"]["median_px"])
+
+    def test_photo_gain(self):
+        photos = np.full((2, 4, 4, 3), 80, np.uint8)
+        labels = np.repeat([0, 1], [100, 12])
+        raw = np.full((len(labels), 3), 80, np.uint8)
+        measured = np.tile([110, 95, 70], (len(labels), 1))
+        measured[:25] = 154  # unknown surface color
+        measured[25:35] = 220  # outliers
+        surface.balance_exposure(labels, measured, raw, photos)
+        np.testing.assert_array_equal(photos[0, 0, 0], [70, 95, 110])
+        self.assertTrue((photos[1] == 80).all())
+
     def test_metric_plane(self):
         with TemporaryDirectory() as tmp:
             out = Path(tmp)

@@ -82,6 +82,7 @@ def score_chart(metrics):
 
 # The same PLY encoding can hold points, triangles or trained Gaussians.
 OUTPUT_TYPES = {
+    "corrections": ("application/vnd.spheredim.pose-corrections+json", []),
     "recording": ("application/vnd.spheredim.depth-scan+zip", ["image/png", "image/jpeg", "application/json"]),
     "poses": ("application/vnd.spheredim.track+json", ["application/vnd.spheredim.pose+json"]),
     "points": ("model/vnd.spheredim.points+ply", []),
@@ -137,7 +138,17 @@ def graph(args):
     page = receipt(checkpoints[target], "page")
     train = receipt(parent(page), "train")
     fuse = receipt(parent(train), "fuse")
-    capture = parent(fuse)
+    refinement = None
+    if "corrections" in fuse["inputs"]:
+        parents = checkpoints[fuse["checkpoint_id"]]["parentIds"]
+        (correction,) = [checkpoints[key] for key in parents
+                         if checkpoints[key]["outputs"].get("corrections") == fuse["inputs"]["corrections"]]
+        refinement = receipt(correction, "sfm")
+        capture = parent(refinement)
+        if capture["id"] not in parents or refinement["inputs"]["source"] != fuse["inputs"]["source"]:
+            raise ValueError("Pose corrections refer to a different scan")
+    else:
+        capture = parent(fuse)
     f, t, p = fuse["outputs"], train["outputs"], page["outputs"]
     if (page["inputs"]["splat"] != t["splat"] or train["inputs"]["data"] != f["colmap"]
             or train["inputs"]["seed"] != f["points"] or
@@ -190,10 +201,21 @@ def graph(args):
          "The adapter ignores the archived models.",
          {}, {"recording": capture["outputs"]["recording"]},
          [panel("Source", "recording")], capture["id"])
+    camera_inputs = {"archive": "capture.recording"}
+    if refinement:
+        correction_id = refinement["outputs"]["corrections"]
+        fit = json.loads(path(correction_id).read_text())["metrics"]
+        load("sfm", "Refine camera poses",
+             f"Fit {fit['supported_photos']:,} camera poses using {fit['matches']:,} matches across photos. "
+             f"Median error on {fit['check_matches']:,} reserved matches fell from "
+             f"{fit['before']['median_px']:.2f} to {fit['after']['median_px']:.2f} pixels.",
+             {"archive": "capture.recording"}, {"corrections": correction_id},
+             [panel("Corrections", "corrections")], refinement["checkpoint_id"])
+        camera_inputs["corrections"] = "sfm.corrections"
     load("calibrate", "Transform cameras",
          "Convert ARKit coordinates to a Z-up world in meters. Store each photo's optical center, "
          "orientation and PINHOLE calibration. The camera axes point right, down and forward.",
-         {"archive": "capture.recording"}, {"poses": f["poses"]},
+         camera_inputs, {"poses": f["poses"]},
          [panel("Poses", "poses")])
     load("align", "Check depth scale",
          f"Project high-confidence depth into adjacent views after motion over 2 cm. "
@@ -241,7 +263,7 @@ def graph(args):
          {"splat": "train.splat"}, {"preview": p["preview"]},
          [panel("Preview", "preview", "rad", f["poses"])], page["checkpoint_id"])
     describe_outputs(nodes)
-    return {"id": "operations", "revision": "2", "content": {"name": "Operations",
+    return {"id": "operations", "revision": "3" if refinement else "2", "content": {"name": "Operations",
             "typedConfig": {"@type": "/spheredim.project.v1.Graph", "nodes": nodes}}}
 
 

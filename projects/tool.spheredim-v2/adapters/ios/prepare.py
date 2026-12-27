@@ -7,6 +7,7 @@
 # ///
 """Fuse a 3D Scanner App RGB-D capture from raw frames. Run with uv run --script."""
 import argparse
+import hashlib
 import io
 import json
 import math
@@ -231,6 +232,26 @@ def alignment(previous, current, scale=1.0):
     return np.abs(measured - expected)[measured > 0]
 
 
+def pose_corrections(path, archive, indices):
+    # Apply the same motion to intervening depth-only frames as to the photos.
+    data = json.loads(path.read_text())
+    with archive.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != data["archive_sha256"]:
+            raise ValueError("Pose refinement belongs to a different capture")
+    frames = data["frames"]
+    if len(frames) < 2 or np.any(np.diff(frames) <= 0):
+        raise ValueError("Expected ordered correction frames")
+
+    def interpolate(key):
+        values = np.asarray(data[key])
+        if values.shape != (len(frames), 3) or not np.isfinite(values).all():
+            raise ValueError(f"Invalid {key}")
+        return np.column_stack([np.interp(indices, frames, v) for v in values.T])
+
+    rotation = Rotation.from_rotvec(interpolate("rotation_vectors")).as_matrix()
+    return Z_UP @ rotation @ Z_UP.T, interpolate("translations") @ Z_UP.T
+
+
 def prepare(args):
     started = time.monotonic()
     out = args.output
@@ -246,11 +267,17 @@ def prepare(args):
             raise ValueError("Expected one raw scanner capture")
         root = roots.pop()
         indices = sorted(int(m[1]) for n in names if (m := re.fullmatch(re.escape(root) + r"frame_(\d+)\.json", n)))[:args.limit]
+        corrections = None
+        if getattr(args, "refinement", None):
+            corrections = pose_corrections(args.refinement, args.archive, indices)
         print("--- Fuse depth frames", flush=True)
         for i, index in enumerate(indices):
             frame = f"frame_{index:05d}"
             meta = json.loads(scan.read(root + frame + ".json"))
             rot, pos, k = calibration(meta)
+            if corrections is not None:
+                rot = corrections[0][i] @ rot
+                pos += corrections[1][i]
             depth = decode(scan.read(root + f"depth_{index:05d}.png"))
             confidence = decode(scan.read(root + f"conf_{index:05d}.png"))
             z = clean_depth(depth, confidence, args.far)
@@ -316,6 +343,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--refinement", type=Path, help="Camera corrections from refine.py")
     parser.add_argument("--limit", type=int, help="Fuse only the first N depth frames")
     parser.add_argument("--voxel", type=float, default=.015, help="TSDF voxel side in meters")
     parser.add_argument("--far", type=float, default=5., help="Maximum depth in meters")

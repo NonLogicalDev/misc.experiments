@@ -10,14 +10,17 @@ From the v2 root, set `SCAN` to the backup ZIP and run the following in a fresh 
 
 ```sh
 mkdir -p .local/scan-input
-cp adapters/ios/project.proto.json adapters/ios/prepare.py adapters/ios/train.py adapters/page.py .local/scan-input/
+cp adapters/ios/project.proto.json adapters/ios/prepare.py adapters/ios/refine.py adapters/ios/surface.py adapters/ios/train.py adapters/page.py .local/scan-input/
 cp "$SCAN" .local/scan-input/scan.zip
 .local/bin/spheredim init .local/scan-input .local/scan
+.local/bin/spheredim run .local/scan sfm
 .local/bin/spheredim run .local/scan fuse
 .local/bin/spheredim run .local/scan train
 .local/bin/spheredim run .local/scan page
 .local/bin/spheredim serve .local/scan
 ```
+
+To compare with photos projected directly onto the measured surface, run `surface` and then `page-surface` after `fuse`. This branch can run independently of `train`.
 
 [Depth fusion](ios) publishes a colored mesh, calibrated images, camera poses, seed points and a consistency report. The fit reserves every 41st photograph for evaluation. The depth reconstruction and seed colors use the whole capture. The scores therefore describe the photometric fit at known poses.
 
