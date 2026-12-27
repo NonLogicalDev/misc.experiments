@@ -115,10 +115,13 @@ def build(args):
     source, schedule = metrics["source"], metrics["schedule"]
     reference = args.reference
     walk = reference / "walk4k"
+    pose_id = train["inputs"].get("poses")
+    original = walk / "sparse/0/images.txt"
+    extrinsics = Path(cli("locate", pose_id)) if pose_id else original
     for path, field in [
         (reference / "calibration.json", "calibration_sha256"),
         (reference / "full/sparse.ply", "seed_points_sha256"),
-        (walk / "sparse/0/images.txt", "rig_poses_sha256"),
+        (extrinsics, "rig_poses_sha256"),
         (walk / "manifest.json", "manifest_sha256"),
     ]:
         if digest(path) != source[field]:
@@ -138,6 +141,13 @@ def build(args):
     if len(tracks) != 1:
         raise ValueError("expected one ModelPanel camera artifact matching the training rig")
     track = tracks[0]
+    original_track = track
+    if pose_id:
+        original_digest = digest(original)
+        original_track = next((asset for asset in camera_ids(workspace)
+                               if load(Path(cli("locate", asset))).get("rig_poses_sha256") == original_digest), None)
+        if not original_track:
+            raise ValueError("expected the workspace to include the original camera track")
     base = load(reference / "full/poses.json")["frames"]
     selected = load(walk / "selection.json")
     matches = load(walk / "registrations.json")
@@ -212,22 +222,36 @@ def build(args):
         {"matches": snapshot(walk / "registrations.json")},
         {"points": "sfm", "observations": "masks"},
         [viewer("Registration checks", "matches")])
-    add("rig", "Calibrated camera track",
+    add("rig", "Original camera track",
         f"The accepted set has {source['source_pairs']:,} synchronized pairs. The track stores both optical centers and their midpoint.",
-        {"track": track, "manifest": snapshot(walk / "manifest.json"),
+        {"track": original_track, "manifest": snapshot(walk / "manifest.json"),
          "extrinsics": snapshot(walk / "sparse/0/images.txt")},
         {"poses": "sfm", "matches": "registration", "observations": "masks"},
         [viewer("Camera poses", "track"), viewer("Accepted images", "manifest")])
-    nodes[-1]["notes"] += " " + rig_summary(load(Path(cli("locate", track))), load(reference / "calibration.json"))
+    nodes[-1]["notes"] += " " + rig_summary(load(Path(cli("locate", original_track))), load(reference / "calibration.json"))
     before, after = patches["median"]
     add("patches", "Check local alignment",
-        f"On {patches['count']:,} withheld matches, the median residual changed from {before:.3f} to {after:.3f} pixels. Training kept the original rig poses.",
+        f"On {patches['count']:,} withheld matches, the median residual changed from {before:.3f} to {after:.3f} pixels.",
         {"comparison": snapshot(walk / "patch-solve.json")},
         {"track": "rig", "manifest": "rig"},
         [viewer("Residuals", "comparison")])
+    if pose_id:
+        outputs = {"extrinsics": pose_id, "track": track}
+        views = [viewer("Updated poses", "track")]
+        report = train["inputs"].get("comparison")
+        if report:
+            comparison = load(Path(cli("locate", report)))
+            if (comparison["input_sha256"] != original_digest
+                    or ("output_sha256" in comparison and comparison["output_sha256"] != source["rig_poses_sha256"])):
+                raise ValueError("Baseline comparison does not match pose files")
+            outputs["comparison"] = report
+            views.append(viewer("Motion errors", "comparison"))
+        add("refit", "Constrain lens baseline",
+            rig_summary(load(Path(cli("locate", track))), load(reference / "calibration.json")),
+            outputs, {"extrinsics": "rig", "comparison": "patches", "calibration": "calibration"}, views)
     add("train", "Gaussian training",
         f"{schedule['steps']:,} steps on {schedule['device']}. The trainer used {source['training_images']:,} masked observations and reserved {source['evaluation_images']} for evaluation.",
-        train["outputs"], {"points": "sfm", "extrinsics": "rig", "manifest": "rig"},
+        train["outputs"], {"points": "sfm", "extrinsics": "refit" if pose_id else "rig", "manifest": "rig"},
         [viewer("Evaluation", "image"), viewer("Scores", "metrics")],
         train["checkpoint_id"])
     add("page", "Streaming preview",
@@ -242,8 +266,9 @@ def build(args):
         for key, dep in node.get("dependencies", {}).items():
             if key not in ports[dep["upstream"]["nodeId"]]:
                 raise ValueError(f"missing producer for {node['id']}.{key}")
+    previous = (int(r["revision"]) for r in project["resources"] if r["id"] == "operations")
     return {
-        "id": "operations", "revision": "2",
+        "id": "operations", "revision": str(1 + max(previous, default=1)),
         "content": {
             "name": "Operations",
             "typedConfig": {"@type": "/spheredim.project.v1.Graph", "nodes": nodes},

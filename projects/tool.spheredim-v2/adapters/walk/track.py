@@ -57,5 +57,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("images", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--timestamps", type=Path, help="Pose manifest with source_frame and time_seconds")
     args = parser.parse_args()
-    args.out.write_text(json.dumps(track(args.images), allow_nan=False))
+    result = track(args.images)
+    if args.timestamps:
+        frames = json.loads(args.timestamps.read_text())["frames"]
+        times = {f["source_frame"]: f["time_seconds"] for f in frames}
+        if len(times) != len(frames):
+            raise ValueError("duplicate source timestamps")
+        for pose in result["cameraPoses"]:
+            pose["timeSeconds"] = times[pose["sourceFrame"]]
+    args.out.write_text(json.dumps(result, allow_nan=False))

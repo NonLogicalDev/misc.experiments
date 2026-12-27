@@ -140,21 +140,38 @@ def prepare(args):
     calibration = args.reference / "calibration.json"
     lenses = json.loads(calibration.read_text())["lenses"]
     print(f"Rig {args.rig.resolve()} · {evidence['segmenter']} operator masks · 516 poses", flush=True)
-    cv2.setNumThreads(1)
-    maps = [projection_map(i, lens) for i, lens in enumerate(lenses)]
-    if args.stage == "probe":
-        frames = frames[:1]
-    pending = deque()
-    with ThreadPoolExecutor(max_workers=8) as workers:
-        for index, (frame, pair) in enumerate(decode(args.video, frames), 1):
-            pending.append(workers.submit(extract, pair, maps, pairs[frame], dataset))
-            if len(pending) >= 10:
-                pending.popleft().result()
-                done = index - len(pending)
-                if done % 20 == 0:
-                    print(f"Projected {done}/{len(frames)} lens pairs", flush=True)
-        for task in pending:
-            task.result()
+    if args.poses:
+        # Pose-only experiments must keep the image IDs, lens assignments and split.
+        def assignments(file):
+            return [line.split()[8:] for line in file.read_text().splitlines() if line]
+        if assignments(args.poses) != assignments(sparse / "images.txt"):
+            raise ValueError("replacement poses changed the camera or observation order")
+        shutil.copyfile(args.poses, dataset / "sparse/0/images.txt")
+    if args.reuse_images:
+        # The cache may have been populated by a different experiment.
+        for row in evidence["frames"]:
+            for folder, key in (("images", "sha256"), ("masks", "mask_sha256")):
+                path = args.rig / folder / row["name"]
+                if sha256(path) != row[key]:
+                    raise ValueError(f"cached observation differs from manifest: {path}")
+            (dataset / "images" / row["name"]).symlink_to(
+                (args.rig / "images" / row["name"]).resolve(strict=True))
+    else:
+        cv2.setNumThreads(1)
+        maps = [projection_map(i, lens) for i, lens in enumerate(lenses)]
+        if args.stage == "probe":
+            frames = frames[:1]
+        pending = deque()
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            for index, (frame, pair) in enumerate(decode(args.video, frames), 1):
+                pending.append(workers.submit(extract, pair, maps, pairs[frame], dataset))
+                if len(pending) >= 10:
+                    pending.popleft().result()
+                    done = index - len(pending)
+                    if done % 20 == 0:
+                        print(f"Projected {done}/{len(frames)} lens pairs", flush=True)
+            for task in pending:
+                task.result()
     print(f"Verified {len(frames)*2} decoded images and masks against the rig manifest", flush=True)
     if args.stage == "probe":
         return
@@ -162,7 +179,8 @@ def prepare(args):
         "video_sha256": sha256(args.video),
         "calibration_sha256": sha256(calibration),
         "rig": str(args.rig.resolve()),
-        "rig_poses_sha256": sha256(sparse / "images.txt"),
+        "rig_poses_sha256": sha256(dataset / "sparse/0/images.txt"),
+        "reused_images": args.reuse_images,
         "manifest_sha256": sha256(manifest),
         "operator_segmenter": evidence["segmenter"],
         "verified_mask_count": len(names),
@@ -307,6 +325,8 @@ def main():
     parser.add_argument("--rig", type=Path)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--trainer", type=Path)
+    parser.add_argument("--poses", type=Path, help="Replacement images.txt with the same observations")
+    parser.add_argument("--reuse-images", action="store_true", help="Verify and reuse rig images")
     parser.add_argument("--device", default="Radeon RX 7900 XTX")
     parser.add_argument("--outputs", type=Path, default=Path("outputs"))
     args = parser.parse_args()
