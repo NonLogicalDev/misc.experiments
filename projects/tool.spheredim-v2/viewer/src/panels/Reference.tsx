@@ -125,14 +125,16 @@ export function Reference({ id, index, follow, read }: Props) {
         return;
       const { clientWidth, clientHeight } = target!;
       if (!clientWidth || !clientHeight) return;
-      const scale = Math.min(
-        devicePixelRatio,
-        1.5,
-        800 / clientWidth,
-        640 / clientHeight,
+      // Keep the viewer's framing even when only a sliver of the photo is in view.
+      const scale = Math.min(devicePixelRatio, 1.5);
+      const h = Math.min(
+        clientHeight * scale,
+        (clientWidth * scale) / view.aspect,
+        640,
+        800 / view.aspect,
       );
-      const width = Math.max(1, Math.round(clientWidth * scale));
-      const height = Math.max(1, Math.round(clientHeight * scale));
+      const width = Math.max(1, Math.round(h * view.aspect));
+      const height = Math.max(1, Math.round(h));
       const key = [
         ...view.quaternion_xyzw,
         view.fov_degrees,
@@ -152,23 +154,31 @@ export function Reference({ id, index, follow, read }: Props) {
     };
   }, [image, project, pose, records]);
   return (
-    <div className="reference-body reference-preview">
-      {image ? (
-        <canvas
-          ref={canvas}
-          key={url}
-          aria-label={
-            project ? "Reference aligned to view" : "Source photograph"
-          }
-        />
-      ) : (
-        <span>{frame?.url === url ? "Reference unavailable" : "Seeking…"}</span>
-      )}
-      {project && outside && image && (
-        <span className="reference-empty">Outside camera view</span>
-      )}
+    <>
+      <div className="reference-body reference-preview">
+        {image ? (
+          <canvas
+            ref={canvas}
+            key={url}
+            aria-label={
+              project ? "Reference aligned to view" : "Source photograph"
+            }
+          />
+        ) : (
+          <span>
+            {frame?.url === url ? "Reference unavailable" : "Seeking…"}
+          </span>
+        )}
+        {project && outside && image && (
+          <span className="reference-empty">Outside camera view</span>
+        )}
+      </div>
       {available && (
-        <div className="reference-mode">
+        <div
+          className="reference-mode"
+          role="group"
+          aria-label="Reference framing"
+        >
           <button aria-pressed={project} onClick={() => setAligned(true)}>
             Aligned
           </button>
@@ -177,6 +187,6 @@ export function Reference({ id, index, follow, read }: Props) {
           </button>
         </div>
       )}
-    </div>
+    </>
   );
 }

@@ -8,7 +8,7 @@ self.onmessage = ({
     return;
   }
   const { view, width, height } = data;
-  const { pixels, hits } = projectFrame(source, view, width, height, true);
+  const { pixels, hits } = projectFrame(source, view, width, height);
   self.postMessage(
     { width, height, pixels, hits },
     { transfer: [pixels.buffer] },

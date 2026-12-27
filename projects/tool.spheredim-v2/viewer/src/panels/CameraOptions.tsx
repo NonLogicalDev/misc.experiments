@@ -2,6 +2,8 @@ import { useId, useRef } from "react";
 import { SlidersHorizontal } from "lucide-react";
 export type ConeOptions = { scale: number; fixed: boolean };
 type Props = {
+  up: "Z" | "Y";
+  setUp: (value: "Z" | "Y") => void;
   cones: ConeOptions;
   setCones: (options: ConeOptions) => void;
   showTrack?: boolean;
@@ -21,6 +23,8 @@ type Props = {
   snap: () => void;
 };
 export function CameraOptions({
+  up,
+  setUp,
   fov,
   defaultFov,
   setFov,
@@ -45,18 +49,19 @@ export function CameraOptions({
     <>
       <button
         className="camera-options-trigger"
+        title="Camera options"
+        aria-label="Camera options"
         popoverTarget={id}
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           if (!menu.current) return;
           menu.current.style.left =
-            Math.max(5, Math.min(rect.left, innerWidth - 217)) + "px";
+            Math.max(5, Math.min(rect.right - 210, innerWidth - 217)) + "px";
           menu.current.style.maxHeight = Math.max(0, rect.top - 10) + "px";
           menu.current.style.bottom = innerHeight - rect.top + 4 + "px";
         }}
       >
-        <SlidersHorizontal size={13} />
-        Camera options
+        <SlidersHorizontal size={15} />
       </button>
       <div
         ref={menu}
@@ -89,6 +94,16 @@ export function CameraOptions({
             Reset
           </button>
         </div>
+        <label>
+          Up axis
+          <select
+            value={up}
+            onChange={(e) => setUp(e.target.value as "Z" | "Y")}
+          >
+            <option>Z</option>
+            <option>Y</option>
+          </select>
+        </label>
         {showPoses !== undefined && (
           <label>
             <input

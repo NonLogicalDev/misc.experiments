@@ -2,21 +2,247 @@
   outline: 2px solid #a994db;
   outline-offset: -2px;
 }
-.model-tools .model-speed {
+
+.model-tools {
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1px 12px;
+  padding: 5px 8px 2px;
+  background: #111923;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.model-tools button {
+  color: var(--muted);
+  border-radius: 4px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  height: 26px;
+  min-width: 26px;
+}
+.camera-selection,
+.camera-mode,
+.camera-stepper,
+.camera-seek,
+.camera-utilities,
+.model-speed,
+.pose-readout {
   display: flex;
   align-items: center;
-  gap: 5px;
-  white-space: nowrap;
 }
-.model-tools .model-speed input {
+.camera-selection {
+  gap: 10px;
+  min-width: 0;
+}
+.camera-stepper {
+  gap: 8px;
+}
+.camera-mode {
+  padding: 2px;
+  border-radius: 6px;
+  background: #0a1018;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.camera-mode button {
+  padding: 0 10px;
+  height: 24px;
+  font-weight: 500;
+}
+.camera-mode button[aria-pressed="true"] {
+  background-color: #36324e;
+  color: #e0d5ff;
+}
+.model-timeline {
+  display: contents;
+}
+.camera-seek {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+}
+.camera-source {
+  position: relative;
+  max-width: 170px;
+  min-width: 0;
+}
+.camera-source select {
+  appearance: none;
+  max-width: 100%;
+  border: none;
+  padding: 4px 18px 4px 4px;
+  text-overflow: ellipsis;
+  background: transparent;
+}
+.camera-source select:hover {
+  background: var(--hover);
+}
+.camera-source svg {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+}
+.camera-seek .model-pose {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+.camera-range {
+  --rail: #465667;
+  --tint: var(--accent);
+  appearance: none;
+  cursor: pointer;
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 26px;
+  border-radius: 3px;
+  margin: 0;
+  background: linear-gradient(
+      to right,
+      var(--tint) var(--fill),
+      var(--rail) var(--fill)
+    )
+    center / 100% 3px no-repeat;
+  touch-action: none;
+}
+.camera-range::-webkit-slider-thumb {
+  appearance: none;
+  border-radius: 50%;
+  background: var(--tint);
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 1px #111923;
+}
+.camera-range::-moz-range-thumb {
+  border: 1px solid #111923;
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  background: var(--tint);
+}
+.camera-range:is(:hover, :focus-visible) {
+  --tint: #ded2ff;
+  --rail: #647383;
+}
+.pose-readout {
+  color: #edf2fb;
+  font-size: 11.5px;
+  text-align: right;
+}
+.pose-total {
+  margin-left: 3px;
+  color: var(--muted);
+}
+.pose-time {
+  color: #d1c3f7;
+  min-width: 8ch;
+  margin-left: 7px;
+}
+.camera-utilities {
+  grid-column: -2;
+  grid-row: 1;
+  justify-self: end;
+  gap: 2px;
+}
+.model-speed {
+  gap: 7px;
+  padding: 0 9px 0 12px;
+  color: #b6c5d3;
+  box-shadow: inset 1px 0 var(--line);
+}
+.model-speed .camera-range {
   flex: none;
-  width: 70px;
+  width: clamp(55px, 6cqw, 96px);
+  --tint: #aebfd2;
+  background-size: 100% 2px;
 }
-.model-navigation-help {
-  color: #9eafbf;
-  white-space: nowrap;
+.model-speed output {
+  min-width: 4ch;
+  text-align: right;
 }
-
+@container (max-width: 800px) {
+  .model-tools {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 6px;
+  }
+  .camera-selection,
+  .camera-stepper {
+    gap: 3px;
+  }
+  .model-speed {
+    box-shadow: none;
+    padding-left: 0;
+  }
+  .model-speed .camera-range {
+    width: 50px;
+  }
+  .camera-mode button {
+    padding: 0 5px;
+  }
+}
+@container (max-width: 685px) {
+  .model-tools {
+    grid-template-columns: 1fr auto;
+  }
+  .camera-selection {
+    display: contents;
+  }
+  .camera-mode {
+    width: fit-content;
+  }
+  .camera-source {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .camera-stepper {
+    grid-column: -2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .camera-seek {
+    grid-row: 3;
+  }
+  .reference[data-open="true"] {
+    max-height: calc(100% - 162px);
+  }
+}
+@container (max-width: 445px) {
+  .model-tools {
+    padding: 4px;
+    column-gap: 4px;
+    font-size: 11px;
+  }
+  .camera-mode button {
+    padding: 0 6px;
+  }
+  .model-speed {
+    gap: 4px;
+    padding-right: 4px;
+  }
+  .model-speed svg {
+    display: none;
+  }
+  .pose-readout {
+    font-size: 11px;
+  }
+  .pose-time {
+    margin-left: 4px;
+  }
+}
+@container (max-width: 350px) {
+  .camera-mode button {
+    padding: 0 4px;
+  }
+}
 .model-help {
   background: #131b24;
   color: #dce5ee;
@@ -34,11 +260,6 @@
   color: #9cafc2;
 }
 
-.model-tools .camera-options-trigger {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
 .camera-options-trigger:has(+ :popover-open) {
   background: #353e50;
 }
@@ -64,6 +285,8 @@
   gap: 6px;
   width: 100%;
   min-height: 28px;
+  height: auto;
+  color: inherit;
   padding: 4px 7px;
   cursor: pointer;
 }
@@ -72,6 +295,7 @@
 }
 .camera-options select {
   margin-left: auto;
+  max-width: 60%;
 }
 .model-tools .camera-options input {
   margin: 0;

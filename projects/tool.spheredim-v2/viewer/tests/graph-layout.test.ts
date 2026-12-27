@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { graphDirection, layoutGraph, nodeWidth } from "../src/graph/layout";
+import { topology, arrange, bestFit, nodeWidth } from "../src/graph/layout";
 import type { Graph, Project } from "../src/model/types";
 const project: Project = {
   id: "p",
@@ -26,34 +26,36 @@ const graph: Graph = {
     },
   ],
 };
-test("tall panels use vertical stages and ports only expose declared loader outputs", () => {
-  expect(graphDirection(690, 1000)).toBe("vertical");
-  expect(graphDirection(1200, 700)).toBe("horizontal");
-  const result = layoutGraph(graph, project, "vertical");
+import ELK from "elkjs/lib/elk.bundled.js";
+const engine = new ELK();
+test("only declared loader outputs become ports, including in a vertical layout", async () => {
+  const shape = topology(graph, project);
+  expect(shape.cards[0].outputs).toEqual(["declared"]);
+  expect(shape.edges[0].source).toBe("declared");
+  expect(shape.edges[0].target).toBe("input");
+  const result = await arrange(engine, shape, "DOWN");
   const a = result.coords.get("load")!,
-    b = result.coords.get("fit")!,
-    c = result.coords.get("compare")!;
-  expect(a.outputs).toEqual(["declared"]);
-  expect(result.edges[0].source).toBe("declared");
-  expect(result.edges[0].target).toBe("input");
+    b = result.coords.get("fit")!;
   expect(a.y).toBeLessThan(b.y);
-  expect(b.y).toBeLessThan(c.y);
-  expect(result.width).toBeGreaterThanOrEqual(nodeWidth);
+  expect(result.paths[0]).toStartWith(
+    "M" + (a.x + nodeWidth) + "," + (a.y + 62.5),
+  );
+  expect(result.paths[0]).toEndWith("H" + b.x);
 });
-test("horizontal stages advance right and disconnected nodes do not overlap", () => {
+test("disconnected cards do not overlap a chain", async () => {
   const input: Graph = {
     nodes: [...(graph.nodes || []), { id: "unconnected" }],
   };
-  const result = layoutGraph(input, project, "horizontal");
-  expect(result.coords.get("fit")!.x).toBeGreaterThan(
-    result.coords.get("load")!.x,
-  );
-  expect(result.coords.get("unconnected")!.y).toBeGreaterThan(
-    result.coords.get("load")!.y,
-  );
+  const result = await arrange(engine, topology(input, project), "RIGHT");
+  const c = result.coords.get("unconnected")!;
+  for (const n of graph.nodes!) {
+    const b = result.coords.get(n.id)!;
+    expect(
+      c.y >= b.y + 79 || b.y >= c.y + 58 || Math.abs(c.x - b.x) >= nodeWidth,
+    ).toBe(true);
+  }
 });
-
-test("long runs wrap into readable rows that fit a tall graph panel", () => {
+test("a long chain advances monotonically and reuses layouts across resizes", async () => {
   const nodes = Array.from({ length: 10 }, (_, i) => ({
     id: String(i),
     outputs: { out: {} },
@@ -61,14 +63,69 @@ test("long runs wrap into readable rows that fit a tall graph panel", () => {
       ? { input: { upstream: { nodeId: String(i - 1), port: "out" } } }
       : undefined,
   }));
-  const { coords, width, height } = layoutGraph(
-    { nodes },
+  const shape = topology({ nodes }, project);
+  const right = await arrange(engine, shape, "RIGHT"),
+    down = await arrange(engine, shape, "DOWN");
+  for (let i = 1; i < nodes.length; i++) {
+    expect(right.coords.get(String(i))!.x).toBeGreaterThan(
+      right.coords.get(String(i - 1))!.x + nodeWidth,
+    );
+    expect(down.coords.get(String(i))!.y).toBeGreaterThan(
+      down.coords.get(String(i - 1))!.y + 79,
+    );
+  }
+  expect(bestFit([right, down], { width: 700, height: 980 })).toBe(down);
+  expect(bestFit([right, down], { width: 1600, height: 700 })).toBe(right);
+});
+test("an archive used twice bypasses the correction step; both training inputs stay distinct", async () => {
+  const source = (nodeId: string, port: string) => ({
+    upstream: { nodeId, port },
+  });
+  const shape = topology(
+    {
+      nodes: [
+        { id: "scan", outputs: { recording: {} } },
+        {
+          id: "adjust",
+          dependencies: { program: {}, source: source("scan", "recording") },
+          outputs: { corrections: {} },
+        },
+        {
+          id: "fuse",
+          dependencies: {
+            corrections: source("adjust", "corrections"),
+            program: {},
+            source: source("scan", "recording"),
+          },
+          outputs: { colmap: {}, mesh: {}, metrics: {}, points: {}, poses: {} },
+        },
+        {
+          id: "fit",
+          dependencies: {
+            data: source("fuse", "colmap"),
+            program: {},
+            seed: source("fuse", "points"),
+          },
+          outputs: { splat: {} },
+        },
+        { id: "page", dependencies: { splat: source("fit", "splat") } },
+      ],
+    },
     project,
-    "vertical",
-    { width: 700, height: 980 },
   );
-  expect(coords.get("1")!.x).toBeGreaterThan(coords.get("0")!.x);
-  expect(coords.get("9")!.y).toBeGreaterThan(coords.get("0")!.y);
-  expect(width).toBeLessThan(700);
-  expect(height).toBeLessThan(980);
+  const result = await arrange(engine, shape, "RIGHT");
+  expect(result.paths).toHaveLength(6);
+  for (const [i, e] of shape.edges.entries()) {
+    const a = result.coords.get(e.from)!,
+      b = result.coords.get(e.to)!;
+    expect(b.x).toBeGreaterThan(a.x + nodeWidth);
+    const row = shape.cards
+      .find((c) => c.id === e.from)!
+      .outputs.indexOf(e.source!);
+    expect(result.paths[i]).toStartWith(
+      "M" + (a.x + nodeWidth) + "," + (a.y + 62.5 + row * 21),
+    );
+    expect(result.paths[i]).toEndWith("H" + b.x);
+  }
+  expect(result.paths[2]).toContain(" V");
 });

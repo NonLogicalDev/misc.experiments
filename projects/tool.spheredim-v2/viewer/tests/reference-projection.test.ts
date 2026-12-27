@@ -85,38 +85,16 @@ test("Walk chooses the correct physical lens and compensates for the cropped ras
   ).toBe(0);
 });
 
-test("aligned preview fills the panel with recorded pixels for partial and rotated views", () => {
+test("a partial reference remains off-center at the viewer's angular scale", () => {
   const angle = Math.PI / 6;
-  for (const quaternion_xyzw of [
-    [0, 0, 0, 1],
-    [0, Math.sin(angle), 0, Math.cos(angle)],
-    [0, 0, Math.sin(angle), Math.cos(angle)],
-  ]) {
-    for (const [w, h] of [
-      [180, 90],
-      [80, 170],
-    ]) {
-      const frame = projectFrame(
-        source,
-        { ...view, quaternion_xyzw },
-        w,
-        h,
-        true,
-      );
-      expect(frame.hits).toBe(w * h);
-      expect(frame.pixels.every((pixel) => source.pixels.includes(pixel))).toBe(
-        true,
-      );
-    }
-  }
-  expect(
-    projectFrame(
-      source,
-      { ...view, quaternion_xyzw: [0, 1, 0, 0] },
-      30,
-      20,
-      true,
-    ).hits,
-  ).toBe(0);
-  expect(projectFrame(source, view, 3, 3, true).pixels).toEqual(source.pixels);
+  const frame = projectFrame(
+    source,
+    { ...view, quaternion_xyzw: [0, Math.sin(angle), 0, Math.cos(angle)] },
+    100,
+    100,
+  );
+  expect(frame.hits).toBeGreaterThan(0);
+  expect(frame.hits).toBeLessThan(5000);
+  expect(frame.pixels[5050]).toBe(0);
+  expect(frame.pixels[5090]).toBeGreaterThan(0);
 });

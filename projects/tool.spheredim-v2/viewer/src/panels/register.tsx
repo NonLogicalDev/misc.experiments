@@ -1,6 +1,8 @@
+import { useRoute } from "../workspace/routes";
 import { ViewerPanel } from "./ViewerPanel";
+import { graphActivity, graphKey } from "../graph/attempts";
 import { ArtifactBinding } from "../inspector/Bindings";
-import React, { lazy, Suspense, useState } from "react";
+import React, { lazy, Suspense, useMemo } from "react";
 import { matchesType, types } from "../model/registry";
 import {
   checkpointFor,
@@ -22,31 +24,48 @@ function GraphPanel({ panel, context }: PanelProps) {
     context.project.resources?.filter((r) =>
       matchesType(r.content.typedConfig?.["@type"], types.graph),
     ) || [];
-  const [index, setIndex] = useState(Math.max(0, resources.length - 1));
+  const { running } = useMemo(
+    () => graphActivity(context.attempts),
+    [context.attempts],
+  );
+  const route = useRoute();
+  const origin = route.has("checkpoint")
+    ? context.selectedCheckpoint?.origins?.[0]?.graph
+    : undefined;
+  const choice = route.has("graph")
+    ? route.get("graph") + "@" + route.get("revision")
+    : origin
+      ? origin.id + "@" + origin.revision
+      : undefined;
+  const selection = context.selection;
+  const inspected =
+    selection?.kind === "node"
+      ? resources.find(
+          (r) => r.id === selection.graph && r.revision === selection.revision,
+        )
+      : undefined;
   const resource = config?.resourceId
     ? resources.find(
         (r) =>
           r.id === config.resourceId &&
           (!config.revision || r.revision === config.revision),
       )
-    : (resources[index] ?? resources[0]);
+    : (resources.find((r) => graphKey(r) === choice) ??
+      inspected ??
+      resources.find((r) => running.has(graphKey(r))) ??
+      resources.at(-1));
   return resource ? (
     <div className="graph-picker">
       <div className="graph-options">
-        {!config?.resourceId && resources.length > 1 && (
-          <select
-            aria-label="Graph"
-            value={index}
-            onChange={(e) => setIndex(+e.target.value)}
-          >
-            {resources.map((r, i) => (
-              <option value={i} key={i}>
-                {r.content.name || r.id} · {r.revision}
-              </option>
-            ))}
-          </select>
-        )}
-        {context.checkpointList}
+        {context.renderHistory?.(
+          resource,
+          config?.resourceId ? [] : resources,
+          running,
+        ) ?? context.checkpointList}
+        <span className="current-graph" title="Graph revision">
+          {resource.content.name || resource.id} · {resource.revision}
+          {running.has(graphKey(resource)) ? " · Running" : ""}
+        </span>
       </div>
       {context.renderGraph(resource)}
     </div>

@@ -38,14 +38,24 @@ export function Inspector({
     <aside className="inspector">
       {item ? (
         <>
-          <div className="kind">
-            {node ? nodeType(node).toUpperCase() : "CHECKPOINT"}
+          <div className="inspector-heading">
+            <span className="kind">{node ? nodeType(node) : "Checkpoint"}</span>
+            {attempt && (
+              <span
+                className="inspector-status"
+                data-status={attempt.status}
+                title={`Selected attempt · ${attempt.id}`}
+              >
+                {attempt.status}
+              </span>
+            )}
           </div>
           <h2>{item.title || item.id}</h2>
           <div className="tabs">
             {(["overview", "state"] as const).map((t) => (
               <button
                 key={t}
+                aria-pressed={inspectTab === t}
                 className={inspectTab === t ? "active" : ""}
                 onClick={() => setInspectTab(t)}
               >
@@ -93,7 +103,9 @@ export function Inspector({
                   ) : (
                     <p className="notes">No dependencies.</p>
                   )}
-                  {nodeType(node) === "Loader" ? null : attempt?.outputs ? (
+                  {nodeType(node) === "Loader" ||
+                  checkpoint ? null : attempt?.outputs &&
+                    Object.keys(attempt.outputs).length ? (
                     <AttemptBindings
                       title="Published outputs"
                       bindings={attempt.outputs}
@@ -126,23 +138,25 @@ export function Inspector({
                   project={project}
                 />
               )}
-              {checkpoint && !node && (
-                <>
-                  <AttemptBindings
-                    title="Checkpoint artifacts"
-                    bindings={checkpoint.outputs}
-                    project={project}
-                  />
-                </>
-              )}
-              {result && project && (
-                <Lineage
+              {checkpoint && (!node || nodeType(node) !== "Loader") && (
+                <AttemptBindings
+                  title="Checkpoint outputs"
+                  bindings={checkpoint.outputs}
                   project={project}
-                  checkpoint={result}
-                  attempts={attempts}
-                  select={select}
                 />
               )}
+              {result &&
+                project &&
+                Boolean(
+                  result.origins?.length || result.parentIds?.length || attempt,
+                ) && (
+                  <Lineage
+                    project={project}
+                    checkpoint={result}
+                    attempts={attempts}
+                    select={select}
+                  />
+                )}
             </>
           ) : (
             <>
@@ -178,12 +192,6 @@ export function Inspector({
                 </>
               )}
             </>
-          )}
-          {nodeAttempts.length > 0 && (
-            <div className="attempt-summary">
-              <span>Selected attempt</span>
-              <strong>{attempt?.status}</strong>
-            </div>
           )}
         </>
       ) : (

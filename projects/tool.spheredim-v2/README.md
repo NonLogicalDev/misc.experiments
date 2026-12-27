@@ -25,10 +25,13 @@ The [iOS scan](adapters/ios) and [X5 walk](adapters/walk) recipes use the same w
 
 ## Inspect a result
 
+- Open History in Graph to trace checkpoint parents and search by output, number, or local update time. Select a result to see the graph that produced it. Graph revisions also includes definitions without a saved run.
+- Click a viewer link on a graph node to open its result. Drag the inspector divider or use the arrow keys to resize it. Double-click to reset it.
 - In Graph, zoom with the wheel and drag the background to pan. Hover over a wire to trace its endpoints and see the artifact type. Select an artifact to inspect its location and available previews. Open Logs for the selected attempt. New worker logs include a timestamp for each line.
-- In a mesh or splat view, move with WASD, use Q to rise and E to descend, or use a gamepad. Hold either bumper to move faster. Use Camera options to change the vertical field of view, show the track and adjust the camera cones. Fixed screen size keeps distant cones readable.
+- In a mesh or splat view, move with WASD, use E to rise and Q to descend, or use a gamepad. Hold either bumper to move faster. Press F or the top face button (Xbox Y) to jump to the nearest camera on the active track. Use Camera options to change the vertical field of view, show the track and adjust the camera cones. Fixed screen size keeps distant cones readable.
+- In Gaussian splat, choose Source to compare results. The URL records the tab and selected source. Overview fits the recorded camera positions with a margin when they are available.
 - Select a pose or scrub an ordered track. Snap orientation uses the recorded direction once. Follow orientation applies it at each pose. For a rig, select the lens to follow. Copy view captures the current camera and source selection.
-- Open Reference to see the source photo. Aligned projects it into the viewing direction and crops the overlap to fill the panel. A change in position can still shift nearby objects because the preview corrects rotation only.
+- Open Reference to see the source photo. Aligned projects it at the current viewing angle and leaves areas outside the photo empty. Source shows the whole photograph. A change in position can still shift nearby objects because the preview corrects rotation only.
 
 ## Extend the project
 

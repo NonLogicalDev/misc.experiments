@@ -66,7 +66,29 @@ function controller(report: (status: PadStatus) => void) {
   return null;
 }
 
+export function nearestPose(
+  eye: Vector3,
+  positions: readonly (readonly number[])[],
+  path?: number[],
+) {
+  let best = Infinity;
+  let index = -1;
+  const point = new Vector3();
+  for (let i = 0; i < (path?.length ?? positions.length); i++) {
+    const id = path?.[i] ?? i;
+    const p = positions[id];
+    if (!p) continue;
+    const distance = point.fromArray(p).distanceToSquared(eye);
+    if (distance < best) {
+      best = distance;
+      index = id;
+    }
+  }
+  return index;
+}
+
 const navigationKeys = new Set([
+  "KeyF",
   "KeyW",
   "KeyA",
   "KeyS",
@@ -82,12 +104,19 @@ export function bindNavigation(
   move: (input: Movement, dt: number) => void,
   settled: () => void,
   onPad: (status: PadStatus) => void,
+  jumpToPose: () => void,
 ) {
   const keys = new Set<string>();
   const ramp = new MovementRamp();
   let frame = 0;
   let previous = 0;
   let moving = false;
+  let northDown = false;
+  function jump() {
+    ramp.reset();
+    finish();
+    jumpToPose();
+  }
   let status: PadStatus | undefined;
   function report(next: PadStatus) {
     if (status !== next) onPad(next);
@@ -127,6 +156,10 @@ export function bindNavigation(
     const dt = previous ? Math.min((now - previous) / 1000, 0.05) : 1 / 60;
     previous = now;
     const pad = controller(report);
+    // North face button on standard controllers (Xbox Y, PlayStation Triangle).
+    const north = pad?.buttons[3]?.pressed ?? false;
+    if (north && !northDown) jump();
+    northDown = north;
     const input = ramp.update(sampleMovement(keys, pad), dt);
     if (input.right || input.forward || input.up || input.pitch || input.yaw) {
       moving = true;
@@ -150,6 +183,10 @@ export function bindNavigation(
     )
       return;
     if (event.code.startsWith("Key")) event.preventDefault();
+    if (event.code === "KeyF") {
+      if (!event.repeat) jump();
+      return;
+    }
     keys.add(event.code);
     start();
   }

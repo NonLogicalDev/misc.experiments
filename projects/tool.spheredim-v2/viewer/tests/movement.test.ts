@@ -17,13 +17,13 @@ function gamepad(
   } as unknown as Gamepad;
 }
 test("keyboard movement normalizes diagonals and maps elevation and boost", () => {
-  const result = sampleMovement(keys("KeyW", "KeyD", "KeyQ", "ShiftLeft"));
+  const result = sampleMovement(keys("KeyW", "KeyD", "KeyE", "ShiftLeft"));
   expect(Math.hypot(result.right, result.forward, result.up)).toBeCloseTo(1);
   expect(result.right).toBeGreaterThan(0);
   expect(result.forward).toBeGreaterThan(0);
   expect(result.up).toBeGreaterThan(0);
   expect(result.boost).toBe(true);
-  expect(sampleMovement(keys("KeyE")).up).toBe(-1);
+  expect(sampleMovement(keys("KeyQ")).up).toBe(-1);
   expect(sampleMovement(keys("KeyW", "KeyS", "KeyA", "KeyD")).forward).toBe(0);
 });
 test("standard gamepad applies radial dead zone, analog controls and look signs", () => {

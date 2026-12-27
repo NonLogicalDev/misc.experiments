@@ -1,3 +1,9 @@
+import {
+  navigate,
+  useRoute,
+  selectionRoute,
+  routeSelection,
+} from "../workspace/routes";
 import { recordedAttempts } from "../model/lineage";
 import { checkpointNode, withNodeViewers } from "../workspace/nodeViewers";
 import React, { useEffect, useMemo, useState } from "react";
@@ -11,8 +17,18 @@ import { useProjectSession } from "../client/useProjectSession";
 import { chooseSceneCheckpoint } from "../model/sceneSelection";
 import { defaultWorkspace } from "./defaultWorkspace";
 export default function App() {
-  const { project, attempts, selection, setSelection, error } =
-    useProjectSession();
+  const {
+    project,
+    attempts,
+    selection: defaultSelection,
+    error,
+  } = useProjectSession();
+  const route = useRoute();
+  const selection = useMemo(
+    () =>
+      routeSelection(route) ?? (route.has("graph") ? null : defaultSelection),
+    [route.toString(), defaultSelection],
+  );
   const [inspectTab, setInspectTab] = useState<"overview" | "state">(
       "overview",
     ),
@@ -75,7 +91,7 @@ export default function App() {
     checkpoint ?? (attempt?.checkpoint_id ? sceneCheckpoint : undefined);
   const item = node || checkpoint;
   const select = (s: Selection) => {
-    setSelection(s);
+    navigate(selectionRoute(route, s), true);
     setAttemptId("");
     setInspectTab("overview");
   };
@@ -90,9 +106,14 @@ export default function App() {
     )?.content.typedConfig as WorkspaceSpec | undefined;
   const owner =
     selection?.kind === "node" ? node : checkpointNode(graphs, checkpoint);
-  const layout = withNodeViewers(workspace ?? defaultWorkspace, owner);
+  const layout = withNodeViewers(
+    workspace ?? defaultWorkspace,
+    owner,
+    project ?? undefined,
+  );
   const checkpointList = (
     <CheckpointList
+      attempts={attempts}
       project={project}
       selection={
         checkpoint ? { kind: "checkpoint", id: checkpoint.id } : selection
@@ -130,6 +151,8 @@ export default function App() {
             selectedCheckpoint: sceneCheckpoint,
             selectedAttempt: attempt,
             checkpointList,
+            renderHistory: (graph, revisions, running) =>
+              React.cloneElement(checkpointList, { graph, revisions, running }),
             inspector,
             renderGraph: (resource) => (
               <GraphView

@@ -1,3 +1,5 @@
+import { navigate, tabKeys, tabRoute, useRoute } from "./routes";
+import { InspectorGrip } from "./InspectorGrip";
 import { ProjectPicker } from "./ProjectPicker";
 import { LogDrawer } from "../panels/LogDrawer";
 import { Workflow, Activity, Box, Orbit, File, PanelRight } from "lucide-react";
@@ -21,11 +23,13 @@ function Layout({
   context,
   bus,
   path,
+  resizable,
 }: {
   layout?: LayoutSpec;
   context: PanelContext;
   bus: PanelBus;
   path: string;
+  resizable?: boolean;
 }): React.ReactNode {
   if (layout?.panel) {
     const name = canonicalType(layout.panel.component?.typedConfig?.["@type"]);
@@ -64,6 +68,7 @@ function Layout({
             path={path + ".first"}
           />
         </div>
+        {resizable && <InspectorGrip />}
         <div style={{ flex: `${1 - fraction} 1 0` }}>
           <Layout
             layout={split.second}
@@ -112,13 +117,33 @@ export function Workspace({
     [context.project.id, linkKey],
   );
   const tabs = (workspace.windows || []).flatMap((window) => window.tabs || []);
-  const [active, setActive] = useState(() =>
-    Math.max(
-      0,
-      tabs.findIndex((t) => t.initial),
-    ),
-  );
-  const index = Math.min(active, Math.max(0, tabs.length - 1));
+  const route = useRoute();
+  const keys = tabKeys(tabs);
+  const requested = keys.indexOf(route.get("tab") ?? "");
+  const index =
+    requested >= 0
+      ? requested
+      : Math.max(
+          0,
+          tabs.findIndex((t) => t.initial),
+        );
+  const key = keys[index];
+  // A pinned tab keeps its comparison source when the user visits History.
+  const sources = React.useRef(new Map<string, string>());
+  const source = route.get("splat");
+  const pin = tabs[index]?.root?.panel?.checkpointId;
+  React.useEffect(() => {
+    if (!pin) return;
+    if (source) sources.current.set(key, source);
+    else sources.current.delete(key);
+  }, [key, source, pin]);
+  React.useEffect(() => {
+    if (key && !route.has("tab")) {
+      const params = new URLSearchParams(location.search);
+      params.set("tab", key);
+      navigate(params, true);
+    }
+  }, [key]);
   const [inspecting, setInspecting] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 690,
   );
@@ -133,7 +158,12 @@ export function Workspace({
     kind(canvas?.split?.first) === "GraphPanel" &&
     kind(canvas?.split?.second) === "Inspector";
   const displayed = graph && !inspecting ? canvas?.split?.first : canvas;
-  const pinned = root?.panel?.checkpointId;
+  const pinned =
+    (source &&
+      context.project.checkpoints?.find((cp) =>
+        Object.values(cp.outputs ?? {}).includes(source),
+      )?.id) ||
+    root?.panel?.checkpointId;
   const job = pinned
     ? context.attempts.find((a) => a.checkpoint_id === pinned)
     : context.selectedAttempt;
@@ -159,7 +189,13 @@ export function Workspace({
                     <button
                       aria-pressed={index === i}
                       className={index === i ? "active" : ""}
-                      onClick={() => setActive(i)}
+                      onClick={() => {
+                        if (i === index) return;
+                        const next = tabRoute(route, keys[i]);
+                        const saved = sources.current.get(keys[i]);
+                        if (saved) next.set("splat", saved);
+                        navigate(next);
+                      }}
                     >
                       <Icon size={14} />
                       {tab.title || `Tab ${i + 1}`}
@@ -184,7 +220,8 @@ export function Workspace({
         <div className={"workspace-content" + (graph ? " graph-layout" : "")}>
           {tabs.length ? (
             <Layout
-              key={index}
+              key={key}
+              resizable={graph}
               layout={displayed}
               context={context}
               bus={bus}

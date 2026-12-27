@@ -1,4 +1,12 @@
+import { nodeViewerId, viewersFor } from "../workspace/nodeViewers";
+import {
+  navigate,
+  selectionRoute,
+  tabRoute,
+  useRoute,
+} from "../workspace/routes";
 import { graphMedia, mediaColor, typeLabel } from "./media";
+import { graphActivity, graphKey } from "./attempts";
 import { recordedAttempts, traceResult } from "../model/lineage";
 import type { Checkpoint } from "../model/types";
 import React, {
@@ -9,7 +17,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { ArrowUpRight, Maximize2, Minus, Plus } from "lucide-react";
 import type {
   Graph,
   Project,
@@ -19,9 +27,9 @@ import type {
 } from "../model/types";
 import { canonicalType, nodeType } from "../model/registry";
 import {
-  graphDirection,
-  routeEdges,
-  layoutGraph,
+  topology,
+  bestFit,
+  type Layout,
   nodeWidth,
   headerHeight,
   rowHeight,
@@ -42,49 +50,58 @@ export function GraphView({
   selected: Selection | null;
   onSelect: (s: Selection) => void;
 }) {
+  const route = useRoute();
   const graph = resource.content.typedConfig as Graph;
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
   const dragging = useRef<{ id: number; x: number; y: number } | null>(null);
   const manuallyChanged = useRef(false);
-  const direction = graphDirection(size.width, size.height);
-  const { coords, edges, width, height, rowSize } = useMemo(
-    () => layoutGraph(graph, project, direction, size),
-    [graph, project, direction, size],
-  );
+  const shape = useMemo(() => topology(graph, project), [graph, project]);
+  const { cards, edges } = shape;
+  const geometry = useMemo(() => JSON.stringify(shape), [shape]);
+  const [ready, setReady] = useState<{
+    geometry: string;
+    layouts?: [Layout, Layout];
+  }>();
+  useEffect(() => {
+    let active = true;
+    import("./engine")
+      .then((engine) => engine.layouts(shape))
+      .then((layouts) => {
+        if (active) setReady({ geometry, layouts });
+      })
+      .catch((error) => {
+        console.error("Graph layout failed", error);
+        if (active) setReady({ geometry });
+      });
+    return () => {
+      active = false;
+    };
+  }, [geometry]);
+  const current = ready?.geometry === geometry;
+  const layout =
+    current && ready.layouts ? bestFit(ready.layouts, size) : undefined;
+  const width = layout?.width ?? Math.max(1, cards.length * (nodeWidth + 42));
+  const height = layout?.height ?? Math.max(1, ...cards.map((n) => n.height));
   const [hoverNode, setHoverNode] = useState<string>();
   const [hoverWire, setHoverWire] = useState<number>();
   const media = useMemo(() => graphMedia(graph, project), [graph, project]);
-  const wires = useMemo(() => {
-    const y = (top: number, row: number) =>
-      top +
-      (row < 0 ? headerHeight / 2 : headerHeight + (row + 0.5) * rowHeight);
-    const routed = edges.flatMap((edge, lane) => {
-      const a = coords.get(edge.from),
-        b = coords.get(edge.to);
-      if (!a || !b) return [];
-      const info = edge.source
-        ? media.output(edge.from, edge.source)
-        : undefined;
-      return [
-        {
+  const wires = useMemo(
+    () =>
+      edges.map((edge, i) => {
+        const info = edge.source
+          ? media.output(edge.from, edge.source)
+          : undefined;
+        return {
           edge,
           color: mediaColor(info),
           title: [edge.label, typeLabel(info)].filter(Boolean).join(" · "),
-          x1: a.x + nodeWidth,
-          y1: y(a.y, a.outputs.indexOf(edge.source ?? "")),
-          x2: b.x,
-          y2: y(b.y, b.inputs.indexOf(edge.target ?? "")),
-          sourceRow: a.y,
-          targetRow: b.y,
-          lane,
-        },
-      ];
-    });
-    const paths = routeEdges(routed, rowSize);
-    return routed.map((wire, i) => ({ ...wire, d: paths[i] }));
-  }, [edges, coords, media, rowSize]);
+          d: layout?.paths[i],
+        };
+      }),
+    [edges, media, layout],
+  );
   const hovered = hoverWire === undefined ? undefined : wires[hoverWire];
   const neighbors = hoverNode
     ? new Set([
@@ -96,19 +113,23 @@ export function GraphView({
     : hovered
       ? new Set([hovered.edge.from, hovered.edge.to])
       : undefined;
-  const fit = useCallback(() => {
-    if (!size.width || !size.height) return;
-    const scale = Math.max(
-      0.05,
-      Math.min(1.25, (size.width - 24) / width, (size.height - 24) / height),
-    );
-    setView({
-      scale,
-      x: (size.width - width * scale) / 2,
-      y: (size.height - height * scale) / 2,
-    });
-    manuallyChanged.current = false;
-  }, [size.width, size.height, width, height]);
+  const fit = useCallback(
+    (overview = false) => {
+      if (!size.width || !size.height) return;
+      // The initial view keeps labels readable. Explicit Fit always shows every node.
+      const scale = Math.max(
+        overview ? 0.05 : 0.85,
+        Math.min(1.25, (size.width - 24) / width, (size.height - 24) / height),
+      );
+      setView({
+        scale,
+        x: Math.max(8, (size.width - width * scale) / 2),
+        y: Math.max(8, (size.height - height * scale) / 2),
+      });
+      manuallyChanged.current = false;
+    },
+    [size.width, size.height, width, height],
+  );
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -119,13 +140,12 @@ export function GraphView({
     setSize({ width: element.clientWidth, height: element.clientHeight });
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    if (!manuallyChanged.current) fit();
-  }, [fit]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     manuallyChanged.current = false;
-    fit();
-  }, [resource.id, resource.revision, direction, width, height]);
+  }, [resource.id, resource.revision, layout]);
+  useLayoutEffect(() => {
+    if (!manuallyChanged.current) fit();
+  }, [fit, layout]);
   const zoomAt = useCallback((factor: number, x: number, y: number) => {
     manuallyChanged.current = true;
     setView((previous) => {
@@ -160,15 +180,8 @@ export function GraphView({
       (job) =>
         job.graph_id === resource.id && job.revision === resource.revision,
     );
-  const latest = new Map<string, Attempt>();
-  for (const job of attempts) {
-    if (
-      job.graph_id === resource.id &&
-      job.revision === resource.revision &&
-      !latest.has(job.node_id)
-    )
-      latest.set(job.node_id, job);
-  }
+  const activity = useMemo(() => graphActivity(attempts), [attempts]);
+  const latest = activity.latest.get(graphKey(resource));
   const activeId =
     selected?.kind === "node" &&
     selected.graph === resource.id &&
@@ -187,7 +200,8 @@ export function GraphView({
       className="graph-view"
       ref={viewport}
       onPointerDown={(e) => {
-        if (e.button !== 0 || (e.target as Element).closest("button")) return;
+        if (e.button !== 0 || (e.target as Element).closest("button, a"))
+          return;
         manuallyChanged.current = true;
         dragging.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -233,7 +247,7 @@ export function GraphView({
           type="button"
           title="Fit graph"
           aria-label="Fit graph"
-          onClick={fit}
+          onClick={() => fit(true)}
         >
           <Maximize2 size={15} />
         </button>
@@ -249,6 +263,7 @@ export function GraphView({
       <div
         className="graph"
         style={{
+          visibility: current ? "visible" : "hidden",
           width,
           height,
           transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
@@ -293,8 +308,12 @@ export function GraphView({
             </g>
           )}
         </svg>
-        {graph.nodes?.map((n) => {
-          const { x, y, inputs, outputs } = coords.get(n.id)!;
+        {graph.nodes?.map((n, index) => {
+          const { inputs, outputs } = cards[index];
+          const { x, y } = layout?.coords.get(n.id) ?? {
+            x: index * (nodeWidth + 42),
+            y: 0,
+          };
           const portLabel = (port: string, side: "input" | "output") => {
             if (!port) return <span />;
             const info = media[side](n.id, port);
@@ -326,24 +345,36 @@ export function GraphView({
             loader && n.checkpointId
               ? project.checkpoints?.find((c) => c.id === n.checkpointId)
               : undefined;
-          const loaderJobs = checkpoint
-            ? recordedAttempts(checkpoint, attempts)
-            : [];
           const recorded = jobs.filter((job) => job.node_id === n.id);
-          const job = loader
-            ? loaderJobs.length === 1
-              ? loaderJobs[0]
-              : undefined
-            : selected?.kind === "checkpoint" || recorded.length
-              ? recorded.length === 1
-                ? recorded[0]
-                : undefined
-              : latest.get(n.id);
+          const history = checkpoint
+            ? recordedAttempts(checkpoint, attempts)
+            : loader
+              ? []
+              : recorded;
+          const current = latest?.get(n.id);
+          // A selected checkpoint describes the past. Show live work on
+          // executable nodes without attributing it to a saved loader.
+          const showCurrent =
+            !loader &&
+            (current?.status === "running" ||
+              (selected?.kind !== "checkpoint" && !recorded.length));
+          const job = showCurrent
+            ? current
+            : history.length === 1
+              ? history[0]
+              : undefined;
           const inTrace =
             !!recorded.length ||
             trace.some((s) => s.checkpoint.id === n.checkpointId);
+          const selection = {
+            kind: "node" as const,
+            id: n.id,
+            graph: resource.id,
+            revision: resource.revision,
+          };
+          const viewers = viewersFor(n, project);
           return (
-            <button
+            <div
               key={n.id}
               className={
                 "graph-node" +
@@ -357,37 +388,68 @@ export function GraphView({
                 if (e.pointerType !== "touch") setHoverNode(n.id);
               }}
               onPointerLeave={() => setHoverNode(undefined)}
-              aria-pressed={active}
               data-status={job?.status?.toLowerCase() || undefined}
               style={{ left: x, top: y, width: nodeWidth }}
-              onClick={() =>
-                onSelect({
-                  kind: "node",
-                  id: n.id,
-                  graph: resource.id,
-                  revision: resource.revision,
-                })
-              }
             >
-              <span className="node-title" style={{ height: headerHeight }}>
-                <small>
-                  {nodeType(n)} {job && <b>{job.status}</b>}
-                </small>
-                <strong title={n.title || n.id}>{n.title || n.id}</strong>
-              </span>
-              {Array.from(
-                { length: Math.max(inputs.length, outputs.length) },
-                (_, i) => (
-                  <span className="ports" key={i} style={{ height: rowHeight }}>
-                    {portLabel(inputs[i], "input")}
-                    {portLabel(outputs[i], "output")}
-                  </span>
-                ),
+              <button
+                className="inspect-node"
+                aria-pressed={active}
+                onClick={() => onSelect(selection)}
+              >
+                <span className="node-title" style={{ height: headerHeight }}>
+                  <small>
+                    {nodeType(n)} {job && <b>{job.status}</b>}
+                  </small>
+                  <strong title={n.title || n.id}>{n.title || n.id}</strong>
+                </span>
+                {Array.from(
+                  { length: Math.max(inputs.length, outputs.length) },
+                  (_, i) => (
+                    <span
+                      className="ports"
+                      key={i}
+                      style={{ height: rowHeight }}
+                    >
+                      {portLabel(inputs[i], "input")}
+                      {portLabel(outputs[i], "output")}
+                    </span>
+                  ),
+                )}
+              </button>
+              {viewers.length > 0 && (
+                <div className="node-viewers">
+                  {viewers.map((viewer, i) => {
+                    const name = viewer.name || `Viewer ${i + 1}`;
+                    const dest = tabRoute(
+                      selectionRoute(route, selection),
+                      nodeViewerId(n.id, i),
+                    );
+                    return (
+                      <a
+                        key={i}
+                        href={"?" + dest.toString()}
+                        title={`Open ${name} · ${n.title || n.id}`}
+                        onClick={(e) => {
+                          if (
+                            e.button !== 0 ||
+                            e.altKey ||
+                            e.ctrlKey ||
+                            e.shiftKey ||
+                            e.metaKey
+                          )
+                            return;
+                          e.preventDefault();
+                          navigate(dest);
+                        }}
+                      >
+                        <span>{name}</span>
+                        <ArrowUpRight size={12} />
+                      </a>
+                    );
+                  })}
+                </div>
               )}
-              {!!n.viewers?.length && (
-                <em>{n.viewers.map((v) => v.name).join(" · ")}</em>
-              )}
-            </button>
+            </div>
           );
         })}
       </div>

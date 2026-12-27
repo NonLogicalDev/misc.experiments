@@ -1,13 +1,23 @@
+import { cameraURL } from "./cameraLink";
 import { useEffect, useState } from "react";
-import { Copy, Image as Photo, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Image as Photo,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 import { ArtifactButton } from "./ArtifactPanel";
 import { Reference } from "./Reference";
 import { copyText } from "../client/copy";
+import type { SplatTarget } from "./splatTargets";
 
 type Props = {
   project: string;
   checkpoint?: string;
   artifact: string;
+  targets?: SplatTarget[];
+  switchTarget: (id: string) => void;
   port: string;
   format: string;
   cameraId?: string;
@@ -19,6 +29,8 @@ export function ModelActions({
   project,
   checkpoint,
   artifact,
+  targets,
+  switchTarget,
   port,
   format,
   cameraId,
@@ -29,6 +41,10 @@ export function ModelActions({
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState("");
+  useEffect(() => {
+    setCopied(false);
+    setManual("");
+  }, [artifact]);
   useEffect(() => {
     if (copied) {
       const timer = setTimeout(() => setCopied(false), 1600);
@@ -43,7 +59,7 @@ export function ModelActions({
       JSON.stringify(
         {
           schema: "spheredim-view-info-v2",
-          url: location.href,
+          url: cameraURL(location.href, camera),
           project,
           checkpoint,
           artifact,
@@ -66,9 +82,31 @@ export function ModelActions({
   return (
     <>
       <div className="view-actions">
-        <button onClick={copy}>
-          <Copy size={13} />
-          {copied ? "Copied" : "Copy view"}
+        {targets && targets.length > 0 && (
+          <label className="splat-target">
+            <span>Source</span>
+            <select
+              aria-label="Splat source"
+              value={artifact}
+              title={targets.find((target) => target.id === artifact)?.title}
+              onChange={(event) => switchTarget(event.currentTarget.value)}
+            >
+              {targets.map((target) => (
+                <option value={target.id} key={target.id}>
+                  {target.title}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={13} aria-hidden="true" />
+          </label>
+        )}
+        <button
+          onClick={copy}
+          aria-label={copied ? "Copied" : "Copy view"}
+          title="Copy view"
+        >
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <span>{copied ? "Copied" : "Copy view"}</span>
         </button>
         <ArtifactButton id={artifact} port="Artifact" />
         {manual && (
@@ -86,7 +124,8 @@ export function ModelActions({
         <div className="reference" data-open={open}>
           <button aria-expanded={open} onClick={() => setOpen(!open)}>
             <Photo size={14} />
-            Reference {open && "#" + (index + 1)}{" "}
+            <span>Reference</span>
+            {open && "#" + (index + 1)}
             {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
           {open && (

@@ -96,6 +96,9 @@
   padding: 0 0 6px;
   cursor: pointer;
 }
+.graph-node:has(.node-viewers) {
+  padding-bottom: 3px;
+}
 .graph-node:hover {
   box-shadow: 0 0 0 1px #9baec0;
 }
@@ -135,6 +138,25 @@
 .graph-node[data-status="running"] .node-title b {
   color: #9bc7ff;
 }
+.graph-node.is-command[data-status="running"]::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  pointer-events: none;
+  border: 2px solid #8cc4ff;
+  border-radius: 11px;
+  box-shadow: 0 0 12px #65afff70;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .graph-node.is-command[data-status="running"]::before {
+    animation: node-pulse 1.8s ease-in-out infinite;
+  }
+}
+@keyframes node-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
 .graph-node[data-status="failed"] .node-title b,
 .graph-node[data-status="error"] .node-title b {
   color: #ff9b94;
@@ -145,7 +167,7 @@
 }
 .node-title strong,
 .ports span,
-.graph-node em {
+.node-viewers a span {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -182,13 +204,39 @@
   left: auto;
   right: -5px;
 }
-.graph-node em {
-  margin: 4px 0 0;
-  padding: 4px 11px 0;
+.inspect-node {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+}
+.node-viewers {
+  display: flex;
+  gap: 6px;
+  height: 24px;
   border-top: 1px solid #304150;
-  color: #bba8ef;
+  padding: 3px 7px 0;
+  margin-top: 3px;
+}
+.node-viewers a {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+  padding: 0 4px;
+  color: var(--accent);
   font-size: 11px;
-  font-style: normal;
+  border-radius: 3px;
+  text-decoration: none;
+}
+.node-viewers a:hover,
+.node-viewers a:focus-visible {
+  background: #3c3457;
+  color: white;
+}
+.node-viewers svg {
+  flex: none;
 }
 .graph-picker {
   display: flex;

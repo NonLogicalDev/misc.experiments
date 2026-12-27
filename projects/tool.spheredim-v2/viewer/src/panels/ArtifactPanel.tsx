@@ -24,6 +24,7 @@ export function ArtifactButton({ id, port }: { id: string; port: string }) {
     <>
       <button
         className="file-button"
+        aria-label={port}
         onClick={() => {
           setOpen(true);
           dialog.current?.showModal();
@@ -31,7 +32,7 @@ export function ArtifactButton({ id, port }: { id: string; port: string }) {
         title={"Inspect " + id}
       >
         <FileBox size={13} />
-        {port}
+        <span>{port}</span>
       </button>
       <dialog
         className="file-dialog"

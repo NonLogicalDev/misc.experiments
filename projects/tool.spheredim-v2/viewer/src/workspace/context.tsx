@@ -44,6 +44,11 @@ export interface PanelContext {
   selectedAttempt?: Attempt;
   inspector: React.ReactNode;
   checkpointList: React.ReactNode;
+  renderHistory?: (
+    graph: Resource,
+    revisions: Resource[],
+    running: Set<string>,
+  ) => React.ReactNode;
   renderGraph: (resource: Resource) => React.ReactNode;
 }
 const ViewerContext = createContext<PanelContext | null>(null);

@@ -63,8 +63,8 @@ export function sampleMovement(
       leftY +
       button(gamepad, 12) -
       button(gamepad, 13),
-    Number(keys.has("KeyQ")) -
-      Number(keys.has("KeyE")) +
+    Number(keys.has("KeyE")) -
+      Number(keys.has("KeyQ")) +
       button(gamepad, 7) -
       button(gamepad, 6),
   );
