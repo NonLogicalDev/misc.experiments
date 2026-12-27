@@ -1,6 +1,6 @@
 import type { Attempt, Checkpoint, Project, Selection } from "../model/types";
 import { traceResult } from "../model/lineage";
-import { assetUrl } from "../client/api";
+import { ArtifactButton } from "../panels/ArtifactPanel";
 
 export function Lineage({
   project,
@@ -40,20 +40,20 @@ export function Lineage({
               <strong>
                 {job.node_id} · {job.graph_id} @ {job.revision}
               </strong>
-              <code>{job.id}</code>
-              {Object.entries(job.inputs ?? {}).map(([port, id]) => (
-                <div key={port}>
-                  In · {port} → <a href={assetUrl(id)}>{id}</a>
-                </div>
-              ))}
-              {Object.entries(job.outputs ?? {}).map(([port, id]) => (
-                <div key={port}>
-                  Out ·{" "}
-                  <a href={assetUrl(id)} title={id}>
-                    {port}
-                  </a>
-                </div>
-              ))}
+              <details>
+                <summary>Inputs and outputs</summary>
+                <code>{job.id}</code>
+                {Object.entries(job.inputs ?? {}).map(([port, id]) => (
+                  <div key={port}>
+                    In <ArtifactButton id={id} port={port} />
+                  </div>
+                ))}
+                {Object.entries(job.outputs ?? {}).map(([port, id]) => (
+                  <div key={port}>
+                    Out <ArtifactButton id={id} port={port} />
+                  </div>
+                ))}
+              </details>
             </div>
           ))}
         </div>

@@ -1,10 +1,9 @@
 import { Lineage } from "./Lineage";
 import type { Selection } from "../model/types";
-import { LogTail } from "../panels/LogTail";
 import { nodeType } from "../model/registry";
 import React from "react";
 import type { Attempt, Checkpoint, Node, Project } from "../model/types";
-import { ArtifactBinding, AttemptBindings } from "./Bindings";
+import { MediaLabel, ArtifactBinding, AttemptBindings } from "./Bindings";
 type Props = {
   select: (s: Selection) => void;
   attempts: Attempt[];
@@ -13,8 +12,8 @@ type Props = {
   node?: Node;
   checkpoint?: Checkpoint;
   project: Project | null;
-  inspectTab: "overview" | "state" | "logs";
-  setInspectTab: (value: "overview" | "state" | "logs") => void;
+  inspectTab: "overview" | "state";
+  setInspectTab: (value: "overview" | "state") => void;
   attempt?: Attempt;
   attemptId: string;
   setAttemptId: (id: string) => void;
@@ -37,7 +36,6 @@ export function Inspector({
 }: Props) {
   return (
     <aside className="inspector">
-      <div className="section-label">INSPECTOR</div>
       {item ? (
         <>
           <div className="kind">
@@ -45,7 +43,7 @@ export function Inspector({
           </div>
           <h2>{item.title || item.id}</h2>
           <div className="tabs">
-            {(["overview", "state", "logs"] as const).map((t) => (
+            {(["overview", "state"] as const).map((t) => (
               <button
                 key={t}
                 className={inspectTab === t ? "active" : ""}
@@ -60,14 +58,7 @@ export function Inspector({
               {(item.notes || checkpoint?.notes) && (
                 <p className="notes">{item.notes || checkpoint?.notes}</p>
               )}
-              {result && project && (
-                <Lineage
-                  project={project}
-                  checkpoint={result}
-                  attempts={attempts}
-                  select={select}
-                />
-              )}
+
               {node && (node.executor || node.dependencies || node.outputs) && (
                 <>
                   {node.executor && (
@@ -90,6 +81,7 @@ export function Inspector({
                         ) : (
                           <div className="binding" key={port}>
                             <strong>{port}</strong>
+                            <MediaLabel info={dependency} />
                             <div>
                               {dependency.upstream
                                 ? `Upstream node ${dependency.upstream.nodeId} · port ${dependency.upstream.port}`
@@ -101,7 +93,7 @@ export function Inspector({
                   ) : (
                     <p className="notes">No dependencies.</p>
                   )}
-                  {attempt?.outputs ? (
+                  {nodeType(node) === "Loader" ? null : attempt?.outputs ? (
                     <AttemptBindings
                       title="Published outputs"
                       bindings={attempt.outputs}
@@ -111,13 +103,30 @@ export function Inspector({
                     node.outputs && (
                       <>
                         <h3>Declared outputs</h3>
-                        <p>{Object.keys(node.outputs).join(", ")}</p>
+                        {Object.entries(node.outputs).map(([port, output]) => (
+                          <div className="binding" key={port}>
+                            <strong>{port}</strong>
+                            <MediaLabel info={output} />
+                          </div>
+                        ))}
                       </>
                     )
                   )}
                 </>
               )}
-              {checkpoint && (
+              {node && nodeType(node) === "Loader" && (
+                <AttemptBindings
+                  title="Saved outputs"
+                  bindings={Object.fromEntries(
+                    Object.entries(node.outputs || {}).map(([port, value]) => [
+                      port,
+                      value.artifactId!,
+                    ]),
+                  )}
+                  project={project}
+                />
+              )}
+              {checkpoint && !node && (
                 <>
                   <AttemptBindings
                     title="Checkpoint artifacts"
@@ -126,8 +135,16 @@ export function Inspector({
                   />
                 </>
               )}
+              {result && project && (
+                <Lineage
+                  project={project}
+                  checkpoint={result}
+                  attempts={attempts}
+                  select={select}
+                />
+              )}
             </>
-          ) : inspectTab === "state" ? (
+          ) : (
             <>
               <h3>Node data</h3>
               <pre>{JSON.stringify(item, null, 2)}</pre>
@@ -161,39 +178,8 @@ export function Inspector({
                 </>
               )}
             </>
-          ) : (
-            <>
-              {nodeAttempts.length ? (
-                <>
-                  <label className="attempt-label">
-                    ATTEMPT
-                    <select
-                      value={attemptId}
-                      onChange={(e) => setAttemptId(e.target.value)}
-                    >
-                      {nodeAttempts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.id} · {a.status}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {attempt && (
-                    <LogTail
-                      key={attempt.id}
-                      id={attempt.id}
-                      running={attempt.status === "running"}
-                    />
-                  )}
-                </>
-              ) : (
-                <p className="notes">
-                  No attempts or logs available for this node.
-                </p>
-              )}
-            </>
           )}
-          {inspectTab !== "logs" && nodeAttempts.length > 0 && (
+          {nodeAttempts.length > 0 && (
             <div className="attempt-summary">
               <span>Selected attempt</span>
               <strong>{attempt?.status}</strong>

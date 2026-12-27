@@ -69,3 +69,32 @@ test("an unrun node viewer never receives a different node's last result", () =>
     ),
   ).toBeUndefined();
 });
+
+test("loader panels resolve their port bindings instead of an unrelated last checkpoint", () => {
+  const node = {
+    id: "load",
+    typedConfig: { "@type": "/spheredim.project.v1.LoaderNode" },
+    outputs: { image: { artifactId: "saved" } },
+  };
+  const selection = {
+    kind: "node" as const,
+    graph: "g",
+    revision: "1",
+    id: node.id,
+  };
+  const project = {
+    id: "p",
+    checkpoints: [{ id: "other", outputs: { image: "stale" } }],
+  };
+  for (const checkpointId of [undefined, "other"]) {
+    const result = chooseSceneCheckpoint(
+      project,
+      selection,
+      { ...node, checkpointId },
+      [],
+      "",
+      "other",
+    );
+    expect(result?.outputs).toEqual({ image: "saved" });
+  }
+});

@@ -26,3 +26,31 @@ Use `probe` with a separate scratch directory to verify the first pair without t
 The previous eight-pass run used about 5.3 GiB for the projected images and 2 GiB for the final fit and evaluation. Allow additional space while replacing a checkpoint. Spirula saves every 2,024 steps and retains only its latest checkpoint. Copy a preview before the next save if it needs to persist.
 
 The adapter moves the final model to `outputs/splat.ply` and the first evaluation render to `outputs/eval.png`. It writes the trainer’s scores, source hashes, mask counts and schedule to `outputs/metrics.json`. The command line and input provenance in `scratch/` contain local paths.
+
+## Trace a completed fit
+
+The Operations graph shows which observations produced the latest published preview. It links the preview receipt to the training receipt by the exact PLY artifact they share. Earlier nodes expose the saved calibration, sparse reconstruction, frame choices, operator masks and pose estimates. The local alignment experiment ends on its own branch because training kept the original rig poses.
+
+Run from the SphereDim v2 directory. Set `PROJECT` to the initialized walk project. Its workspace must already reference the matching camera track in a ModelPanel. Set `REFERENCE` to the original experiment folder with the full solve and `walk4k/` reports.
+
+```sh
+uv run --offline --script adapters/walk/operations.py \
+  --cli .local/bin/spheredim --project "$PROJECT" \
+  --reference "$REFERENCE" --out .local/walk-operations.proto.json
+.local/bin/spheredim add-graph "$PROJECT" .local/walk-operations.proto.json
+```
+
+The script verifies the recording, calibration, sparse landmarks, rig poses and manifest against the training metadata. It imports small supporting files with `add-asset` and writes `operations@2`. Run `add-graph` once to publish that revision. The script leaves the original jobs and checkpoints intact.
+
+## Stage reference photos
+
+Set `CAMERA_ID` to the track artifact ID used by the viewer. The rig folder must still contain the accepted 4K images and their COLMAP poses.
+
+```sh
+TRACK=$(.local/bin/spheredim locate "$PROJECT" "$CAMERA_ID")
+uv run --offline --script adapters/walk/references.py \
+  "$TRACK" "$RIG" "$REFERENCE/walk4k/manifest.json" \
+  "$PROJECT/references/$CAMERA_ID"
+```
+
+The script checks the track against the rig and verifies each lens image against the manifest. The viewer receives one JPEG per camera index. Lens 0 appears on the left and lens 1 on the right. Each half preserves the operator mask.

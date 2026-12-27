@@ -2,6 +2,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -13,9 +14,32 @@ import (
 // Handler serves the latest published state without reopening the viewer.
 // The project package resolves artifact IDs. Named viewers live under /viewers/.
 func Handler(root, web string, viewers ...string) (http.Handler, error) {
+	return HandlerForMachine(root, web, "", viewers...)
+}
+
+// HandlerForMachine lets the operator advertise a reachable machine name even
+// when the server is reached through localhost or a forwarding proxy.
+func HandlerForMachine(root, web, machine string, viewers ...string) (http.Handler, error) {
+	if machine == "" {
+		var err error
+		machine, err = os.Hostname()
+		if err != nil {
+			return nil, err
+		}
+	}
 	api := http.NewServeMux()
+	api.HandleFunc("GET /api/locations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		path, err := project.AssetPath(root, r.PathValue("id"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"machine": machine, "path": path})
+	})
 	api.HandleFunc("GET /api/project", snapshot(root, project.JSON))
 	api.HandleFunc("GET /api/attempts", snapshot(root, project.Attempts))
+	api.HandleFunc("GET /api/references/{id}/{index}", reference(root))
 	api.HandleFunc("GET /api/assets/{id}", stream(root, project.AssetPath, "application/octet-stream"))
 	api.HandleFunc("GET /api/logs/{id}", stream(root, project.LogPath, "text/plain; charset=utf-8"))
 

@@ -27,3 +27,20 @@ The synthetic scan contains a plane 1.25 m away, one depth-only frame and a stri
 ```sh
 uv run --isolated --python 3.12 --with numpy --with opencv-python-headless --with numba --with scipy --with scikit-image python -B adapters/ios/test_prepare.py
 ```
+
+## Inspect a completed reconstruction
+
+Generate an Operations graph from a local iOS project after fusion, training and paging have completed. The script reads the saved receipts and registers two small PNG plots with `add-asset`. It leaves the graph in a separate file for review.
+
+```sh
+uv run --script adapters/ios/operations.py \
+  --cli ./bin/spheredim --project ios --out ios-operations.proto.json
+```
+
+The exporter starts at the latest completed `pipeline/page` attempt. Use `--checkpoint ID` to inspect an earlier paged result. It follows parent checkpoints and checks the exact artifact IDs for the archive, COLMAP package, seeds and trained model. This keeps different runs separate.
+
+The nine loader nodes show the source, camera transforms, scale check, depth fusion and mesh extraction, seed sampling, COLMAP export, Gaussian training, held-out evaluation and paging. The camera transform, scale check, seed sampling and COLMAP export happened inside fusion. Evaluation ran inside training. Only the original jobs have execution receipts. The scale check measures alignment and leaves the recorded poses unchanged.
+
+The depth plot compares the median and 90th percentile at each tested scale. The image plot shows one PSNR score per held-out view in evaluation order, before color correction. Both plots use recorded metrics. Rebuilding the graph from the same files reuses identical plot bytes by content ID.
+
+After review, install the resource once with `./bin/spheredim add-graph ios ios-operations.proto.json`. This exporter writes `operations` revision `2`.

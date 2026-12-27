@@ -18,6 +18,7 @@ import (
 )
 
 type Input struct {
+	project.MediaTypes
 	Artifact string `json:"artifact"`
 	Source   string `json:"source"`
 	Stage    string `json:"stage"`
@@ -25,14 +26,15 @@ type Input struct {
 }
 
 type Plan struct {
-	Node     string            `json:"node"`
-	Type     string            `json:"type"`
-	Graph    string            `json:"graph"`
-	Revision string            `json:"revision"`
-	Inputs   map[string]Input  `json:"inputs"`
-	Outputs  map[string]string `json:"outputs"`
-	Tools    map[string]string `json:"tools"`
-	Job      worker.Job        `json:"job"`
+	Node        string                        `json:"node"`
+	Type        string                        `json:"type"`
+	Graph       string                        `json:"graph"`
+	Revision    string                        `json:"revision"`
+	Inputs      map[string]Input              `json:"inputs"`
+	Outputs     map[string]string             `json:"outputs"`
+	OutputTypes map[string]project.MediaTypes `json:"output_types,omitempty"`
+	Tools       map[string]string             `json:"tools"`
+	Job         worker.Job                    `json:"job"`
 
 	workspace string
 	projectID string
@@ -154,6 +156,7 @@ func Resolve(root, selector string) (*Plan, error) {
 	if err = validateOperation(n); err != nil {
 		return nil, err
 	}
+	project.InheritMediaTypes(p, g)
 	cmd := new(proto_compute_v1.Command)
 	if err = n.GetExecutor().GetTypedConfig().UnmarshalTo(cmd); err != nil {
 		return nil, fmt.Errorf("expected native command executor: %w", err)
@@ -166,16 +169,17 @@ func Resolve(root, selector string) (*Plan, error) {
 		return nil, errors.New("command ports must match node ports")
 	}
 	plan := &Plan{
-		workspace: root,
-		projectID: p.Id,
-		node:      n,
-		Node:      n.Id,
-		Type:      n.TypedConfig.TypeUrl,
-		Graph:     r.Id,
-		Revision:  r.Revision,
-		Inputs:    map[string]Input{},
-		Outputs:   map[string]string{},
-		Tools:     env.Tools,
+		workspace:   root,
+		projectID:   p.Id,
+		node:        n,
+		Node:        n.Id,
+		Type:        n.TypedConfig.TypeUrl,
+		Graph:       r.Id,
+		Revision:    r.Revision,
+		Inputs:      map[string]Input{},
+		Outputs:     map[string]string{},
+		OutputTypes: map[string]project.MediaTypes{},
+		Tools:       env.Tools,
 		Job: worker.Job{
 			Argv:   cmd.Argv,
 			Inputs: map[string]string{},
@@ -199,9 +203,10 @@ func Resolve(root, selector string) (*Plan, error) {
 			return nil, fmt.Errorf("missing or duplicate input binding %s", port)
 		}
 		in := Input{
-			Artifact: id,
-			Source:   file,
-			Stage:    "inputs/" + name,
+			MediaTypes: project.TypesOf(dep),
+			Artifact:   id,
+			Source:     file,
+			Stage:      "inputs/" + name,
 		}
 		if e := dep.GetUpstream(); e != nil {
 			in.Upstream = e.NodeId + "." + e.Port
@@ -215,6 +220,7 @@ func Resolve(root, selector string) (*Plan, error) {
 			return nil, fmt.Errorf("missing output binding %s", port)
 		}
 		plan.Outputs[port] = filepath.ToSlash(filepath.Join("attempts", "{attempt}", "outputs", name))
+		plan.OutputTypes[port] = project.TypesOf(n.Outputs[port])
 		plan.Job.Outputs = append(plan.Job.Outputs, name)
 		if cmd.StdoutPort == port {
 			plan.Job.Stdout = name

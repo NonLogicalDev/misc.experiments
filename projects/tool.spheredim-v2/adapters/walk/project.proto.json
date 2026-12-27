@@ -8,27 +8,37 @@
       "mediaType": "application/octet-stream",
       "locations": [
         "walk.insv"
-      ]
+      ],
+      "contentType": "video/vnd.insta360.insv"
     },
     {
       "id": "program",
       "mediaType": "text/plain",
       "locations": [
         "walk.py"
-      ]
+      ],
+      "contentType": "text/x-python"
     },
     {
       "id": "converter",
       "mediaType": "text/plain",
       "locations": [
         "page.py"
-      ]
+      ],
+      "contentType": "text/x-python"
     },
     {
       "id": "rig",
       "mediaType": "application/zip",
       "locations": [
         "rig.zip"
+      ],
+      "contentType": "application/vnd.spheredim.rig+zip",
+      "memberMediaTypes": [
+        "application/json",
+        "image/png",
+        "text/plain",
+        "application/octet-stream"
       ]
     }
   ],
@@ -85,10 +95,12 @@
               },
               "outputs": {
                 "splat": {
-                  "mediaType": "application/octet-stream"
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.splat+ply"
                 },
                 "metrics": {
-                  "mediaType": "application/json"
+                  "mediaType": "application/json",
+                  "contentType": "application/vnd.spheredim.metrics+json"
                 },
                 "image": {
                   "mediaType": "image/png"
@@ -168,7 +180,8 @@
               },
               "outputs": {
                 "preview": {
-                  "mediaType": "application/octet-stream"
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.splat+rad"
                 }
               },
               "executor": {

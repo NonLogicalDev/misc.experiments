@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // Run this test binary as a tiny native worker tool with literal arguments.
@@ -76,9 +78,54 @@ func checkContents(t *testing.T, file, want string) {
 	}
 }
 
+func checkLog(t *testing.T, log string, want ...string) {
+	t.Helper()
+	for _, expected := range want {
+		line, rest, ok := strings.Cut(log, "\n")
+		if !ok {
+			t.Fatalf("expected a complete line for %q, got %q", expected, log)
+		}
+		stamp, got, ok := strings.Cut(line, " ")
+		if _, err := time.Parse("2006-01-02T15:04:05.000Z", stamp); err != nil || !ok || got != expected {
+			t.Fatalf("expected UTC timestamp and %q, got %q", expected, line)
+		}
+		log = rest
+	}
+	if log != "" {
+		t.Fatalf("unexpected log tail %q", log)
+	}
+}
+
+func checkRunLog(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "run.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkLog(t, string(data), want...)
+}
+
+func TestLogSplitWrites(t *testing.T) {
+	var log strings.Builder
+	lines := NewLogWriter(&log)
+	for _, chunk := range []string{"on", "e\r", "", "\ntwo\rthree\n\nf", "our\r\nfive"} {
+		if n, err := lines.Write([]byte(chunk)); n != len(chunk) || err != nil {
+			t.Fatalf("write %q: %d bytes, %v", chunk, n, err)
+		}
+		if chunk == "on" && !strings.HasSuffix(log.String(), "Z on") {
+			t.Fatalf("first fragment not visible immediately: %q", log.String())
+		}
+	}
+	if err := lines.finish(); err != nil {
+		t.Fatal(err)
+	}
+	checkLog(t, log.String(), "one", "two", "three", "", "four", "five")
+}
+
 func TestInputIsolationAndStdout(t *testing.T) {
+	const binary = "original\x00\xff\r\none\rtwo\n"
 	source := filepath.Join(t.TempDir(), "source")
-	if err := os.WriteFile(source, []byte("original"), 0600); err != nil {
+	if err := os.WriteFile(source, []byte(binary), 0600); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -91,9 +138,9 @@ func TestInputIsolationAndStdout(t *testing.T) {
 	if code, err := Run(context.Background(), job, dir); code != 0 || err != nil {
 		t.Fatalf("exit %d: %v", code, err)
 	}
-	checkContents(t, source, "original")
-	checkContents(t, filepath.Join(dir, "outputs/result/data"), "original")
-	checkContents(t, filepath.Join(dir, "run.log"), "log\n")
+	checkContents(t, source, binary)
+	checkContents(t, filepath.Join(dir, "outputs/result/data"), binary)
+	checkRunLog(t, dir, "log")
 	if _, err := Run(context.Background(), job, dir); err == nil {
 		t.Error("reused an existing attempt")
 	}
@@ -108,7 +155,7 @@ func TestToolFailure(t *testing.T) {
 	if code, err := Run(context.Background(), job, dir); code != 17 || err != nil {
 		t.Fatalf("exit %d: %v", code, err)
 	}
-	checkContents(t, filepath.Join(dir, "run.log"), "out\nerr\n")
+	checkRunLog(t, dir, "out", "err")
 }
 
 func TestLiteralArguments(t *testing.T) {

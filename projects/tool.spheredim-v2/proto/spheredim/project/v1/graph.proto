@@ -34,6 +34,8 @@ message Node {
 // Built-in types use the same extension point as project-defined types.
 // Their settings already live in the common fields.
 message CheckpointNode {} // Uses checkpoint_id and exposes the saved outputs.
+// Reads existing artifact bindings without scheduling a computation.
+message LoaderNode {}
 message NoteNode {}       // Uses title and notes.
 message CommandNode {}    // Ad hoc work defined by the executor and ports.
 
@@ -42,14 +44,20 @@ message Input {
     string artifact_id = 1;
     OutputRef upstream = 2;
   }
+  // Missing type hints inherit from the producer or its saved artifact.
+  optional string media_type = 3;
+  optional string content_type = 4;
+  repeated string member_media_types = 5;
 }
 message OutputRef {
   string node_id = 1;
   string port = 2;
 }
 message Output {
-  string media_type = 1;
+  string media_type = 1; // Transport MIME type, as on Artifact.
   string artifact_id = 2; // Known for imports. Attempts publish their own bindings.
+  optional string content_type = 3;
+  repeated string member_media_types = 4;
 }
 message Link {
   string from_id = 1;

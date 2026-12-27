@@ -5,6 +5,7 @@ package spheredim.viewer.v1;
 option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/viewer/v1;proto_viewer_v1";
 
 import "spheredim/project/v1/project.proto";
+import "spheredim/capture/v1/poses.proto";
 
 // A layout engine can replace the entire workspace or any individual panel.
 message Workspace {
@@ -74,6 +75,8 @@ message ModelPanel {
   string format = 2;
   oneof cameras {
     string camera_port = 3; // Named output on the model checkpoint.
-    string camera_artifact_id = 4; // Independently imported camera track.
+    string camera_artifact_id = 4; // Independently imported pose collection.
   }
+  // Optional paths through a collection. Unlisted poses remain selectable.
+  repeated spheredim.capture.v1.PoseTrack tracks = 5;
 }

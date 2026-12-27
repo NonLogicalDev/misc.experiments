@@ -73,6 +73,7 @@ def main():
     command = [trainer, "train", "3dgs"]
     for key, value in options.items():
         command.extend(["--" + key, str(value)])
+    print("--- Train Gaussians", flush=True)
     print(f"Fitting {steps} steps from depth seeds on {args.device}", flush=True)
     subprocess.run(command, check=True)
     fit = work / "fit"

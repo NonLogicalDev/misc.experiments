@@ -71,11 +71,14 @@ func (p *Plan) publish(id string, state *proto_compute_v1.AttemptState) (string,
 		if err != nil {
 			return "", err
 		}
+		output := p.node.Outputs[port]
 		a := &proto_project_v1.Artifact{
-			Id:        fmt.Sprintf("%s-%d", id, i),
-			MediaType: p.node.Outputs[port].MediaType,
-			Locations: []string{path},
-			SizeBytes: proto.Uint64(uint64(info.Size())),
+			Id:               fmt.Sprintf("%s-%d", id, i),
+			MediaType:        output.MediaType,
+			ContentType:      output.ContentType,
+			MemberMediaTypes: output.MemberMediaTypes,
+			Locations:        []string{path},
+			SizeBytes:        proto.Uint64(uint64(info.Size())),
 		}
 		if a.MediaType == "application/json" {
 			data, err := os.ReadFile(file)
@@ -158,7 +161,7 @@ func (p *Plan) Run(ctx context.Context) (*proto_compute_v1.Receipt, error) {
 	// Keep a short terminal record even when stdout was a declared artifact.
 	logPath := filepath.Join(dir, "run.log")
 	if f, e := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); e == nil {
-		fmt.Fprintf(f, "\n[%s] %s · %s %s\n", state.GetStatus(), p.Node, rec.CheckpointId, rec.Error)
+		fmt.Fprintf(worker.NewLogWriter(f), "[%s] %s · %s %s\n", state.GetStatus(), p.Node, rec.CheckpointId, rec.Error)
 		f.Close()
 	}
 	return rec, errors.Join(err, project.SaveReceipt(dir, rec))

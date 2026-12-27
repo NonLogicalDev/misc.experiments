@@ -1,0 +1,182 @@
+import { Vector3, type PerspectiveCamera } from "three";
+import { MovementRamp, sampleMovement, type Movement } from "./movement";
+
+const LOOK_SPEED = 2.2; // radians per second
+const MAX_PITCH = Math.PI / 2 - 0.001;
+
+/** A position and an aim point, independent of orbit radius and scene up axis. */
+export class Flight {
+  private direction = new Vector3();
+  private right = new Vector3();
+  private offset = new Vector3();
+
+  advance(
+    camera: PerspectiveCamera,
+    target: Vector3,
+    input: Movement,
+    dt: number,
+    speed: number,
+  ) {
+    const direction = camera.getWorldDirection(this.direction);
+    const up = camera.up;
+    direction.applyAxisAngle(up, -input.yaw * dt * LOOK_SPEED);
+    const right = this.right.crossVectors(direction, up).normalize();
+    const pitch = Math.asin(Math.min(1, Math.max(-1, direction.dot(up))));
+    const nextPitch = Math.max(
+      -MAX_PITCH,
+      Math.min(MAX_PITCH, pitch + input.pitch * dt * LOOK_SPEED),
+    );
+    direction.applyAxisAngle(right, nextPitch - pitch);
+    const offset = this.offset
+      .copy(direction)
+      .multiplyScalar(input.forward)
+      .addScaledVector(right, input.right)
+      .addScaledVector(up, input.up)
+      .clampLength(0, 1);
+    camera.position.addScaledVector(offset, dt * speed * (input.boost ? 4 : 1));
+    target.copy(camera.position).add(direction);
+  }
+}
+
+export function hasTranslation(input: Movement): boolean {
+  return input.right !== 0 || input.forward !== 0 || input.up !== 0;
+}
+
+export type PadStatus = "ready" | "waiting" | "unmapped" | "unavailable";
+
+function controller(report: (status: PadStatus) => void) {
+  try {
+    if (navigator.getGamepads) {
+      let connected = false;
+      for (const pad of navigator.getGamepads()) {
+        if (!pad?.connected) continue;
+        if (pad.mapping === "standard") {
+          report("ready");
+          return pad;
+        }
+        connected = true;
+      }
+      report(connected ? "unmapped" : "waiting");
+      return null;
+    }
+  } catch {
+    // An embedding page can deny gamepad access. Keyboard input still works.
+  }
+  report("unavailable");
+  return null;
+}
+
+const navigationKeys = new Set([
+  "KeyW",
+  "KeyA",
+  "KeyS",
+  "KeyD",
+  "KeyQ",
+  "KeyE",
+  "ShiftLeft",
+  "ShiftRight",
+]);
+
+export function bindNavigation(
+  panel: HTMLElement,
+  move: (input: Movement, dt: number) => void,
+  settled: () => void,
+  onPad: (status: PadStatus) => void,
+) {
+  const keys = new Set<string>();
+  const ramp = new MovementRamp();
+  let frame = 0;
+  let previous = 0;
+  let moving = false;
+  let status: PadStatus | undefined;
+  function report(next: PadStatus) {
+    if (status !== next) onPad(next);
+    status = next;
+  }
+  // A lone viewport works immediately. In a split layout, only the selected
+  // panel consumes movement. Text entry and shortcuts outside it remain native.
+  function ownsInput() {
+    const focus = document.activeElement;
+    if (document.hidden || !document.hasFocus()) return false;
+    if (
+      focus instanceof HTMLElement &&
+      (focus.isContentEditable ||
+        focus.matches("textarea, select, input:not([type=range])"))
+    )
+      return false;
+    if (focus && panel.contains(focus)) return true;
+    return (
+      document.querySelectorAll(".model-panel").length === 1 &&
+      (!focus || focus === document.body || !!focus.closest(".workspace-tabs"))
+    );
+  }
+  function finish() {
+    if (moving) settled();
+    moving = false;
+  }
+  function stop() {
+    cancelAnimationFrame(frame);
+    frame = previous = 0;
+    ramp.reset();
+    keys.clear();
+    finish();
+  }
+  function tick(now: number) {
+    frame = 0;
+    if (!ownsInput()) return stop();
+    const dt = previous ? Math.min((now - previous) / 1000, 0.05) : 1 / 60;
+    previous = now;
+    const pad = controller(report);
+    const input = ramp.update(sampleMovement(keys, pad), dt);
+    if (input.right || input.forward || input.up || input.pitch || input.yaw) {
+      moving = true;
+      move(input, dt);
+    } else finish();
+    if (pad || moving || keys.size) frame = requestAnimationFrame(tick);
+    else previous = 0;
+  }
+  function start() {
+    if (!frame && ownsInput()) frame = requestAnimationFrame(tick);
+  }
+  function keydown(event: KeyboardEvent) {
+    if (
+      !navigationKeys.has(event.code) ||
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.isComposing ||
+      !ownsInput()
+    )
+      return;
+    if (event.code.startsWith("Key")) event.preventDefault();
+    keys.add(event.code);
+    start();
+  }
+  function keyup(event: KeyboardEvent) {
+    keys.delete(event.code);
+  }
+  function focusChanged() {
+    if (ownsInput()) start();
+    else stop();
+  }
+  function disconnect() {
+    stop();
+    start();
+  }
+  const abort = new AbortController();
+  const options = { signal: abort.signal };
+  window.addEventListener("keydown", keydown, options);
+  window.addEventListener("keyup", keyup, options);
+  window.addEventListener("blur", stop, options);
+  window.addEventListener("focus", start, options);
+  window.addEventListener("gamepadconnected", start, options);
+  window.addEventListener("gamepaddisconnected", disconnect, options);
+  document.addEventListener("visibilitychange", focusChanged, options);
+  document.addEventListener("focusin", focusChanged, options);
+  start();
+  return () => {
+    abort.abort();
+    stop();
+  };
+}

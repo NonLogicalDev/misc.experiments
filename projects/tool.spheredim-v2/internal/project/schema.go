@@ -147,7 +147,19 @@ func validateGraph(
 		if isCheckpoint && (n.CheckpointId == "" || n.Executor != nil) {
 			return fmt.Errorf("invalid checkpoint node %s", n.Id)
 		}
+		loader := n.TypedConfig.MessageIs(&proto_project_v1.LoaderNode{})
+		if loader && (n.Executor != nil || len(n.Outputs) == 0) {
+			return fmt.Errorf("loader %s requires saved outputs and no executor", n.Id)
+		}
 		for port, out := range n.Outputs {
+			if loader && out.GetArtifactId() == "" {
+				return fmt.Errorf("missing loader artifact %s.%s", n.Id, port)
+			}
+			if loader && n.CheckpointId != "" {
+				if id := cps[n.CheckpointId].Outputs[port]; id != "" && id != out.ArtifactId {
+					return fmt.Errorf("conflicting loader artifact %s.%s", n.Id, port)
+				}
+			}
 			if !ValidID(port) || (out.ArtifactId != "" && !assets[out.ArtifactId]) {
 				return fmt.Errorf("invalid output %s.%s", n.Id, port)
 			}

@@ -112,6 +112,7 @@ def extract(pair, maps, rows, dataset):
 
 
 def prepare(args):
+    print("--- Project lens pairs", flush=True)
     print("Preparing calibrated observations from the two original video streams", flush=True)
     metadata = args.reference / "walk4k"
     manifest = metadata / "manifest.json"
@@ -259,9 +260,11 @@ def fit(args):
             raise FileExistsError(args.outputs / name)
     command = trainer_command(args)
     (args.work / "command.json").write_text(json.dumps(command, indent=2))
+    print("--- Train Gaussians", flush=True)
     print(f"Training from sparse landmarks on {args.device} · 8096 steps · cap 11M", flush=True)
     print(f"Rig {source['rig']} · {source['verified_mask_count']} verified masks", flush=True)
     subprocess.run(command, check=True)
+    print("--- Evaluate and publish", flush=True)
     print("Collecting final model and held-out evaluation", flush=True)
     metrics = json.loads((target / "metrics.json").read_text())
     metrics["source"] = source

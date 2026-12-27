@@ -246,6 +246,7 @@ def prepare(args):
             raise ValueError("Expected one raw scanner capture")
         root = roots.pop()
         indices = sorted(int(m[1]) for n in names if (m := re.fullmatch(re.escape(root) + r"frame_(\d+)\.json", n)))[:args.limit]
+        print("--- Fuse depth frames", flush=True)
         for i, index in enumerate(indices):
             frame = f"frame_{index:05d}"
             meta = json.loads(scan.read(root + frame + ".json"))
@@ -286,8 +287,10 @@ def prepare(args):
             if i == 0 or (i+1) % 50 == 0 or i+1 == len(indices):
                 print(f"TSDF {i+1}/{len(indices)} · {len(poses)} photos · {len(blocks)} blocks · {time.monotonic()-started:.1f}s", flush=True)
 
+        print("--- Extract mesh", flush=True)
         xyz, faces, rgb, known = surface(blocks, args.voxel, args.min_weight)
         write_ply(out / "mesh.ply", xyz, faces, rgb)
+        print("--- Package photographs and seeds", flush=True)
         seeds, text = seed_points(out / "points.ply", xyz, rgb, known, args.spacing)
         for filename, body in [("images", "".join(images)), ("cameras", "".join(cameras)), ("points3D", text)]:
             dataset.writestr(f"sparse/0/{filename}.txt", body, compress_type=zipfile.ZIP_DEFLATED)

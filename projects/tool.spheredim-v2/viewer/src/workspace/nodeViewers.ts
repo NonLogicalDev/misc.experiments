@@ -23,6 +23,10 @@ export function checkpointNode(
       if (linked) matches.push(node);
     }
   }
+  const original = matches.filter((n) =>
+    checkpoint.origins?.some((o) => o.nodeId === n.id && !n.checkpointId),
+  );
+  if (original.length === 1) return original[0];
   return matches.length === 1 ? matches[0] : undefined;
 }
 

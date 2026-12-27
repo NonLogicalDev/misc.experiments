@@ -1,10 +1,11 @@
+import { useEffect, useRef, useState } from "react";
 import { LogTail } from "./LogTail";
-import { useState } from "react";
+import { ChevronRight, Terminal } from "lucide-react";
 import { matchesType, types } from "../model/registry";
 import type { Attempt, Graph, Project } from "../model/types";
 import "./activity.css";
 
-type Job = Attempt & {
+export type Job = Attempt & {
   worker?: string;
   updated_at?: string;
   checkpoint_id?: string;
@@ -14,7 +15,7 @@ type Job = Attempt & {
 
 type Props = { attempts: Attempt[]; project: Project };
 
-function nodeTitle(project: Project, job: Job) {
+export function nodeTitle(project: Project, job: Job) {
   const resource = project.resources?.find(
     (r) => r.id === job.graph_id && r.revision === job.revision,
   );
@@ -30,7 +31,7 @@ function updated(job: Job) {
   return Number.isNaN(time.valueOf()) ? "" : time.toLocaleString();
 }
 
-function Progress({ progress }: Pick<Job, "progress">) {
+export function Progress({ progress }: Pick<Job, "progress">) {
   if (progress?.done == null) return null;
   const done = Number(progress.done);
   const total = Number(progress.total);
@@ -48,113 +49,62 @@ function Progress({ progress }: Pick<Job, "progress">) {
 }
 
 export default function ActivityPanel({ attempts, project }: Props) {
-  const [expanded, setExpanded] = useState(true);
-  const [selected, setSelected] = useState("");
-  const active = attempts.filter((job) => job.status === "running");
-  const pinned = attempts.find((job) => job.id === selected);
-  const job: Job | undefined = pinned || active[0] || attempts[0];
-
-  if (!job) {
-    return (
-      <section className="activity-panel activity-empty">
-        Activity · No jobs yet
-      </section>
-    );
-  }
-  const title = nodeTitle(project, job);
-  const checkpoint = project.checkpoints?.find(
-    (cp) => cp.id === job.checkpoint_id,
-  );
+  const active = attempts.filter((a) => a.status === "running");
   return (
     <section className="activity-panel" aria-label="Project activity">
-      <button
-        type="button"
-        className="activity-toggle"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-      >
-        <strong>Activity</strong>
-        <span className="activity-status" data-status={job.status}>
-          {job.status}
+      <div className="activity-title">
+        <strong>Jobs</strong>
+        <span>
+          {attempts.length} total · {active.length} running
         </span>
-        <span className="activity-title">{title}</span>
-        {job.phase && <span className="activity-phase">{job.phase}</span>}
-        <Progress progress={job.progress} />
-        <span className="activity-count">
-          {active.length
-            ? active.length + " running"
-            : attempts.length === 1
-              ? "1 job"
-              : attempts.length + " jobs"}
-        </span>
-        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-          <path
-            d="M3 10l5-5 5 5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          />
-        </svg>
-      </button>
-      {expanded && (
-        <div className="activity-content">
-          <div className="activity-details">
-            <select
-              aria-label="Job attempt"
-              value={pinned?.id || ""}
-              onChange={(e) => setSelected(e.target.value)}
-            >
-              <option value="">
-                Follow {active.length ? "running" : "latest"} job
-              </option>
-              {attempts.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {nodeTitle(project, item)} · {item.status} ·{" "}
-                  {updated(item) || item.id}
-                </option>
-              ))}
-            </select>
-            {job.error && <p>{job.error}</p>}
-            <dl>
-              <dt>Graph</dt>
-              <dd>
-                {job.graph_id} @ {job.revision}
-              </dd>
-              <dt>Attempt</dt>
-              <dd>{job.id}</dd>
-              {job.worker && (
-                <>
-                  <dt>Worker</dt>
-                  <dd>{job.worker}</dd>
-                </>
-              )}
-              {job.checkpoint_id && (
-                <>
-                  <dt>Checkpoint</dt>
-                  <dd>{checkpoint?.title || job.checkpoint_id}</dd>
-                </>
-              )}
-              {job.exit_code != null && (
-                <>
-                  <dt>Exit code</dt>
-                  <dd>{job.exit_code}</dd>
-                </>
-              )}
-              {updated(job) && (
-                <>
-                  <dt>Updated</dt>
-                  <dd>{updated(job)}</dd>
-                </>
-              )}
-            </dl>
+      </div>
+      {!attempts.length && <p className="notes">No jobs yet.</p>}
+      {attempts.map((job: Job, i) => (
+        <details
+          key={job.id}
+          className="job"
+          open={i === 0 || job.status === "running"}
+        >
+          <summary>
+            <ChevronRight size={14} />
+            <strong>{nodeTitle(project, job)}</strong>
+            <span className="job-state" data-status={job.status}>
+              {job.status}
+            </span>
+            {job.phase && <span>{job.phase}</span>}
+            <Progress progress={job.progress} />
+            <time>{updated(job)}</time>
+          </summary>
+          <div className="job-meta">
+            <Terminal size={13} />
+            <span>
+              {job.graph_id} · {job.node_id} @ {job.revision}
+            </span>
+            {job.worker && <span>{job.worker}</span>}
+            {job.exit_code != null && <span>Exit {job.exit_code}</span>}
+            <code>{job.id}</code>
           </div>
-          <LogTail
-            key={job.id}
-            id={job.id}
-            running={job.status === "running"}
-          />
-        </div>
-      )}
+          {job.error && <p className="error">{job.error}</p>}
+          <JobOutput job={job} />
+        </details>
+      ))}
     </section>
+  );
+}
+
+function JobOutput({ job }: { job: Job }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const details = el.current!.closest("details")!;
+    const toggle = () => setOpen(details.open);
+    toggle();
+    details.addEventListener("toggle", toggle);
+    return () => details.removeEventListener("toggle", toggle);
+  }, []);
+  return (
+    <div ref={el} className="job-output">
+      {open && <LogTail id={job.id} running={job.status === "running"} />}
+    </div>
   );
 }

@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package spheredim.capture.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/capture/v1;proto_capture_v1";
+
+// Transforms are 12 row-major coefficients of [R | t]. Coordinates use
+// camera x right, y down, z forward. All translations use the same units.
+message PoseCollection {
+  repeated CameraPose camera_poses = 1;
+  repeated PoseTrack tracks = 2;
+  repeated Rig rigs = 3;
+  repeated double up = 4;
+  string units = 5;
+  optional double frustum_size = 6; // World units.
+}
+
+message PoseTrack {
+  string id = 1;
+  string title = 2;
+  // Zero-based indices into the original camera table. Empty uses table order.
+  repeated uint32 pose_indices = 3;
+}
+
+message CameraPose {
+  string id = 1;
+  string name = 2;
+  optional double time_seconds = 3;
+  optional uint32 source_frame = 4;
+  // A single camera supplies camera_to_world. A rig supplies rig_id and
+  // rig_to_world. Each camera then uses rig_to_world * camera_to_rig.
+  repeated double camera_to_world = 5;
+  CameraModel model = 6;
+  string rig_id = 7;
+  repeated double rig_to_world = 8;
+}
+
+message Rig {
+  string id = 1;
+  repeated RigCamera cameras = 2;
+}
+
+message RigCamera {
+  string id = 1;
+  string title = 2;
+  repeated double camera_to_rig = 3;
+  CameraModel model = 4;
+}
+
+message CameraModel {
+  string projection = 1; // pinhole, fisheye, or a custom projection name
+  uint32 width = 2;
+  uint32 height = 3;
+  repeated double intrinsics = 4; // Optional row-major 3x3 K for pinhole.
+  double fov_degrees = 5; // Full circular field for a fisheye lens.
+  double horizontal_fov_degrees = 6;
+  double vertical_fov_degrees = 7;
+}

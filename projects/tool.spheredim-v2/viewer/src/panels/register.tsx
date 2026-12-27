@@ -1,5 +1,5 @@
 import { ViewerPanel } from "./ViewerPanel";
-import { assetUrl } from "../client/api";
+import { ArtifactBinding } from "../inspector/Bindings";
 import React, { lazy, Suspense, useState } from "react";
 import { matchesType, types } from "../model/registry";
 import {
@@ -22,7 +22,7 @@ function GraphPanel({ panel, context }: PanelProps) {
     context.project.resources?.filter((r) =>
       matchesType(r.content.typedConfig?.["@type"], types.graph),
     ) || [];
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(Math.max(0, resources.length - 1));
   const resource = config?.resourceId
     ? resources.find(
         (r) =>
@@ -31,24 +31,25 @@ function GraphPanel({ panel, context }: PanelProps) {
       )
     : (resources[index] ?? resources[0]);
   return resource ? (
-    !config?.resourceId && resources.length > 1 ? (
-      <div className="graph-picker">
-        <select
-          aria-label="Graph"
-          value={index}
-          onChange={(e) => setIndex(+e.target.value)}
-        >
-          {resources.map((r, i) => (
-            <option value={i} key={i}>
-              {r.content.name || r.id} · {r.revision}
-            </option>
-          ))}
-        </select>
-        {context.renderGraph(resource)}
+    <div className="graph-picker">
+      <div className="graph-options">
+        {!config?.resourceId && resources.length > 1 && (
+          <select
+            aria-label="Graph"
+            value={index}
+            onChange={(e) => setIndex(+e.target.value)}
+          >
+            {resources.map((r, i) => (
+              <option value={i} key={i}>
+                {r.content.name || r.id} · {r.revision}
+              </option>
+            ))}
+          </select>
+        )}
+        {context.checkpointList}
       </div>
-    ) : (
-      <>{context.renderGraph(resource)}</>
-    )
+      {context.renderGraph(resource)}
+    </div>
   ) : (
     <div className="empty">Graph resource not found.</div>
   );
@@ -85,9 +86,12 @@ function InspectorPanel({ panel, context }: PanelProps) {
           <p className="notes">{checkpoint.notes || "No notes."}</p>
           <h3>Outputs</h3>
           {Object.entries(checkpoint.outputs || {}).map(([port, id]) => (
-            <p key={port}>
-              {port} · <a href={assetUrl(id)}>{id} ↗</a>
-            </p>
+            <ArtifactBinding
+              key={port}
+              port={port}
+              id={id}
+              project={context.project}
+            />
           ))}
         </>
       ) : (

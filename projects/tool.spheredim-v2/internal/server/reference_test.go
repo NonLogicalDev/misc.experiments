@@ -1,0 +1,111 @@
+package server
+
+import (
+	"bytes"
+	"image"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
+)
+
+func TestCameraReferences(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "scene")
+	if err := project.Init("../../examples/walk", root); err != nil {
+		t.Fatal(err)
+	}
+	add := func(file, mediaType string) string {
+		t.Helper()
+		id, err := project.AddAsset(root, file, mediaType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	track := func(poses string) string {
+		t.Helper()
+		file := filepath.Join(dir, "camera.json")
+		if err := os.WriteFile(file, []byte(poses), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return add(file, "application/json")
+	}
+	photo := func(width int) []byte {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, width, 4)), nil); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+
+	photos := track(`{"cameraPoses":[{"name":"first.jpg"},{"name":"frame_00042.jpg","sourceFrame":42},{"name":"../bad.jpg"}]}`)
+	original := photo(10)
+	archive := viewerZip(t, map[string]string{
+		"images/frame_00042.jpg": string(original),
+		"images/first.jpg":       string(photo(20)),
+		"bad.jpg":                string(photo(30)),
+	})
+	cp := &proto_project_v1.Checkpoint{
+		Id:      "capture",
+		Outputs: map[string]string{"poses": photos, "colmap": add(archive, "application/zip")},
+	}
+	if err := project.Publish(root, cp, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	rig := track(`{"cameraPoses":[{"sourceFrame":42,"lenses":[[],[]]},{"sourceFrame":60}]}`)
+	folder := filepath.Join(root, "references", rig)
+	if err := os.MkdirAll(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pair := photo(40)
+	if err := os.WriteFile(filepath.Join(folder, "0.jpg"), pair, 0600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "outside.jpg")
+	if err := os.WriteFile(other, photo(50), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(folder, "1.jpg")); err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := Handler(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		want []byte
+	}{
+		{photos + "/1", original},
+		{rig + "/0", pair},
+		{rig + "/1", nil},
+		{photos + "/2", nil},
+		{photos + "/42", nil},
+		{rig + "/-1", nil},
+		{rig + "/bad.jpg", nil},
+		{"unknown/0", nil},
+		{"points/0", nil},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/references/"+tc.path, nil)
+		handler.ServeHTTP(rec, req)
+		if tc.want == nil {
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("%s: wanted 404, got %d", tc.path, rec.Code)
+			}
+			continue
+		}
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" || !bytes.Equal(rec.Body.Bytes(), tc.want) {
+			t.Errorf("%s: incorrect reference, status %d", tc.path, rec.Code)
+		}
+	}
+}

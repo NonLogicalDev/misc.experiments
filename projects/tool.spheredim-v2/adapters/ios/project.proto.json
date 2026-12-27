@@ -8,6 +8,12 @@
       "mediaType": "application/zip",
       "locations": [
         "scan.zip"
+      ],
+      "contentType": "application/vnd.spheredim.depth-scan+zip",
+      "memberMediaTypes": [
+        "image/png",
+        "image/jpeg",
+        "application/json"
       ]
     },
     {
@@ -15,21 +21,24 @@
       "mediaType": "text/plain",
       "locations": [
         "prepare.py"
-      ]
+      ],
+      "contentType": "text/x-python"
     },
     {
       "id": "converter",
       "mediaType": "text/plain",
       "locations": [
         "page.py"
-      ]
+      ],
+      "contentType": "text/x-python"
     },
     {
       "id": "training",
       "mediaType": "text/plain",
       "locations": [
         "train.py"
-      ]
+      ],
+      "contentType": "text/x-python"
     }
   ],
   "checkpoints": [
@@ -78,19 +87,31 @@
               },
               "outputs": {
                 "mesh": {
-                  "mediaType": "application/octet-stream"
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.mesh+ply"
                 },
                 "metrics": {
-                  "mediaType": "application/json"
+                  "mediaType": "application/json",
+                  "contentType": "application/vnd.spheredim.metrics+json"
                 },
                 "poses": {
-                  "mediaType": "application/json"
+                  "mediaType": "application/json",
+                  "contentType": "application/vnd.spheredim.track+json",
+                  "memberMediaTypes": [
+                    "application/vnd.spheredim.pose+json"
+                  ]
                 },
                 "points": {
-                  "mediaType": "application/octet-stream"
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.points+ply"
                 },
                 "colmap": {
-                  "mediaType": "application/zip"
+                  "mediaType": "application/zip",
+                  "contentType": "application/vnd.spheredim.colmap+zip",
+                  "memberMediaTypes": [
+                    "image/jpeg",
+                    "text/plain"
+                  ]
                 }
               },
               "executor": {
@@ -169,10 +190,12 @@
               },
               "outputs": {
                 "splat": {
-                  "mediaType": "application/octet-stream"
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.splat+ply"
                 },
                 "metrics": {
-                  "mediaType": "application/json"
+                  "mediaType": "application/json",
+                  "contentType": "application/vnd.spheredim.metrics+json"
                 },
                 "image": {
                   "mediaType": "image/png"
@@ -245,7 +268,8 @@
               },
               "outputs": {
                 "preview": {
-                  "mediaType": "application/octet-stream"
+                  "mediaType": "application/octet-stream",
+                  "contentType": "model/vnd.spheredim.splat+rad"
                 }
               },
               "executor": {

@@ -1,17 +1,70 @@
-.graph-scroll {
-  overflow: auto;
+.graph-view {
+  position: relative;
+  overflow: hidden;
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+  touch-action: none;
   background-image: radial-gradient(#2a3947 0.8px, transparent 0.8px);
   background-size: 18px 18px;
+  cursor: grab;
+}
+.graph-view:active {
+  cursor: grabbing;
+}
+.wire-readout {
+  position: absolute;
+  z-index: 2;
+  bottom: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  border-left: 3px solid;
+  border-radius: 3px;
+  padding: 5px 8px;
+  background: #111b25f2;
+  color: #c3d2df;
+  font-size: 12px;
+}
+.graph-toolbar {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #3a4a5b;
+  border-radius: 7px;
+  background: #111b25ed;
+}
+.graph-toolbar button {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #c3d2df;
+  cursor: pointer;
+}
+.graph-toolbar button:hover {
+  background: #304150;
+  color: white;
 }
 .graph {
-  position: relative;
-  min-width: 100%;
-  min-height: 100%;
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
 }
 .graph svg {
   position: absolute;
   inset: 0;
+  overflow: visible;
   pointer-events: none;
 }
 .graph path {
@@ -19,24 +72,29 @@
   stroke: #66778b;
   stroke-width: 1.5;
 }
-
 .graph path.binding-line {
-  stroke: #8fd6ca;
+  stroke: var(--wire);
   stroke-width: 2;
 }
 .graph path.relation-line {
   stroke-dasharray: 4 4;
+}
+.graph path.related {
+  filter: brightness(1.12);
+  stroke-width: 3;
 }
 .graph-node {
   position: absolute;
   border: 0;
   text-align: left;
   background: #151f2a;
+  color: #e8edf5;
   box-shadow:
     0 0 0 1px #40505f,
     0 5px 16px #0003;
   border-radius: 8px;
   padding: 0 0 6px;
+  cursor: pointer;
 }
 .graph-node:hover {
   box-shadow: 0 0 0 1px #9baec0;
@@ -46,9 +104,13 @@
     0 0 0 1.5px #c3adf7,
     0 0 0 4px #bca1f51a;
 }
+.graph-node.related:not(.selected),
+.graph-node.in-trace:not(.selected) {
+  box-shadow: 0 0 0 1px #8fd6ca;
+}
 .node-title {
   display: block;
-  padding: 9px 12px;
+  padding: 7px 10px;
   background: #1d2a37;
   border-radius: 8px 8px 0 0;
   border-bottom: 1px solid #334454;
@@ -62,8 +124,24 @@
   text-transform: uppercase;
 }
 .node-title b {
-  color: #88d8b9;
+  color: #acb9c7;
   font-weight: 500;
+}
+.graph-node[data-status="complete"] .node-title b,
+.graph-node[data-status="completed"] .node-title b,
+.graph-node[data-status="succeeded"] .node-title b {
+  color: #88d8b9;
+}
+.graph-node[data-status="running"] .node-title b {
+  color: #9bc7ff;
+}
+.graph-node[data-status="failed"] .node-title b,
+.graph-node[data-status="error"] .node-title b {
+  color: #ff9b94;
+}
+.graph-node[data-status="queued"] .node-title b,
+.graph-node[data-status="pending"] .node-title b {
+  color: #e4c48c;
 }
 .node-title strong,
 .ports span,
@@ -92,7 +170,7 @@
 .ports span:not(:empty)::before {
   content: "";
   position: absolute;
-  background: #8fd6ca;
+  background: var(--wire);
   width: 7px;
   height: 7px;
   border: 2px solid #14212e;
@@ -105,8 +183,8 @@
   right: -5px;
 }
 .graph-node em {
-  margin: 5px 0 0;
-  padding: 7px 11px 2px;
+  margin: 4px 0 0;
+  padding: 4px 11px 0;
   border-top: 1px solid #304150;
   color: #bba8ef;
   font-size: 11px;
@@ -116,6 +194,7 @@
   display: flex;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
 }
 .graph-picker select {
@@ -123,6 +202,67 @@
   align-self: flex-start;
 }
 
-.graph-node.in-trace:not(.selected) {
-  box-shadow: 0 0 0 1px #8fd6ca;
+.graph-node.is-loader .node-title {
+  border-left: 3px solid #ac99e2;
+  padding-left: 9px;
+}
+.graph-node.is-command .node-title {
+  border-left: 3px solid #76a7cc;
+  padding-left: 9px;
+}
+
+.graph-node.selected .node-title {
+  background: #312e49;
+}
+.graph-node .node-title strong {
+  font-size: 13px;
+}
+
+.graph path.wire-hit {
+  stroke: transparent;
+  stroke-width: 12;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+}
+.graph .wire-focus {
+  pointer-events: none;
+}
+.graph path.wire-flow {
+  stroke: #fff;
+  stroke-dasharray: 5 18;
+  stroke-linecap: round;
+  stroke-width: 2;
+  animation: wire-flow 0.78s linear infinite;
+}
+@keyframes wire-flow {
+  to {
+    stroke-dashoffset: -23;
+  }
+}
+.graph .ports span.port-active {
+  color: var(--wire);
+  font-weight: 600;
+}
+.graph .ports span.port-active::before {
+  border-color: white;
+  box-shadow: 0 0 6px var(--wire);
+}
+.graph-node,
+.graph svg g {
+  transition: opacity 0.14s ease;
+}
+.graph-node.dimmed {
+  opacity: 0.38;
+}
+.graph svg g.dimmed {
+  opacity: 0.18;
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph path.wire-flow {
+    animation: none;
+  }
+  .graph-node,
+  .graph svg g {
+    transition: none;
+  }
 }

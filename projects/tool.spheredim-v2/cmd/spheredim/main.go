@@ -28,10 +28,16 @@ type nodeArg struct {
 
 var cli struct {
 	AddAsset struct {
-		Project   string `arg:"" type:"existingdir"`
-		File      string `arg:"" type:"existingfile"`
-		MediaType string `required:""`
+		Project         string   `arg:"" type:"existingdir"`
+		File            string   `arg:"" type:"existingfile"`
+		MediaType       string   `required:"" help:"MIME type of the stored bytes."`
+		ContentType     string   `help:"Optional MIME type describing what the file represents."`
+		MemberMediaType []string `sep:"none" help:"MIME type of a collection member. Repeat for additional types."`
 	} `cmd:"" help:"Snapshot an additional project asset and print its content ID."`
+	AddGraph struct {
+		Project  string `arg:"" type:"existingdir"`
+		Resource string `arg:"" type:"existingfile"`
+	} `cmd:"" name:"add-graph" help:"Append a graph resource from a .proto.json file."`
 	AddWorkspace struct {
 		Project  string `arg:"" type:"existingdir"`
 		Resource string `arg:"" type:"existingfile"`
@@ -61,6 +67,8 @@ var cli struct {
 	} `cmd:"" help:"Open the point cloud and cameras in the native viewer."`
 	Serve struct {
 		Project string   `arg:"" type:"existingdir"`
+		Also    []string `type:"existingdir" help:"Additional project directory in the viewer picker. Repeat to add more."`
+		Machine string   `help:"Host name for artifact locations. Defaults to the system hostname."`
 		Addr    string   `default:"127.0.0.1:5189"`
 		Web     string   `default:"viewer/dist" type:"path" help:"Viewer directory or trusted ZIP with index.html at its root."`
 		Viewer  []string `sep:"none" placeholder:"NAME=PATH" help:"Mount a trusted ZIP or directory at /viewers/NAME/. Repeat for additional viewers."`
@@ -79,11 +87,17 @@ func execute(c *kong.Context) error {
 	switch c.Args[0] {
 	case "add-asset":
 		arg := cli.AddAsset
-		id, err := project.AddAsset(arg.Project, arg.File, arg.MediaType)
+		id, err := project.AddTypedAsset(arg.Project, arg.File, project.MediaTypes{
+			MediaType:        arg.MediaType,
+			ContentType:      arg.ContentType,
+			MemberMediaTypes: arg.MemberMediaType,
+		})
 		if err == nil {
 			fmt.Println(id)
 		}
 		return err
+	case "add-graph":
+		return project.AddGraph(cli.AddGraph.Project, cli.AddGraph.Resource)
 	case "add-workspace":
 		return project.AddWorkspace(cli.AddWorkspace.Project, cli.AddWorkspace.Resource)
 	case "init":
@@ -125,10 +139,7 @@ func execute(c *kong.Context) error {
 		return err
 	case "serve":
 		s := cli.Serve
-		if _, err := project.Load(s.Project); err != nil {
-			return err
-		}
-		handler, err := server.Handler(s.Project, s.Web, s.Viewer...)
+		handler, err := server.Catalog(append([]string{s.Project}, s.Also...), s.Web, s.Machine, s.Viewer...)
 		if err != nil {
 			return err
 		}

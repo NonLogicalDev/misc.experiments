@@ -12,6 +12,11 @@ export type Checkpoint = {
     attemptId?: string;
   }[];
 };
+export type Media = {
+  mediaType?: string;
+  contentType?: string;
+  memberMediaTypes?: string[];
+};
 export type Node = {
   id: string;
   title?: string;
@@ -19,9 +24,9 @@ export type Node = {
   checkpointId?: string;
   dependencies?: Record<
     string,
-    { artifactId?: string; upstream?: { nodeId: string; port: string } }
+    Media & { artifactId?: string; upstream?: { nodeId: string; port: string } }
   >;
-  outputs?: Record<string, unknown>;
+  outputs?: Record<string, Media & { artifactId?: string }>;
   typedConfig?: Record<string, any>;
   executor?: Extension;
   viewers?: Extension[];
@@ -31,7 +36,11 @@ export type Graph = {
   links?: { fromId: string; toId: string; relation?: string }[];
 };
 export type Resource = { id: string; revision: string; content: Extension };
-export type Artifact = { id: string; locations?: string[]; mediaType?: string };
+export type Artifact = Media & {
+  id: string;
+  locations?: string[];
+  sizeBytes?: string;
+};
 export type Project = {
   id: string;
   title?: string;

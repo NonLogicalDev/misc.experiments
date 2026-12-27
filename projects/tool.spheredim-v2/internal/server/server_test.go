@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +25,7 @@ func TestReadOnlyRoutes(t *testing.T) {
 	}{
 		{"GET", "/", http.StatusOK},
 		{"GET", "/api/assets/missing", http.StatusNotFound},
+		{"GET", "/api/locations/missing", http.StatusNotFound},
 		{"GET", "/api/logs/missing", http.StatusNotFound},
 		{"POST", "/api/project", http.StatusMethodNotAllowed},
 		{"PUT", "/api/assets/file", http.StatusMethodNotAllowed},
@@ -61,5 +64,27 @@ func TestStreamRanges(t *testing.T) {
 		if rec.Code != http.StatusPartialContent || contentRange != tc.contentRange || rec.Body.String() != tc.body {
 			t.Errorf("%s: status %d, headers %v, body %q", tc.request, rec.Code, rec.Header(), rec.Body.String())
 		}
+	}
+}
+
+func TestLocationFollowsLocalProject(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "scene")
+	if err := project.Init("../../examples/walk", root); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := HandlerForMachine(root, "", "worker.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "http://localhost/api/locations/points", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var got map[string]string
+	if err = json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(root, "assets", "points"))
+	if err != nil || got["machine"] != "worker.test" || got["path"] != want {
+		t.Fatalf("%v want worker.test %v: %v", got, want, err)
 	}
 }

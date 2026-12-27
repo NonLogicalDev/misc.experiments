@@ -1,0 +1,116 @@
+.model-panel:focus-visible {
+  outline: 2px solid #a994db;
+  outline-offset: -2px;
+}
+.model-tools .model-speed {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.model-tools .model-speed input {
+  flex: none;
+  width: 70px;
+}
+.model-navigation-help {
+  color: #9eafbf;
+  white-space: nowrap;
+}
+
+.model-help {
+  background: #131b24;
+  color: #dce5ee;
+  border: 1px solid #344150;
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 12px;
+  max-width: min(360px, 90vw);
+  box-shadow: 0 8px 20px #0006;
+}
+.model-help p {
+  margin: 6px 0;
+}
+.model-help small {
+  color: #9cafc2;
+}
+
+.model-tools .camera-options-trigger {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.camera-options-trigger:has(+ :popover-open) {
+  background: #353e50;
+}
+.camera-options {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  width: 210px;
+  max-width: 95vw;
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid #435266;
+  border-radius: 5px;
+  box-shadow: 0 6px 20px #0007;
+  background: #141e29;
+  color: #dae3ec;
+  font: inherit;
+}
+.model-tools .camera-options :is(label, button) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+.model-tools .camera-options :is(label, button):hover {
+  background: #233344;
+}
+.camera-options select {
+  margin-left: auto;
+}
+.model-tools .camera-options input {
+  margin: 0;
+  flex: none;
+}
+.camera-options button {
+  border-top: 1px solid var(--line);
+}
+
+.cone-options {
+  margin: 0 0 3px 10px;
+  border-left: 1px solid var(--line);
+}
+.model-tools .camera-options input[type="range"] {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  cursor: pointer;
+}
+.cone-options span,
+.fov-control span {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fov-control {
+  display: flex;
+  align-items: center;
+}
+.model-tools .fov-control label {
+  flex: 1;
+  min-width: 0;
+}
+.model-tools .fov-control button {
+  width: auto;
+  border: 0;
+  color: var(--accent);
+}
+.fov-control:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}

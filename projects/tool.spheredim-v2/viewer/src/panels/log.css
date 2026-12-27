@@ -1,0 +1,128 @@
+.log-tail {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  background: #0c131a;
+  color: #c7d5df;
+}
+.log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #2a3946;
+  font-size: 11px;
+}
+.log-header > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.log-header button,
+.log-header a {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #bcaaf0;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: none;
+}
+.log-header button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.log-header label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #9fb1c0;
+}
+.log-header input {
+  accent-color: #a998df;
+}
+.log-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  font:
+    11px/1.6 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+.log-message {
+  padding: 9px 12px;
+  color: #91a3b2;
+}
+.log-section-header {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  border-bottom: 1px solid #293847;
+  text-align: left;
+  background: #1b2935;
+  color: #e0ebf2;
+  font: inherit;
+  cursor: pointer;
+}
+.log-section-header:hover {
+  background: #263745;
+}
+.log-section-header strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.log-section-header small {
+  margin-left: auto;
+  white-space: nowrap;
+  color: #879aaa;
+  font-size: 10px;
+}
+.log-chevron {
+  color: #a9c5d2;
+  flex: none;
+}
+.log-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log-line:nth-child(even) {
+  background: #ffffff04;
+}
+.log-line span {
+  min-width: 0;
+}
+.log-line time,
+.log-section-header time {
+  flex: none;
+  color: #718a9b;
+  font-size: 10px;
+  user-select: text;
+}
+@media (max-width: 650px) {
+  .log-line {
+    display: block;
+  }
+  .log-line time {
+    display: block;
+  }
+  .log-section-header {
+    flex-wrap: wrap;
+  }
+}

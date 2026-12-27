@@ -38,11 +38,13 @@ message ResourceRef {
 
 message Artifact {
   string id = 1; // Stable within this project. Never resolves to different bytes.
-  string media_type = 2;
+  string media_type = 2; // MIME type of the transferred bytes, e.g. application/json.
   optional uint64 size_bytes = 3;
   string digest = 4; // Optional algorithm:hex over the original bytes.
   repeated string locations = 5; // Logical media URIs or relative paths.
   repeated Extension metadata = 6;
+  optional string content_type = 7; // Semantic MIME type, e.g. application/vnd.spheredim.poses+json.
+  repeated string member_media_types = 8; // A nonempty list describes a collection's member types.
 }
 
 message Checkpoint {

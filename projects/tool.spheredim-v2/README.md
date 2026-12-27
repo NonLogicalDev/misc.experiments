@@ -23,9 +23,17 @@ Open [the explorer](http://127.0.0.1:5189/). The small example uses a synthetic 
 
 The [iOS scan](adapters/ios) and [X5 walk](adapters/walk) recipes use the same worker. Start with the iOS recipe if you have raw color images, depth maps and calibrated poses in a 3D Scanner App backup. The X5 experiment requires a previous rig solve. Each directory contains a portable project definition. See [the adapter guide](adapters) for staging, training and preview conversion.
 
+## Inspect a result
+
+- In Graph, zoom with the wheel and drag the background to pan. Hover over a wire to trace its endpoints and see the artifact type. Select an artifact to inspect its location and available previews. Open Logs for the selected attempt. New worker logs include a timestamp for each line.
+- In a mesh or splat view, move with WASD, use Q to rise and E to descend, or use a gamepad. Hold either bumper to move faster. Use Camera options to change the vertical field of view, show the track and adjust the camera cones. Fixed screen size keeps distant cones readable.
+- Select a pose or scrub an ordered track. Snap orientation uses the recorded direction once. Follow orientation applies it at each pose. For a rig, select the lens to follow. Copy view captures the current camera and source selection.
+- Open Reference to see the source photo. Aligned projects it into the viewing direction and crops the overlap to fill the panel. A change in position can still shift nearby objects because the preview corrects rotation only.
+
 ## Extend the project
 
 - [Project](proto/spheredim/project/v1) defines resources, checkpoints, artifacts and graphs. Each node can have its own typed settings, executor and viewers. Use dependencies for data flow and links for relationships such as comparisons.
+- [Capture](proto/spheredim/capture/v1/poses.proto) defines a collection of camera poses. Add tracks to order the poses or specify fixed lens transforms once per rig. Ports and artifacts can describe the file format with `mediaType`, its meaning with `contentType` and collection members with `memberMediaTypes`.
 - [Compute](proto/spheredim/compute/v1) describes commands, environments and attempts. The CLI runs one explicitly selected node at a time. Use `graph@revision/node` to disambiguate a name. A downstream node can consume an earlier result by port. After multiple successful runs, pin an artifact in the graph to choose between them.
 - [Viewer](proto/spheredim/viewer/v1) defines layouts, optional panels and scene layers. The default workspace offers Graph and Activity. Nodes can add several views or none. Pin a panel to a checkpoint or let it follow the selection. Link the `modelCamera` channel on two model panels that use the same camera asset to keep a shared track position and heading.
 - [Browser components](viewer/src/index.ts) expose the project client, renderer, panel registry and message channels. Register an implementation by its versioned protobuf type. A custom interface can also replace the whole workspace.
@@ -37,7 +45,7 @@ The project directory stores a SQLite manifest and attempt receipts as binary pr
 
 Run trusted commands only. The native worker inherits its host's permissions. Each attempt has `inputs/`, `scratch/`, `outputs/` and `run.log`. Published files stay in `outputs/`. Copy the complete project when moving it. The separate `spheredim-worker` accepts one resolved job over stdin. The local CLI runs the same worker code directly. Dispatch across machines and environment provisioning are still external.
 
-The server reads one project. It supports byte ranges for large artifacts and log tails. The default listener is loopback. Anyone who can reach the listener can read the project's declared inputs, outputs and logs.
+Use `spheredim serve path/to/project --also path/to/second` to switch projects in the header. Repeat `--also` for more projects. Each project needs a distinct ID. The first project keeps the root URL. `/api/projects` lists the available projects and `/projects/<id>/` opens one directly. It supports byte ranges for large artifacts and log tails. The default listener is loopback. Anyone who can reach the listener can read the selected projects’ inputs, outputs, artifact locations and logs.
 
 ```sh
 go run build.go bundle field

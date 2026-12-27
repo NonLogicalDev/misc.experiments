@@ -13,7 +13,7 @@ import { defaultWorkspace } from "./defaultWorkspace";
 export default function App() {
   const { project, attempts, selection, setSelection, error } =
     useProjectSession();
-  const [inspectTab, setInspectTab] = useState<"overview" | "state" | "logs">(
+  const [inspectTab, setInspectTab] = useState<"overview" | "state">(
       "overview",
     ),
     [attemptId, setAttemptId] = useState(""),
@@ -41,7 +41,7 @@ export default function App() {
         : undefined;
   const nodeAttempts = useMemo(
     () =>
-      selection?.kind === "node"
+      selection?.kind === "node" && !checkpoint
         ? attempts.filter(
             (a) =>
               a.node_id === selection.id &&
@@ -92,7 +92,13 @@ export default function App() {
     selection?.kind === "node" ? node : checkpointNode(graphs, checkpoint);
   const layout = withNodeViewers(workspace ?? defaultWorkspace, owner);
   const checkpointList = (
-    <CheckpointList project={project} selection={selection} select={select} />
+    <CheckpointList
+      project={project}
+      selection={
+        checkpoint ? { kind: "checkpoint", id: checkpoint.id } : selection
+      }
+      select={select}
+    />
   );
   const inspector = (
     <Inspector
@@ -113,14 +119,6 @@ export default function App() {
   );
   return (
     <div className="app">
-      <header>
-        <div className="logo">
-          ◈ <b>SphereDim</b>
-        </div>
-        <div className="crumb">
-          <strong>{project?.title || project?.id || "Loading…"}</strong>
-        </div>
-      </header>
       {error && <div className="error">{error}</div>}
       {project ? (
         <Workspace

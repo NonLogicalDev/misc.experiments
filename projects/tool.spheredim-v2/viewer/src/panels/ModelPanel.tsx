@@ -1,9 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { CameraOptions, type ConeOptions } from "./CameraOptions";
+import { recordedDirection } from "../scene/orientation";
+import {
+  poseCollection,
+  type PoseSample,
+  type Path,
+} from "../scene/poseCollection";
+import { ModelActions } from "./ModelActions";
+import { useId, useEffect, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
+import { CircleHelp } from "lucide-react";
 import { checkpointFor, usePanelChannel, type PanelProps } from "../workspace";
 import { assetUrl } from "../client/api";
 import { cameraBytes } from "../scene/assets";
 import "./model.css";
+import "./model-navigation.css";
+import {
+  bindNavigation,
+  Flight,
+  hasTranslation,
+  type PadStatus,
+} from "../scene/navigation";
 
 // Keep only the last mesh transfer across tab switches. GPU buffers belong
 // to the panel and are disposed whenever it closes.
@@ -46,23 +62,133 @@ export function ModelPanel({ panel, context }: PanelProps) {
       ? (config.format as ModelFormat)
       : undefined;
   const id = checkpoint?.outputs?.[port];
-  const cameraId: string | undefined = config?.cameraArtifactId ??
+  const cameraId: string | undefined =
+    config?.cameraArtifactId ??
     (config?.cameraPort ? checkpoint?.outputs?.[config.cameraPort] : undefined);
+  const bookmarkKey =
+    cameraId || (checkpoint?.id ? `checkpoint:${checkpoint.id}` : undefined);
   const [count, setCount] = useState(0);
+  const [fov, setFov] = useState(50);
+  const changeFov = useRef<(degrees: number) => void>(() => {});
+  const [speed, setSpeed] = useState(1);
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+  const helpId = useId();
+  const [cones, setCones] = useState<ConeOptions>({ scale: 1, fixed: false });
+  const [posesVisible, setPosesVisible] = useState({
+    overview: true,
+    follow: false,
+  });
+  const [padStatus, setPadStatus] = useState<PadStatus>("waiting");
   const [bookmark, publish] = usePanelChannel<{
     artifact: string;
     index: number;
     follow: boolean;
+    trackId?: string;
+    trackStep?: number;
+    continuous?: boolean;
+    lens?: number;
     direction?: number[];
+    position?: number[];
     fov?: number;
   }>("modelCamera");
-  const selected = bookmark && bookmark.artifact === cameraId ? bookmark : undefined;
-  const index = selected && selected.index < count ? selected.index : 0;
-  const follow = selected?.follow ?? false;
-  const choose = (i: number, active: boolean) => {
-    if (cameraId) publish({ ...selected, artifact: cameraId, index: i, follow: active });
+  const selected =
+    bookmark && bookmark.artifact === bookmarkKey ? bookmark : undefined;
+  const [paths, setPaths] = useState<Path[]>([]);
+  const [trackVisible, setTrackVisible] = useState({
+    overview: true,
+    follow: false,
+  });
+  const path =
+    selected?.trackId === ""
+      ? undefined
+      : (paths.find((p) => p.id === selected?.trackId) ?? paths[0]);
+  const index =
+    selected && selected.index < count
+      ? selected.index
+      : (path?.indices[0] ?? 0);
+  const step =
+    path && path.indices[selected?.trackStep ?? -1] === index
+      ? selected!.trackStep!
+      : (path?.indices.indexOf(index) ?? -1);
+  const activePath = step >= 0 ? path : undefined;
+  const pathRef = useRef(activePath);
+  pathRef.current = activePath;
+  const updateOverlay = useRef<
+    (
+      path: number[] | undefined,
+      showPoses: boolean,
+      showTrack: boolean,
+      cones: ConeOptions,
+    ) => void
+  >(() => {});
+  const changePath = (id: string) => {
+    const next = paths.find((p) => p.id === id);
+    if (bookmarkKey)
+      publish({
+        ...selected,
+        artifact: bookmarkKey,
+        trackId: id,
+        index: next && !next.indices.includes(index) ? next.indices[0] : index,
+        trackStep: undefined,
+        follow: selected?.follow ?? false,
+      });
   };
+  const follow = selected?.follow ?? false;
+  const poseMode = follow ? "follow" : "overview";
+  const showPoses = posesVisible[poseMode];
+  const showTrack = !!activePath && trackVisible[poseMode];
+  const showPosesRef = useRef(showPoses);
+  showPosesRef.current = showPoses;
+  const overlayVisible = useRef(false);
+  overlayVisible.current = showPoses || showTrack;
+  const choose = (i: number, active: boolean, trackStep?: number) => {
+    if (bookmarkKey)
+      publish({
+        ...selected,
+        artifact: bookmarkKey,
+        index: i,
+        follow: active,
+        trackStep,
+        trackId: activePath?.id ?? "",
+      });
+  };
+  const exposeView = useRef<
+    () => {
+      position: number[];
+      quaternion_xyzw: number[];
+      up: number[];
+      fov_degrees: number;
+      aspect: number;
+      near: number;
+      far: number;
+      target: number[];
+      viewport: { width: number; height: number };
+      source_pose: { artifact: string; index: number } | null;
+    } | null
+  >(() => null);
+  const [samples, setSamples] = useState<PoseSample[]>([]);
+  const sample = samples[index];
+  const lensCount = sample?.cameraToWorld ? 1 : (sample?.lenses?.length ?? 0);
+  const lens = selected?.lens ?? 0,
+    continuous = selected?.continuous ?? false;
+  const snapPending = useRef(false);
+  const setTracking = (
+    options: { continuous?: boolean; lens?: number },
+    activate = false,
+  ) => {
+    if (bookmarkKey)
+      publish({
+        ...selected,
+        artifact: bookmarkKey,
+        index,
+        follow: follow || activate,
+        ...options,
+      });
+  };
+  const selectOverlay = useRef<(index: number | null) => void>(() => {});
   const saveView = useRef<() => void>(() => {});
+  const resetView = useRef<() => void>(() => {});
   const restore = useRef(selected);
   restore.current = selected;
   const navigate = useRef<(index: number | null) => void>(() => {});
@@ -72,6 +198,10 @@ export function ModelPanel({ panel, context }: PanelProps) {
   const upRef = useRef(up);
   upRef.current = up;
   const updateUp = useRef<(up: "Z" | "Y") => void>(() => {});
+  const ordered =
+    context.project.artifacts?.find((a) => a.id === cameraId)?.contentType ===
+    "application/vnd.spheredim.track+json";
+  const trackConfig = JSON.stringify(config?.tracks ?? []);
   const url = useMemo(() => (id ? assetUrl(id) : ""), [id]);
 
   useEffect(() => {
@@ -81,12 +211,15 @@ export function ModelPanel({ panel, context }: PanelProps) {
     let dispose = () => {};
     const abort = new AbortController();
     setCount(0);
+    setSamples([]);
+    setPaths([]);
 
     setStatus("Loading model…");
     async function load() {
       const THREE = await import("three");
-      const { OrbitControls } =
-        await import("three/examples/jsm/controls/OrbitControls.js");
+      const { OrbitControls } = await import(
+        "three/examples/jsm/controls/OrbitControls.js"
+      );
       if (disposed) return;
       const renderer = new THREE.WebGLRenderer({
         antialias: format === "mesh-ply",
@@ -104,11 +237,35 @@ export function ModelPanel({ panel, context }: PanelProps) {
       const controls = new OrbitControls(camera, renderer.domElement);
       let anchor: THREE.Vector3 | undefined;
       const forward = new THREE.Vector3();
+      let restoredFreeView = false;
+      let overlay: import("../scene/PoseOverlay").PoseOverlay | undefined;
+      exposeView.current = () => ({
+        position: camera.position.toArray(),
+        quaternion_xyzw: camera.quaternion.toArray(),
+        up: camera.up.toArray(),
+        fov_degrees: camera.fov,
+        aspect: camera.aspect,
+        near: camera.near,
+        far: camera.far,
+        target: controls.target.toArray(),
+        viewport: { width: el!.clientWidth, height: el!.clientHeight },
+        source_pose:
+          anchor && cameraId
+            ? { artifact: cameraId, index: restore.current?.index ?? 0 }
+            : null,
+      });
       saveView.current = () => {
+        if (!bookmarkKey) return;
         const previous = restore.current;
-        if (anchor && previous?.follow) {
-          publish({ ...previous, direction: camera.getWorldDirection(forward).toArray(), fov: camera.fov });
-        }
+        publish({
+          ...previous,
+          artifact: bookmarkKey,
+          index: previous?.index ?? 0,
+          follow: !!anchor && !!previous?.follow,
+          position: camera.position.toArray(),
+          direction: camera.getWorldDirection(forward).toArray(),
+          fov: camera.fov,
+        });
       };
       const save = () => saveView.current();
       controls.addEventListener("end", save);
@@ -128,10 +285,12 @@ export function ModelPanel({ panel, context }: PanelProps) {
           frame = requestAnimationFrame(() => {
             frame = 0;
             renderer.render(scene, camera);
+            if (overlayVisible.current) overlay?.render(renderer, camera);
           });
       };
       const fit = () => {
-        if (!boundingBox || boundingBox.isEmpty() || anchor) return;
+        if (!boundingBox || boundingBox.isEmpty() || anchor || restoredFreeView)
+          return;
         const center = boundingBox.getCenter(new THREE.Vector3());
         const radius = Math.max(
           boundingBox.getSize(new THREE.Vector3()).length() * 0.5,
@@ -150,18 +309,70 @@ export function ModelPanel({ panel, context }: PanelProps) {
         controls.update();
         invalidate();
       };
+      const applyFov = (degrees: number) => {
+        camera.fov = THREE.MathUtils.clamp(degrees, 15, 110);
+        camera.updateProjectionMatrix();
+        setFov(camera.fov);
+        invalidate();
+      };
+      changeFov.current = (degrees) => {
+        applyFov(degrees);
+        save();
+      };
+      applyFov(50);
+      resetView.current = () => {
+        anchor = undefined;
+        restoredFreeView = false;
+        controls.enablePan = controls.enableZoom = true;
+        controls.rotateSpeed = 1;
+        applyFov(50);
+        if (bookmarkKey)
+          publish({
+            artifact: bookmarkKey,
+            index: restore.current?.index ?? 0,
+            follow: false,
+            trackId: restore.current?.trackId,
+            trackStep: restore.current?.trackStep,
+            continuous: restore.current?.continuous,
+            lens: restore.current?.lens,
+          });
+        fit();
+      };
       updateUp.current = (axis) => {
         camera.up.set(0, axis === "Y" ? 1 : 0, axis === "Z" ? 1 : 0);
         fit();
       };
       controls.addEventListener("change", invalidate);
+      const flight = new Flight();
+      const navigation = bindNavigation(
+        el!.parentElement!,
+        (input, dt) => {
+          if (anchor && hasTranslation(input)) {
+            anchor = undefined;
+            controls.enablePan = controls.enableZoom = true;
+            controls.rotateSpeed = 1;
+            if (bookmarkKey)
+              publish({
+                ...restore.current,
+                artifact: bookmarkKey,
+                index: restore.current?.index ?? 0,
+                follow: false,
+              });
+          }
+          if (hasTranslation(input)) restoredFreeView = true;
+          flight.advance(camera, controls.target, input, dt, speedRef.current);
+          camera.lookAt(controls.target);
+          controls.update();
+          invalidate();
+        },
+        () => saveView.current(),
+        setPadStatus,
+      );
+
       const zoom = (event: WheelEvent) => {
         if (!anchor) return;
         event.preventDefault();
-        camera.fov = THREE.MathUtils.clamp(camera.fov + event.deltaY * 0.045, 15, 110);
-        camera.updateProjectionMatrix();
-        invalidate();
-        save();
+        changeFov.current(camera.fov + event.deltaY * 0.045);
       };
       renderer.domElement.addEventListener("wheel", zoom, { passive: false });
       const resize = () => {
@@ -173,6 +384,29 @@ export function ModelPanel({ panel, context }: PanelProps) {
         camera.updateProjectionMatrix();
         invalidate();
       };
+      let clickStart: { x: number; y: number } | undefined;
+      const pointerDown = (event: PointerEvent) => {
+        clickStart = { x: event.clientX, y: event.clientY };
+      };
+      const pointerUp = (event: PointerEvent) => {
+        if (
+          clickStart &&
+          Math.hypot(
+            event.clientX - clickStart.x,
+            event.clientY - clickStart.y,
+          ) < 4 &&
+          showPosesRef.current
+        )
+          overlay?.pick(event, renderer.domElement, camera);
+        clickStart = undefined;
+      };
+      renderer.domElement.addEventListener("pointerdown", pointerDown);
+      renderer.domElement.addEventListener("pointerup", pointerUp);
+
+      selectOverlay.current = (i) => {
+        overlay?.setSelected(i);
+        invalidate();
+      };
       const observer = new ResizeObserver(resize);
       observer.observe(el!);
       window.addEventListener("resize", resize);
@@ -181,6 +415,10 @@ export function ModelPanel({ panel, context }: PanelProps) {
         cancelAnimationFrame(frame);
         observer.disconnect();
         window.removeEventListener("resize", resize);
+        navigation();
+        renderer.domElement.removeEventListener("pointerdown", pointerDown);
+        renderer.domElement.removeEventListener("pointerup", pointerUp);
+        overlay?.dispose();
         controls.removeEventListener("change", invalidate);
         renderer.domElement.removeEventListener("wheel", zoom);
         controls.removeEventListener("end", save);
@@ -198,7 +436,8 @@ export function ModelPanel({ panel, context }: PanelProps) {
           if (disposed) return;
           const hasFaces = plyHasFaces(bytes);
           const { coloredTriangles } = await import("./ply");
-          const geometry = coloredTriangles(bytes) ?? new PLYLoader().parse(bytes);
+          const geometry =
+            coloredTriangles(bytes) ?? new PLYLoader().parse(bytes);
           if (disposed) {
             geometry.dispose();
             return;
@@ -233,8 +472,13 @@ export function ModelPanel({ panel, context }: PanelProps) {
             };
           }
         } else {
-          const { SplatMesh, SparkRenderer, PagedSplats, SplatFileType, unpackSplat } =
-            await import("@sparkjsdev/spark");
+          const {
+            SplatMesh,
+            SparkRenderer,
+            PagedSplats,
+            SplatFileType,
+            unpackSplat,
+          } = await import("@sparkjsdev/spark");
           if (disposed) return;
           const spark = new SparkRenderer({
             renderer,
@@ -247,7 +491,12 @@ export function ModelPanel({ panel, context }: PanelProps) {
           class FramedPages extends PagedSplats {
             override async fetchDecodeChunk(chunk: number) {
               const page = await super.fetchDecodeChunk(chunk);
-              if (!disposed && !boundingBox && chunk === 0 && "packedArray" in page) {
+              if (
+                !disposed &&
+                !boundingBox &&
+                chunk === 0 &&
+                "packedArray" in page
+              ) {
                 const axes: number[][] = [[], [], []];
                 for (let i = 0; i < page.numSplats; i += 16) {
                   const { center } = unpackSplat(page.packedArray, i);
@@ -256,11 +505,15 @@ export function ModelPanel({ panel, context }: PanelProps) {
                   axes[2].push(center.z);
                 }
                 for (const axis of axes) axis.sort((a, b) => a - b);
-                const percentile = (p: number) => new THREE.Vector3().fromArray(
-                  axes.map((axis) => axis[Math.floor(p * axis.length)]),
-                );
+                const percentile = (p: number) =>
+                  new THREE.Vector3().fromArray(
+                    axes.map((axis) => axis[Math.floor(p * axis.length)]),
+                  );
                 if (page.numSplats) {
-                  boundingBox = new THREE.Box3(percentile(0.05), percentile(0.95));
+                  boundingBox = new THREE.Box3(
+                    percentile(0.05),
+                    percentile(0.95),
+                  );
                   fit();
                   setStatus("");
                 }
@@ -305,45 +558,132 @@ export function ModelPanel({ panel, context }: PanelProps) {
         }
         if (model) scene.add(model);
         fit();
+        const previous = restore.current;
+        if (
+          previous?.position?.length === 3 &&
+          previous.direction?.length === 3 &&
+          !previous.follow &&
+          [...previous.position, ...previous.direction].every(Number.isFinite)
+        ) {
+          restoredFreeView = true;
+          camera.position.fromArray(previous.position);
+          forward.fromArray(previous.direction).normalize();
+          controls.target.copy(camera.position).add(forward);
+          applyFov(previous.fov ?? 50);
+          controls.update();
+        }
         invalidate();
         if (!disposed && boundingBox) setStatus("");
         if (cameraId && !disposed) {
           const bytes = await cameraBytes(cameraId);
           if (disposed) return;
-          const { positions, cameraPoses } = JSON.parse(new TextDecoder().decode(bytes));
-          if (!Array.isArray(positions) || !positions.every((v) =>
-            Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)
-          )) throw Error("Expected a list of camera positions");
+          const poses = poseCollection(
+            JSON.parse(new TextDecoder().decode(bytes)),
+            JSON.parse(trackConfig),
+            ordered,
+          );
+          const { positions, cameraPoses, paths } = poses;
+          setPaths(paths);
+          const live = exposeView.current;
+          exposeView.current = () => {
+            const view = live();
+            const sample = cameraPoses?.[restore.current?.index ?? 0];
+            return view
+              ? {
+                  ...view,
+                  pose_id: sample?.id,
+                  rig_id: sample?.rigId,
+                  camera_id:
+                    sample?.lensModels?.[restore.current?.lens ?? 0]?.id,
+                  track_id: pathRef.current?.id,
+                  timestamp_seconds: sample?.timeSeconds,
+                  follow_orientation: restore.current?.continuous ?? false,
+                  lens: sample?.lenses
+                    ? (restore.current?.lens ?? 0)
+                    : undefined,
+                  source_frame: sample?.sourceFrame,
+                  source_name: sample?.name,
+                }
+              : null;
+          };
+          const { PoseOverlay } = await import("../scene/PoseOverlay");
+          if (disposed) return;
+          overlay = new PoseOverlay(poses, (i) => {
+            if (bookmarkKey)
+              publish({
+                ...restore.current,
+                artifact: bookmarkKey,
+                index: i,
+                trackStep: undefined,
+                trackId: pathRef.current?.indices.includes(i)
+                  ? pathRef.current.id
+                  : "",
+                follow: true,
+              });
+          });
+          let currentTrack: number[] | undefined;
+          updateOverlay.current = (track, posesVisible, lineVisible, cones) => {
+            if (currentTrack !== track) {
+              overlay?.setTrack(track);
+              currentTrack = track;
+            }
+            overlay?.setTrackVisible(lineVisible);
+            overlay?.setPosesVisible(posesVisible);
+            overlay?.setConeSize(cones.scale, cones.fixed);
+            invalidate();
+          };
+          overlay.setSelected(restore.current?.index ?? null);
+          setSamples(cameraPoses ?? []);
+          invalidate();
           navigate.current = (i) => {
             const entering = !anchor;
             controls.enablePan = controls.enableZoom = i === null;
             controls.rotateSpeed = i === null ? 1 : -0.45;
             if (i === null) {
               anchor = undefined;
-              camera.fov = 50;
-              fit();
               return;
             }
             anchor = new THREE.Vector3().fromArray(positions[i]);
             camera.getWorldDirection(forward);
             if (entering) {
-              const pose = cameraPoses?.[i]?.cameraToWorld;
+              const pose = recordedDirection(cameraPoses?.[i]);
               if (restore.current?.direction) {
                 forward.fromArray(restore.current.direction);
-              } else if (pose) {
-                forward.set(pose[0][2], pose[1][2], pose[2][2]).normalize();
-              } else {
+              } else if (pose && cameraPoses[i]?.cameraToWorld) {
+                forward.fromArray(pose);
+              } else if (pathRef.current) {
+                const order = pathRef.current.indices,
+                  k = order.indexOf(i);
+                const next =
+                  positions[order[Math.min(k + 1, order.length - 1)]];
+                const prev = positions[order[Math.max(k - 1, 0)]];
+                const travel = new THREE.Vector3()
+                  .fromArray(next)
+                  .sub(new THREE.Vector3().fromArray(prev))
+                  .projectOnPlane(camera.up);
+                if (travel.lengthSq() > 1e-10) forward.copy(travel);
                 forward.projectOnPlane(camera.up).normalize();
               }
-              camera.fov = restore.current?.fov ?? 70;
               camera.near = 0.01;
-              camera.updateProjectionMatrix();
+              applyFov(restore.current?.fov ?? 70);
+            }
+            const snap = restore.current?.continuous || snapPending.current;
+            snapPending.current = false;
+            const direction =
+              snap &&
+              recordedDirection(cameraPoses?.[i], restore.current?.lens);
+            if (direction) {
+              forward.fromArray(direction);
+              const physical =
+                cameraPoses[i]?.lenses?.[restore.current?.lens ?? 0];
+              if (physical && physical.every((row) => Number.isFinite(row[3])))
+                anchor.set(physical[0][3], physical[1][3], physical[2][3]);
             }
             camera.position.copy(anchor);
             controls.target.copy(anchor).add(forward);
             controls.update();
             invalidate();
-            if (entering && !restore.current?.direction) save();
+            if (direction || (entering && !restore.current?.direction)) save();
           };
           setCount(positions.length);
         }
@@ -358,16 +698,28 @@ export function ModelPanel({ panel, context }: PanelProps) {
     return () => {
       disposed = true;
       abort.abort();
+      changeFov.current = () => {};
       updateUp.current = () => {};
       navigate.current = () => {};
-      saveView.current = () => {};
       dispose();
+      saveView.current = () => {};
+      resetView.current = () => {};
+      exposeView.current = () => null;
+
+      updateOverlay.current = () => {};
+      selectOverlay.current = () => {};
     };
-  }, [url, format, cameraId, publish]);
+  }, [url, format, cameraId, publish, trackConfig, ordered]);
   useEffect(() => {
     if (count) navigate.current(follow ? index : null);
-  }, [count, index, follow]);
+  }, [count, index, follow, continuous, lens]);
 
+  useEffect(() => {
+    selectOverlay.current(count ? index : null);
+  }, [count, index]);
+  useEffect(() => {
+    updateOverlay.current(activePath?.indices, showPoses, showTrack, cones);
+  }, [activePath, showPoses, showTrack, cones, count]);
   useEffect(() => {
     updateUp.current(up);
   }, [up, url, format]);
@@ -382,23 +734,150 @@ export function ModelPanel({ panel, context }: PanelProps) {
       <div className="model-message">No model artifact for port “{port}”.</div>
     );
   return (
-    <div className="model-panel">
+    <div
+      className="model-panel"
+      tabIndex={0}
+      onPointerDownCapture={(event) => {
+        if (event.target instanceof HTMLCanvasElement)
+          event.currentTarget.focus({ preventScroll: true });
+      }}
+    >
       <div className="model-canvas" ref={mount} />
-      <div className="model-tools" style={count ? { right: 12 } : undefined}>
-        {count > 0 ? <>
-          <button aria-pressed={!follow} onClick={() => {
-            choose(index, false);
-          }}>Overview</button>
-          <button aria-pressed={follow} onClick={() => {
-            choose(index, true);
-          }}>Follow track</button>
-          <input type="range" aria-label="Camera position" min={0} max={count - 1}
-            value={index} onChange={(event) => {
-              const i = event.currentTarget.valueAsNumber;
-              choose(i, true);
-            }} />
-          <output>{index + 1} / {count}</output>
-        </> : <span>Drag to orbit · scroll to zoom</span>}
+      <ModelActions
+        project={context.project.id}
+        checkpoint={checkpoint?.id}
+        artifact={id}
+        port={port}
+        format={format}
+        cameraId={count ? cameraId : undefined}
+        index={index}
+        follow={follow}
+        read={() => exposeView.current()}
+      />
+      <div className="model-tools">
+        <button aria-pressed={!follow} onClick={() => resetView.current()}>
+          Overview
+        </button>
+        {count > 0 && (
+          <button
+            aria-pressed={follow}
+            onClick={() => {
+              choose(index, true);
+            }}
+          >
+            {activePath ? "Follow track" : "View pose"}
+          </button>
+        )}
+        <CameraOptions
+          fov={fov}
+          defaultFov={follow ? 70 : 50}
+          setFov={(value) => changeFov.current(value)}
+          cones={cones}
+          setCones={setCones}
+          showTrack={activePath ? showTrack : undefined}
+          setShowTrack={(value) =>
+            setTrackVisible({ ...trackVisible, [poseMode]: value })
+          }
+          showPoses={count ? showPoses : undefined}
+          setShowPoses={(value) =>
+            setPosesVisible({ ...posesVisible, [poseMode]: value })
+          }
+          lensNames={sample?.lensModels?.map((m) => m.title || m.id || "")}
+          lensCount={lensCount}
+          lens={lens}
+          setLens={(value) => setTracking({ lens: value })}
+          hasDirection={!!recordedDirection(sample, lens)}
+          continuous={continuous}
+          setContinuous={(value) => setTracking({ continuous: value }, value)}
+          snap={() => {
+            snapPending.current = true;
+            if (follow) navigate.current(index);
+            else choose(index, true);
+          }}
+        />
+        {count > 0 ? (
+          <div className="model-timeline">
+            {paths.length > 0 && (
+              <select
+                aria-label="Camera source"
+                value={activePath?.id ?? ""}
+                onChange={(e) => changePath(e.target.value)}
+              >
+                {paths.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+                <option value="">All poses</option>
+              </select>
+            )}
+            {activePath ? (
+              <input
+                type="range"
+                aria-label="Camera position"
+                min={0}
+                max={activePath.indices.length - 1}
+                value={step}
+                onChange={(e) => {
+                  const k = e.target.valueAsNumber;
+                  choose(activePath.indices[k], true, k);
+                }}
+              />
+            ) : (
+              <select
+                className="model-pose"
+                aria-label="Camera pose"
+                value={index}
+                onChange={(e) => choose(Number(e.target.value), true)}
+              >
+                {Array.from({ length: count }, (_, i) => (
+                  <option key={i} value={i}>
+                    {samples[i]?.name || samples[i]?.id || "Pose " + (i + 1)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <output>
+              {activePath ? step + 1 : index + 1} /{" "}
+              {activePath ? activePath.indices.length : count}
+              {sample?.timeSeconds != null &&
+                " · " + sample.timeSeconds.toFixed(2) + " s"}
+            </output>
+          </div>
+        ) : (
+          <span>Drag to orbit · scroll to zoom</span>
+        )}
+        <label className="model-speed">
+          Speed{" "}
+          <input
+            aria-label="Movement speed"
+            type="range"
+            min="0.1"
+            max="10"
+            step="0.1"
+            value={speed}
+            onChange={(e) => setSpeed(e.currentTarget.valueAsNumber)}
+          />
+          <output>{speed.toFixed(1)}×</output>
+        </label>
+        <button
+          type="button"
+          className="model-navigation-help"
+          popoverTarget={helpId}
+          aria-label={`Navigation help. Gamepad ${padStatus}`}
+          title={`WASD move; Q up; E down; Shift boost. Gamepad: left stick moves, right stick looks, triggers move vertically, either bumper boosts. Controller: ${padStatus}.`}
+        >
+          <CircleHelp size={15} aria-hidden="true" />
+        </button>
+        <div id={helpId} popover="auto" className="model-help">
+          <strong>Move around</strong>
+          <p>W A S D to move · Q up · E down · Shift to boost</p>
+          <p>
+            Left stick to move · Right stick to look · Triggers for height ·
+            Either bumper to boost
+          </p>
+          <small>Gamepad · {padStatus}</small>
+        </div>
         <label>
           Up{" "}
           <select

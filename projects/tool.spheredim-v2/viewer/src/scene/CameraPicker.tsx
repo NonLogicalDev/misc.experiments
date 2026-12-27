@@ -1,3 +1,4 @@
+import { poseCollection } from "./poseCollection";
 import { useEffect, useState } from "react";
 import type { Checkpoint } from "../model/types";
 import { useCameraSelection } from "./useCameraSelection";
@@ -25,12 +26,14 @@ export function CameraControls({ layers, selection, send }: Controls) {
     const abort = new AbortController();
     setError("");
     cameraBytes(artifact)
-      .then((bytes) => JSON.parse(new TextDecoder().decode(bytes)))
+      .then((bytes) =>
+        poseCollection(JSON.parse(new TextDecoder().decode(bytes))),
+      )
       .then(({ positions, cameraPoses }) => {
         const labels = positions.map((_: unknown, i: number) => {
           const camera = cameraPoses?.[i];
           if (connected && Number.isFinite(camera?.timeSeconds))
-            return camera.timeSeconds.toFixed(2) + " s";
+            return camera.timeSeconds!.toFixed(2) + " s";
           return (
             camera?.name ||
             camera?.id ||

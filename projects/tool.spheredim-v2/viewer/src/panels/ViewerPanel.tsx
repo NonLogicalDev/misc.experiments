@@ -1,3 +1,4 @@
+import { projectBase } from "../client/api";
 import { checkpointFor, type PanelProps } from "../workspace";
 
 export function ViewerPanel({ panel, context }: PanelProps) {
@@ -6,7 +7,7 @@ export function ViewerPanel({ panel, context }: PanelProps) {
   if (typeof name !== "string" || !name || name === "." || name === "..")
     return <div className="empty">Missing viewer name</div>;
   const checkpoint = checkpointFor(panel, context);
-  const path = "/viewers/" + encodeURIComponent(name) + "/";
+  const path = projectBase + "/viewers/" + encodeURIComponent(name) + "/";
   const query = new URLSearchParams();
   if (checkpoint) query.set("checkpoint", checkpoint.id);
   const selected = context.selection;

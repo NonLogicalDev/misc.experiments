@@ -1,6 +1,23 @@
-import { assetUrl } from "../client/api";
+import { typeLabel, mediaColor } from "../graph/media";
+import type { Media } from "../model/types";
+import { ArtifactButton } from "../panels/ArtifactPanel";
 import React from "react";
+import { ArtifactLocation } from "./ArtifactLocation";
 import type { Project } from "../model/types";
+export function MediaLabel({ info }: { info?: Media }) {
+  const title = typeLabel(info);
+  if (!title) return null;
+  return (
+    <span
+      className="media-label"
+      style={{ "--media": mediaColor(info) } as React.CSSProperties}
+      title={title}
+    >
+      {info?.contentType || info?.mediaType}
+      {!!info?.memberMediaTypes?.length && " · collection"}
+    </span>
+  );
+}
 export function ArtifactBinding({
   port,
   id,
@@ -13,17 +30,9 @@ export function ArtifactBinding({
   const artifact = project?.artifacts?.find((a) => a.id === id);
   return (
     <div className="binding">
-      <strong>{port}</strong>
-      <div>
-        <a href={assetUrl(id)}>{id} ↗</a>
-      </div>
-      {artifact?.locations?.length ? (
-        artifact.locations.map((location) => (
-          <code key={location}>{location}</code>
-        ))
-      ) : (
-        <span className="binding-muted">No location recorded</span>
-      )}
+      <ArtifactButton port={port} id={id} />
+      <MediaLabel info={artifact} />
+      <ArtifactLocation id={id} fallbackLocations={artifact?.locations} />
     </div>
   );
 }

@@ -170,7 +170,9 @@ func Run(ctx context.Context, job Job, dir string) (int, error) {
 		}
 	}
 	cmd := exec.CommandContext(ctx, job.Argv[0], job.Argv[1:]...)
-	cmd.Dir, cmd.Stderr, cmd.Stdout = dir, log, log
+	// Sharing one writer makes os/exec serialize the two streams.
+	lines := NewLogWriter(log)
+	cmd.Dir, cmd.Stderr, cmd.Stdout = dir, lines, lines
 	if job.Stdout != "" {
 		out, err := create(filepath.Join(outputs, job.Stdout), 0600)
 		if err != nil {
@@ -179,7 +181,11 @@ func Run(ctx context.Context, job Job, dir string) (int, error) {
 		defer out.Close()
 		cmd.Stdout = out
 	}
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	if finishErr := lines.finish(); finishErr != nil {
+		return -1, errors.Join(err, finishErr)
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return -1, ctx.Err()
 		}

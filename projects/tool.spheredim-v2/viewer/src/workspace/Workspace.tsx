@@ -1,3 +1,6 @@
+import { ProjectPicker } from "./ProjectPicker";
+import { LogDrawer } from "../panels/LogDrawer";
+import { Workflow, Activity, Box, Orbit, File, PanelRight } from "lucide-react";
 import React, { useMemo, useState } from "react";
 import { canonicalType } from "../model/registry";
 import {
@@ -74,6 +77,28 @@ function Layout({
   }
   return <div className="empty">Empty workspace layout.</div>;
 }
+function kind(layout?: LayoutSpec) {
+  return canonicalType(layout?.panel?.component?.typedConfig?.["@type"])
+    ?.split(".")
+    .pop();
+}
+function tabIcon(layout?: LayoutSpec): typeof Box {
+  if (layout?.split) return tabIcon(layout.split.first);
+  switch (kind(layout)) {
+    case "GraphPanel":
+    case "CheckpointList":
+      return Workflow;
+    case "ActivityPanel":
+      return Activity;
+    case "ModelPanel":
+      return layout?.panel?.component?.typedConfig?.format === "mesh-ply"
+        ? Box
+        : Orbit;
+    default:
+      return File;
+  }
+}
+
 export function Workspace({
   workspace,
   context,
@@ -94,36 +119,73 @@ export function Workspace({
     ),
   );
   const index = Math.min(active, Math.max(0, tabs.length - 1));
+  const [inspecting, setInspecting] = useState(
+    () => typeof window === "undefined" || window.innerWidth >= 690,
+  );
+  const root = tabs[index]?.root;
+  // Fold the original three-panel graph's checkpoint rail into its toolbar.
+  const canvas =
+    kind(root?.split?.first) === "CheckpointList" &&
+    kind(root?.split?.second?.split?.first) === "GraphPanel"
+      ? root!.split!.second
+      : root;
+  const graph =
+    kind(canvas?.split?.first) === "GraphPanel" &&
+    kind(canvas?.split?.second) === "Inspector";
+  const displayed = graph && !inspecting ? canvas?.split?.first : canvas;
+  const pinned = root?.panel?.checkpointId;
+  const job = pinned
+    ? context.attempts.find((a) => a.checkpoint_id === pinned)
+    : context.selectedAttempt;
   return (
     <WorkspaceProvider value={context}>
       <div className="workspace">
-        {tabs.length > 1 && (
-          <div
-            className="workspace-tabs"
-            role="group"
-            aria-label="Project views"
-          >
-            {tabs.map((tab, i) => (
-              <React.Fragment key={i}>
-                {i > 0 && (tabs[i - 1].group ?? "") !== (tab.group ?? "") && (
-                  <span role="separator" aria-orientation="vertical" />
-                )}
-                <button
-                  aria-pressed={index === i}
-                  className={index === i ? "active" : ""}
-                  onClick={() => setActive(i)}
-                >
-                  {tab.title || `Tab ${i + 1}`}
-                </button>
-              </React.Fragment>
-            ))}
-          </div>
-        )}
-        <div className="workspace-content">
+        <header className="project-header">
+          <ProjectPicker project={context.project} />
+          {tabs.length > 1 && (
+            <div
+              className="workspace-tabs"
+              role="group"
+              aria-label="Project views"
+            >
+              {tabs.map((tab, i) => {
+                const Icon = tabIcon(tab.root);
+                return (
+                  <React.Fragment key={i}>
+                    {i > 0 &&
+                      (tabs[i - 1].group ?? "") !== (tab.group ?? "") && (
+                        <span role="separator" aria-orientation="vertical" />
+                      )}
+                    <button
+                      aria-pressed={index === i}
+                      className={index === i ? "active" : ""}
+                      onClick={() => setActive(i)}
+                    >
+                      <Icon size={14} />
+                      {tab.title || `Tab ${i + 1}`}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          )}
+          {graph && (
+            <button
+              className="inspector-toggle"
+              aria-label="Inspector"
+              title="Toggle inspector"
+              aria-pressed={inspecting}
+              onClick={() => setInspecting(!inspecting)}
+            >
+              <PanelRight size={15} />
+            </button>
+          )}
+        </header>
+        <div className={"workspace-content" + (graph ? " graph-layout" : "")}>
           {tabs.length ? (
             <Layout
               key={index}
-              layout={tabs[index].root}
+              layout={displayed}
               context={context}
               bus={bus}
               path={`tab.${index}`}
@@ -132,6 +194,9 @@ export function Workspace({
             <div className="empty">Workspace has no tabs.</div>
           )}
         </div>
+        {kind(root) !== "ActivityPanel" && (
+          <LogDrawer job={job} context={context} />
+        )}
       </div>
     </WorkspaceProvider>
   );

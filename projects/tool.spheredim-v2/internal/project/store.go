@@ -25,6 +25,21 @@ func JSON(root string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, r := range p.Resources {
+		config := r.GetContent().GetTypedConfig()
+		g := new(proto_project_v1.Graph)
+		if !config.MessageIs(g) {
+			continue
+		}
+		if err := config.UnmarshalTo(g); err != nil {
+			return nil, err
+		}
+		InheritMediaTypes(p, g)
+		config.Value, err = binaryProto.Marshal(g)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return projection.Marshal(p)
 }
 

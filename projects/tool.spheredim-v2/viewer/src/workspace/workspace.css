@@ -5,38 +5,236 @@
   min-width: 0;
   flex-direction: column;
 }
-.workspace-tabs {
+.project-header,
+.project-picker,
+.logo,
+.workspace-tabs,
+.workspace-tabs button,
+.graph-options,
+.checkpoint-picker,
+.file-heading,
+.file-heading a,
+.file-button {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px 10px;
-  overflow-x: auto;
+  gap: 6px;
+}
+.project-header {
   flex: none;
-  white-space: nowrap;
-  border-bottom: 1px solid #273440;
-  background: #101820;
+  min-width: 0;
+  height: 36px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.project-picker {
+  margin: 0 4px 0 9px;
+  gap: 10px;
+  flex: none;
+}
+.logo {
+  color: var(--accent);
+  font-size: 13px;
+  letter-spacing: -0.35px;
+}
+.logo b {
+  color: #f0f5fb;
+}
+.project-picker label {
+  position: relative;
+  border-left: 1px solid #35404d;
+}
+.project-picker select {
+  font-weight: 550;
+  background: transparent;
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  padding: 4px 22px 4px 10px;
+  max-width: 22vw;
+  opacity: 1;
+  text-overflow: ellipsis;
+}
+.project-picker label:hover {
+  background: var(--hover);
+}
+.project-picker label svg {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.workspace-tabs {
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  gap: 0;
 }
 .workspace-tabs button {
-  border: 0;
-  background: transparent;
-  color: #9aabbc;
-  padding: 7px 12px;
-  border-radius: 5px;
-}
-.workspace-tabs [role="separator"] {
-  flex: none;
-  width: 1px;
-  height: 17px;
-  background: #394854;
-  margin: 0 7px;
-}
-.workspace-tabs button:hover {
-  color: #fff;
-  background: #202a36;
+  height: 100%;
+  white-space: nowrap;
+  color: #abb9c7;
+  padding: 0 10px;
+  font-weight: 500;
 }
 .workspace-tabs button.active {
-  background: #2a3042;
-  color: #f1eaff;
+  box-shadow: inset 0 -2px var(--accent);
+  background: #232939;
+  color: #eee9ff;
+}
+.workspace-tabs button.active svg,
+.inspector-toggle[aria-pressed="true"] {
+  color: var(--accent);
+}
+.workspace-tabs [role="separator"] {
+  height: 14px;
+  width: 1px;
+  flex: none;
+  background: #384350;
+  margin: 0 4px;
+}
+.inspector-toggle {
+  padding: 5px 10px;
+}
+.graph-options {
+  border-bottom: 1px solid var(--line);
+  padding: 3px 6px;
+  background: #111922;
+  justify-content: space-between;
+  min-height: 31px;
+}
+.graph-options select,
+.checkpoint-picker select {
+  margin: 0;
+  min-width: 0;
+  align-self: center;
+  font-size: 11.5px;
+}
+.checkpoint-picker {
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 0;
+}
+.checkpoint-picker select {
+  color: #e1e7ed;
+}
+.graph-layout > .workspace-split > div:first-child {
+  flex: 1 1 0 !important;
+}
+.graph-layout > .workspace-split > div:nth-child(2) {
+  flex: 0 0 clamp(246px, 23vw, 340px) !important;
+}
+.workspace-artifact {
+  width: 100%;
+  overflow: auto;
+  padding: 10px;
+}
+.workspace-artifact code {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.workspace-artifact img {
+  display: block;
+  max-height: 70vh;
+  object-fit: contain;
+  margin: 10px auto;
+}
+.workspace-artifact pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  line-height: 1.5;
+  font-size: 11px;
+}
+.file-heading {
+  margin-bottom: 6px;
+  gap: 12px;
+}
+.file-heading strong {
+  font-size: 14px;
+}
+.file-heading a {
+  margin-left: auto;
+  text-decoration: none;
+  color: var(--accent);
+}
+.file-heading a:hover {
+  text-decoration: underline;
+}
+.file-button {
+  color: var(--accent);
+  padding: 2px 0;
+}
+.file-dialog {
+  position: fixed;
+  background: #121b24;
+  color: inherit;
+  border: 1px solid #455768;
+  border-radius: 6px;
+  padding: 0;
+  width: min(720px, 95vw);
+  max-height: 85dvh;
+  box-shadow: 0 16px 56px #0007;
+  text-align: left;
+  font-size: 12px;
+}
+.file-dialog::backdrop {
+  background: #05090d90;
+}
+.file-dialog .file-heading {
+  margin-right: 32px;
+}
+.close-file {
+  position: absolute;
+  right: 6px;
+  top: 8px;
+  padding: 3px;
+}
+@media (max-width: 880px) {
+  .logo b {
+    display: none;
+  }
+  .project-picker {
+    gap: 5px;
+  }
+  .workspace-tabs button {
+    padding: 0 7px;
+  }
+}
+@media (max-width: 720px) {
+  .project-header {
+    height: auto;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0;
+  }
+  .project-picker {
+    height: 29px;
+  }
+  .project-picker select {
+    max-width: 78vw;
+  }
+  .workspace-tabs {
+    grid-row: 2;
+    grid-column: 1/-1;
+    height: 30px;
+  }
+  .inspector-toggle {
+    grid-area: 1/2;
+  }
+  .graph-layout > .workspace-split.horizontal {
+    flex-direction: column;
+  }
+  .graph-layout > .workspace-split > div:nth-child(2) {
+    flex: 0 0 36% !important;
+  }
+  .graph-options {
+    flex-wrap: wrap;
+  }
 }
 .workspace-content {
   min-height: 0;
@@ -86,28 +284,6 @@
   min-height: 0;
   width: 100%;
 }
-.workspace-artifact {
-  padding: 18px;
-  overflow: auto;
-  min-width: 0;
-  width: 100%;
-}
-.workspace-artifact code {
-  display: block;
-  color: #9cafbf;
-  overflow-wrap: anywhere;
-  font-size: 10px;
-}
-.workspace-artifact pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: #bbcbd8;
-  background: #17222d;
-  padding: 10px;
-  border-radius: 6px;
-  font-size: 11px;
-}
-
 .workspace-panel > .camera-strip {
   width: 100%;
 }

@@ -1,3 +1,4 @@
+import { matchesType } from "./registry";
 import type {
   Attempt,
   Checkpoint,
@@ -19,6 +20,25 @@ export function chooseSceneCheckpoint(
     id ? checkpoints.find((c) => c.id === id) : undefined;
   if (selection?.kind === "checkpoint") return byId(selection.id);
   if (selection?.kind === "node") {
+    if (
+      matchesType(
+        node?.typedConfig?.["@type"],
+        "spheredim.project.v1.LoaderNode",
+      ) &&
+      node
+    ) {
+      const cp = byId(node.checkpointId);
+      return {
+        ...cp,
+        id: cp?.id ?? node.id,
+        title: node.title,
+        outputs: Object.fromEntries(
+          Object.entries(node.outputs ?? {})
+            .filter(([, o]) => o.artifactId)
+            .map(([port, o]) => [port, o.artifactId!]),
+        ),
+      };
+    }
     const attempt = attempts.find((a) => a.id === attemptId) || attempts[0];
     const published =
       byId(attempt?.checkpoint_id) ||

@@ -1,4 +1,13 @@
 import type { Attempt, Project } from "../model/types";
+export const projectBase =
+  typeof location === "undefined"
+    ? ""
+    : (location.pathname.match(/^\/projects\/[\w.-]+(?=\/)/)?.[0] ?? "");
+export type CatalogEntry = { id: string; title: string; url: string };
+export const readCatalog = (signal?: AbortSignal) =>
+  getJson<CatalogEntry[]>("/api/projects", signal);
+export const referenceUrl = (id: string, index: number) =>
+  projectBase + "/api/references/" + encodeURIComponent(id) + "/" + index;
 const getJson = async <T>(url: string, signal?: AbortSignal): Promise<T> => {
   const response = await fetch(url, { signal, cache: "no-store" });
   if (!response.ok) throw Error(`${url}: ${response.status}`);
@@ -6,11 +15,13 @@ const getJson = async <T>(url: string, signal?: AbortSignal): Promise<T> => {
 };
 
 export const readProject = (signal?: AbortSignal) =>
-  getJson<Project>("/api/project", signal);
+  getJson<Project>(projectBase + "/api/project", signal);
 export const readAttempts = (signal?: AbortSignal) =>
-  getJson<Attempt[]>("/api/attempts", signal);
-export const assetUrl = (id: string) => "/api/assets/" + encodeURIComponent(id);
-export const logUrl = (id: string) => "/api/logs/" + encodeURIComponent(id);
+  getJson<Attempt[]>(projectBase + "/api/attempts", signal);
+export const assetUrl = (id: string) =>
+  projectBase + "/api/assets/" + encodeURIComponent(id);
+export const logUrl = (id: string) =>
+  projectBase + "/api/logs/" + encodeURIComponent(id);
 
 export async function readAsset(id: string, signal?: AbortSignal) {
   const response = await fetch(assetUrl(id), {
@@ -18,4 +29,23 @@ export async function readAsset(id: string, signal?: AbortSignal) {
   });
   if (!response.ok) throw Error(`Asset ${id}: ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
+}
+
+export type ArtifactLocation = { machine: string; path: string };
+export async function readArtifactLocation(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ArtifactLocation> {
+  const location = await getJson<ArtifactLocation>(
+    `${projectBase}/api/locations/${encodeURIComponent(id)}`,
+    signal,
+  );
+  if (
+    typeof location?.machine !== "string" ||
+    !location.machine.trim() ||
+    typeof location.path !== "string" ||
+    !location.path.trim()
+  )
+    throw new Error("Invalid artifact location");
+  return location;
 }

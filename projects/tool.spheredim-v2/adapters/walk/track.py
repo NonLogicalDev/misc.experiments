@@ -45,7 +45,11 @@ def track(file):
         position = [mean([a[3], b[3]]) for a, b in zip(pair[0], pair[1])]
         positions.append(position)
         poses.append(dict(sourceFrame=frame, lenses=[pair[0], pair[1]]))
+    # The exporter keeps a 91 degree half-angle from each lens.
+    models = [dict(id=f"cam{i}", title=f"Lens {i}", projection="fisheye",
+                   fovDegrees=182) for i in range(2)]
     return dict(positions=positions, cameraPoses=poses, up=[0, 0, 1],
+                lensModels=models, tracks=[dict(id="walk", title="Camera track")],
                 rig_poses_sha256=hashlib.sha256(file.read_bytes()).hexdigest())
 
 

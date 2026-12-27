@@ -35,7 +35,7 @@ export function sceneAssets(checkpoint: Checkpoint): SceneAssets {
   };
 }
 
-// One project per server. Only share the two most recent camera tables.
+// The project picker navigates to a new document. Only share the two most recent camera tables.
 // Point clouds are large and stay owned by the active renderer.
 const cameras = new Map<string, Promise<Uint8Array>>();
 export function cameraBytes(id: string) {

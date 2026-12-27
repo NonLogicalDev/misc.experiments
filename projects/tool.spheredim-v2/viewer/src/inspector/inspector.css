@@ -1,112 +1,65 @@
+.inspector {
+  background: var(--panel);
+  overflow: auto;
+  padding: 10px;
+  font-size: 12px;
+}
 .kind {
-  color: #bcaaf0;
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  margin-top: 28px;
+  color: var(--accent);
 }
 .inspector h2 {
-  font-size: 18px;
-  line-height: 1.2;
-  margin: 9px 0;
+  font-size: 15px;
+  margin: 3px 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 .tabs {
   display: flex;
-  border-bottom: 1px solid #2c3946;
-  margin: 18px 0;
+  border-bottom: 1px solid var(--line);
+  margin: 4px 0 8px;
 }
 .tabs button {
-  flex: 1;
+  padding: 5px 8px;
+  color: var(--muted);
   text-transform: capitalize;
-  border-radius: 0;
-  padding: 8px 4px;
-  border-bottom: 2px solid transparent;
-  font-size: 11px;
 }
 .tabs button.active {
-  color: #e9dcff;
-  border-color: #bda8f2;
+  color: #ece7ff;
+  box-shadow: inset 0 -2px var(--accent);
 }
 .inspector h3 {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  color: #8295a7;
-  text-transform: uppercase;
-  margin: 20px 0 8px;
+  margin: 12px 0 3px;
 }
 .inspector pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font:
-    10px/1.55 ui-monospace,
-    monospace;
-  background: #17222d;
-  border: 1px solid #2c3b4b;
-  border-radius: 6px;
-  padding: 10px;
-  color: #b6c9d8;
-  max-height: 260px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #c3d2e0;
+  max-height: 44vh;
   overflow: auto;
-}
-.inspector .activity-log {
-  margin-top: 10px;
-  height: calc(100dvh - 330px);
-  max-height: none;
-  min-height: 160px;
-}
-.inspector .activity-log pre {
-  max-height: none;
 }
 .attempt-label select {
   width: 100%;
 }
-.attempt-label {
-  display: grid;
-  gap: 7px;
-  font-size: 10px;
-  color: #8396a8;
-}
 .attempt-summary {
   display: flex;
   justify-content: space-between;
-  margin-top: 25px;
-  padding: 12px;
-  background: #192630;
-  color: #a1b2c0;
-  border-radius: 6px;
-  font-size: 11px;
-}
-.attempt-summary strong {
-  color: #8bd8ba;
-}
-.subtle {
-  background: #253444;
-  border: 1px solid #3b5065;
-  border-radius: 5px;
-  padding: 8px 10px;
-  font-size: 11px;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding: 6px 0;
+  color: var(--muted);
 }
 .binding {
-  border-bottom: 1px solid #293744;
-  padding: 8px 0;
-  font-size: 11px;
-  line-height: 1.5;
+  border-bottom: 1px solid var(--line);
+  padding: 5px 0;
   overflow-wrap: anywhere;
-}
-.binding strong {
-  color: #dce7f0;
 }
 .binding code {
   display: block;
-  color: #9cafbf;
-  font:
-    10px/1.5 ui-monospace,
-    monospace;
-}
-.binding-muted {
-  color: #7f91a1;
+  overflow-wrap: anywhere;
   font-size: 10px;
 }
-
 .history-step {
   position: relative;
   padding: 0 0 12px 12px;
@@ -136,6 +89,8 @@
   background: none;
   text-align: left;
   color: #cbb4ff;
+}
+.history-step > button {
   display: block;
 }
 .history-step button:hover {
@@ -145,4 +100,106 @@
   display: block;
   font-size: 10px;
   color: #95aabc;
+}
+
+.artifact-location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 5px 8px;
+  margin-top: 2px;
+  min-width: 0;
+}
+.artifact-location code {
+  flex: 1 1 120px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  color: #9cafbf;
+  font:
+    10px/1.5 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.artifact-location code:hover,
+.file-dialog code,
+.workspace-artifact code {
+  display: block;
+  direction: ltr;
+  white-space: normal;
+}
+.binding .artifact-location {
+  flex-wrap: nowrap;
+}
+.binding .artifact-location:has(textarea) {
+  flex-wrap: wrap;
+}
+.binding .artifact-location code {
+  min-width: 0;
+}
+.artifact-location bdi {
+  color: #bfcee0;
+}
+.artifact-location code {
+  direction: ltr;
+}
+.artifact-location code .location-full {
+  display: none;
+}
+.artifact-location code:is(:hover, :focus) .location-full,
+.workspace-artifact .artifact-location code .location-full {
+  display: inline;
+}
+.artifact-location code:is(:hover, :focus) .location-short,
+.workspace-artifact .artifact-location code .location-short {
+  display: none;
+}
+
+.artifact-location button {
+  flex: none;
+  border: 1px solid #405267;
+  border-radius: 4px;
+  background: #1a2633;
+  color: #c4d1dc;
+  padding: 2px 6px;
+  font-size: 10px;
+}
+.artifact-location span {
+  width: 100%;
+  color: #9cafbf;
+  font-size: 10px;
+}
+.artifact-location textarea {
+  width: 100%;
+  resize: vertical;
+  color: #dce7f0;
+  background: #17222d;
+  border: 1px solid #405267;
+  border-radius: 4px;
+  font:
+    10px/1.4 ui-monospace,
+    monospace;
+}
+
+.binding .media-label {
+  font:
+    10px/1.45 ui-monospace,
+    monospace;
+  display: block;
+  color: #b8c7d7;
+  overflow-wrap: anywhere;
+  margin: 3px 0;
+}
+.media-label:before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--media);
 }
