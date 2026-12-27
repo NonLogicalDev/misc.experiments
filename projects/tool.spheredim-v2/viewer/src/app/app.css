@@ -1,0 +1,150 @@
+:root {
+  font:
+    13px Inter,
+    system-ui,
+    sans-serif;
+  color: #e8edf5;
+  background: #0b1118;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 2px solid #c0abf6;
+}
+.app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid #283440;
+  background: #10171f;
+}
+.logo {
+  font-size: 14px;
+  color: #c0aff3;
+}
+.logo b {
+  color: #edf0f6;
+  margin-left: 7px;
+}
+.crumb {
+  border-left: 1px solid #34404d;
+  padding-left: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #8d9eaf;
+}
+.crumb span {
+  padding: 0 8px;
+}
+.crumb strong {
+  color: #dce5ed;
+}
+.sidebar,
+.inspector {
+  background: #101820;
+  overflow: auto;
+  padding: 16px 12px;
+}
+.sidebar {
+  border-right: 1px solid #273440;
+}
+.inspector {
+  border-left: 1px solid #273440;
+  padding: 16px 14px;
+}
+.section-label {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  color: #788c9f;
+}
+.section-label span {
+  float: right;
+}
+.spacing {
+  margin: 0 4px 12px;
+}
+nav {
+  display: grid;
+  gap: 4px;
+}
+nav button {
+  border: 1px solid transparent;
+  background: none;
+  padding: 10px 8px;
+  text-align: left;
+  border-radius: 6px;
+  color: #a5b5c5;
+}
+nav button i {
+  font-style: normal;
+  color: #b6a0ec;
+  margin-right: 9px;
+}
+nav button.active {
+  background: #26273d;
+  border-color: #4b426d;
+  color: #f1eafe;
+}
+.notes {
+  color: #98a9b8;
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 8px 0;
+}
+.tabs button {
+  border: 0;
+  background: transparent;
+  color: #91a3b3;
+  padding: 7px 12px;
+  border-radius: 5px;
+}
+.attempt-label select {
+  border: 1px solid #394c5f;
+  background: #192530;
+  border-radius: 5px;
+  padding: 6px;
+  color: #dce7f0;
+  font-size: 11px;
+}
+.empty {
+  padding: 30px;
+  color: #98a9b8;
+}
+.error {
+  background: #5c302d;
+  color: #ffe3d6;
+  padding: 8px 20px;
+}
+a {
+  color: #a9c8fb;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px) {
+  .sidebar,
+  .inspector {
+    padding: 12px 8px;
+  }
+}

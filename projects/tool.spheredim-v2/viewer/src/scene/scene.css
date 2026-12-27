@@ -1,0 +1,40 @@
+.scene-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 350px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.scene {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.scene canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.scene-help,
+.scene-error {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: #121d28d9;
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: #a6b6c4;
+  font-size: 11px;
+}
+.scene-error {
+  top: 48px;
+  color: #ffd3c5;
+}
+@media (max-width: 650px) {
+  .scene-wrap {
+    height: 400px;
+    flex: auto;
+  }
+}

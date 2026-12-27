@@ -1,0 +1,128 @@
+.graph-scroll {
+  overflow: auto;
+  flex: 1;
+  background-image: radial-gradient(#2a3947 0.8px, transparent 0.8px);
+  background-size: 18px 18px;
+}
+.graph {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+.graph svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.graph path {
+  fill: none;
+  stroke: #66778b;
+  stroke-width: 1.5;
+}
+
+.graph path.binding-line {
+  stroke: #8fd6ca;
+  stroke-width: 2;
+}
+.graph path.relation-line {
+  stroke-dasharray: 4 4;
+}
+.graph-node {
+  position: absolute;
+  border: 0;
+  text-align: left;
+  background: #151f2a;
+  box-shadow:
+    0 0 0 1px #40505f,
+    0 5px 16px #0003;
+  border-radius: 8px;
+  padding: 0 0 6px;
+}
+.graph-node:hover {
+  box-shadow: 0 0 0 1px #9baec0;
+}
+.graph-node.selected {
+  box-shadow:
+    0 0 0 1.5px #c3adf7,
+    0 0 0 4px #bca1f51a;
+}
+.node-title {
+  display: block;
+  padding: 9px 12px;
+  background: #1d2a37;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 1px solid #334454;
+}
+.node-title small {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: #9db8d1;
+  text-transform: uppercase;
+}
+.node-title b {
+  color: #88d8b9;
+  font-weight: 500;
+}
+.node-title strong,
+.ports span,
+.graph-node em {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-title strong {
+  margin-top: 4px;
+}
+.ports {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  padding: 0 11px;
+  gap: 7px;
+  font-size: 11px;
+  color: #c9d8e5;
+}
+.ports span:last-child {
+  text-align: right;
+}
+.ports span:not(:empty)::before {
+  content: "";
+  position: absolute;
+  background: #8fd6ca;
+  width: 7px;
+  height: 7px;
+  border: 2px solid #14212e;
+  border-radius: 50%;
+  left: -5px;
+  top: 5px;
+}
+.ports span:last-child::before {
+  left: auto;
+  right: -5px;
+}
+.graph-node em {
+  margin: 5px 0 0;
+  padding: 7px 11px 2px;
+  border-top: 1px solid #304150;
+  color: #bba8ef;
+  font-size: 11px;
+  font-style: normal;
+}
+.graph-picker {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.graph-picker select {
+  margin: 8px;
+  align-self: flex-start;
+}
+
+.graph-node.in-trace:not(.selected) {
+  box-shadow: 0 0 0 1px #8fd6ca;
+}

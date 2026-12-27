@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package spheredim.compute.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/compute/v1;proto_compute_v1";
+
+message Nix {
+  string locked_installable = 1;
+  string system = 2;
+}

@@ -1,0 +1,216 @@
+{
+  "id": "walk",
+  "title": "Walk · Insta360 X5",
+  "preferredCheckpointId": "capture",
+  "artifacts": [
+    {
+      "id": "raw",
+      "mediaType": "application/octet-stream",
+      "locations": [
+        "walk.insv"
+      ]
+    },
+    {
+      "id": "program",
+      "mediaType": "text/plain",
+      "locations": [
+        "walk.py"
+      ]
+    },
+    {
+      "id": "converter",
+      "mediaType": "text/plain",
+      "locations": [
+        "page.py"
+      ]
+    },
+    {
+      "id": "rig",
+      "mediaType": "application/zip",
+      "locations": [
+        "rig.zip"
+      ]
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "capture",
+      "title": "Source capture",
+      "outputs": {
+        "recording": "raw",
+        "rig": "rig"
+      }
+    }
+  ],
+  "resources": [
+    {
+      "id": "pipeline",
+      "revision": "1",
+      "content": {
+        "name": "Reconstruction",
+        "typedConfig": {
+          "@type": "/spheredim.project.v1.Graph",
+          "nodes": [
+            {
+              "id": "input",
+              "title": "X5 · dual fisheye",
+              "checkpointId": "capture",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CheckpointNode"
+              }
+            },
+            {
+              "id": "train",
+              "title": "Fit from the two lenses",
+              "notes": "Decode original lens streams. Reuse solved rig, masks and sparse landmarks. Start new Gaussians.",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CommandNode"
+              },
+              "dependencies": {
+                "source": {
+                  "upstream": {
+                    "nodeId": "input",
+                    "port": "recording"
+                  }
+                },
+                "program": {
+                  "artifactId": "program"
+                },
+                "rig": {
+                  "upstream": {
+                    "nodeId": "input",
+                    "port": "rig"
+                  }
+                }
+              },
+              "outputs": {
+                "splat": {
+                  "mediaType": "application/octet-stream"
+                },
+                "metrics": {
+                  "mediaType": "application/json"
+                },
+                "image": {
+                  "mediaType": "image/png"
+                }
+              },
+              "executor": {
+                "name": "train",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "native",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native"
+                    }
+                  },
+                  "argv": [
+                    "uv",
+                    "run",
+                    "--script",
+                    "inputs/walk.py",
+                    "rebuild",
+                    "--video",
+                    "inputs/walk.insv",
+                    "--work",
+                    "scratch",
+                    "--bundle",
+                    "inputs/rig.zip",
+                    "--trainer",
+                    "spirula"
+                  ],
+                  "inputs": {
+                    "source": "walk.insv",
+                    "program": "walk.py",
+                    "rig": "rig.zip"
+                  },
+                  "outputs": {
+                    "splat": "splat.ply",
+                    "metrics": "metrics.json",
+                    "image": "eval.png"
+                  }
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Render",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ArtifactPanel",
+                    "port": "image"
+                  }
+                },
+                {
+                  "name": "Metrics",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ArtifactPanel",
+                    "port": "metrics"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "page",
+              "title": "Stream splats",
+              "notes": "Build a multiresolution preview from the trained PLY.",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CommandNode"
+              },
+              "dependencies": {
+                "splat": {
+                  "upstream": {
+                    "nodeId": "train",
+                    "port": "splat"
+                  }
+                },
+                "program": {
+                  "artifactId": "converter"
+                }
+              },
+              "outputs": {
+                "preview": {
+                  "mediaType": "application/octet-stream"
+                }
+              },
+              "executor": {
+                "name": "page",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "native",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native"
+                    }
+                  },
+                  "argv": [
+                    "uv",
+                    "run",
+                    "--script",
+                    "inputs/page.py",
+                    "build-lod"
+                  ],
+                  "inputs": {
+                    "splat": "splat.ply",
+                    "program": "page.py"
+                  },
+                  "outputs": {
+                    "preview": "preview.rad"
+                  }
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Splats",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ModelPanel",
+                    "port": "preview",
+                    "format": "rad"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

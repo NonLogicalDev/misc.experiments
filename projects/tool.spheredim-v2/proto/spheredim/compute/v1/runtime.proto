@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package spheredim.compute.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/compute/v1;proto_compute_v1";
+
+import "spheredim/project/v1/project.proto";
+import "google/protobuf/timestamp.proto";
+
+// Independent of the project snapshot. Send one changed attempt at a time.
+message AttemptState {
+  string project_id = 1;
+  spheredim.project.v1.Origin origin = 2; // Includes graph revision, node and attempt.
+  uint64 sequence = 3;
+  google.protobuf.Timestamp observed_at = 4;
+  optional string status = 5;
+  string phase = 6;
+  Progress progress = 7;
+  string worker_id = 8;
+  map<string, string> outputs = 9; // Port -> published artifact ID.
+  repeated spheredim.project.v1.Extension details = 10;
+  repeated string log_streams = 11;
+}
+message Progress {
+  uint64 done = 1;
+  optional uint64 total = 2;
+  string unit = 3;
+}
+message LogRequest {
+  string project_id = 1;
+  spheredim.project.v1.Origin origin = 2;
+  string stream = 3;
+  bytes cursor = 4; // Empty requests the tail.
+  uint32 max_bytes = 5;
+  bool older = 6;
+}
+message LogPage {
+  bytes data = 1;
+  bytes before = 2;
+  bytes after = 3;
+  bool truncated = 4;
+}
+
+// Local execution receipt stored separately from the portable graph.
+message Receipt {
+  AttemptState state = 1;
+  optional int32 exit_code = 2;
+  string error = 3;
+  map<string,string> inputs = 4; // Input port -> resolved project artifact ID.
+  string checkpoint_id = 5;
+}

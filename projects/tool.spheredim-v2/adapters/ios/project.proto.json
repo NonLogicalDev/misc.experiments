@@ -1,0 +1,294 @@
+{
+  "id": "ios",
+  "title": "iOS · Depth scan",
+  "preferredCheckpointId": "capture",
+  "artifacts": [
+    {
+      "id": "raw",
+      "mediaType": "application/zip",
+      "locations": [
+        "scan.zip"
+      ]
+    },
+    {
+      "id": "program",
+      "mediaType": "text/plain",
+      "locations": [
+        "prepare.py"
+      ]
+    },
+    {
+      "id": "converter",
+      "mediaType": "text/plain",
+      "locations": [
+        "page.py"
+      ]
+    },
+    {
+      "id": "training",
+      "mediaType": "text/plain",
+      "locations": [
+        "train.py"
+      ]
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "capture",
+      "title": "Source capture",
+      "outputs": {
+        "recording": "raw"
+      }
+    }
+  ],
+  "resources": [
+    {
+      "id": "pipeline",
+      "revision": "1",
+      "content": {
+        "name": "Reconstruction",
+        "typedConfig": {
+          "@type": "/spheredim.project.v1.Graph",
+          "nodes": [
+            {
+              "id": "input",
+              "title": "Scanner · RGB and depth",
+              "checkpointId": "capture",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CheckpointNode"
+              }
+            },
+            {
+              "id": "fuse",
+              "title": "Fuse depth frames",
+              "notes": "Use raw depth, confidence, poses and photographs. Preserve metric scale.",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CommandNode"
+              },
+              "dependencies": {
+                "source": {
+                  "upstream": {
+                    "nodeId": "input",
+                    "port": "recording"
+                  }
+                },
+                "program": {
+                  "artifactId": "program"
+                }
+              },
+              "outputs": {
+                "mesh": {
+                  "mediaType": "application/octet-stream"
+                },
+                "metrics": {
+                  "mediaType": "application/json"
+                },
+                "poses": {
+                  "mediaType": "application/json"
+                },
+                "points": {
+                  "mediaType": "application/octet-stream"
+                },
+                "colmap": {
+                  "mediaType": "application/zip"
+                }
+              },
+              "executor": {
+                "name": "fuse",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "native",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native"
+                    }
+                  },
+                  "argv": [
+                    "uv",
+                    "run",
+                    "--script",
+                    "inputs/prepare.py",
+                    "inputs/scan.zip",
+                    "outputs"
+                  ],
+                  "inputs": {
+                    "source": "scan.zip",
+                    "program": "prepare.py"
+                  },
+                  "outputs": {
+                    "mesh": "mesh.ply",
+                    "metrics": "metrics.json",
+                    "poses": "poses.json",
+                    "points": "points.ply",
+                    "colmap": "colmap.zip"
+                  }
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Mesh",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ModelPanel",
+                    "port": "mesh",
+                    "format": "mesh-ply",
+                    "cameraPort": "poses"
+                  }
+                },
+                {
+                  "name": "Metrics",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ArtifactPanel",
+                    "port": "metrics"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "train",
+              "title": "Fit from photographs",
+              "notes": "Use calibrated cameras and colored depth seeds. Reserve every 41st photograph for evaluation.",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CommandNode"
+              },
+              "dependencies": {
+                "data": {
+                  "upstream": {
+                    "nodeId": "fuse",
+                    "port": "colmap"
+                  }
+                },
+                "seed": {
+                  "upstream": {
+                    "nodeId": "fuse",
+                    "port": "points"
+                  }
+                },
+                "program": {
+                  "artifactId": "training"
+                }
+              },
+              "outputs": {
+                "splat": {
+                  "mediaType": "application/octet-stream"
+                },
+                "metrics": {
+                  "mediaType": "application/json"
+                },
+                "image": {
+                  "mediaType": "image/png"
+                }
+              },
+              "executor": {
+                "name": "train",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "native",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native"
+                    }
+                  },
+                  "argv": [
+                    "uv",
+                    "run",
+                    "--script",
+                    "inputs/train.py",
+                    "--trainer",
+                    "spirula"
+                  ],
+                  "inputs": {
+                    "data": "colmap.zip",
+                    "seed": "points.ply",
+                    "program": "train.py"
+                  },
+                  "outputs": {
+                    "splat": "splat.ply",
+                    "metrics": "metrics.json",
+                    "image": "eval.png"
+                  }
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Render",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ArtifactPanel",
+                    "port": "image"
+                  }
+                },
+                {
+                  "name": "Metrics",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ArtifactPanel",
+                    "port": "metrics"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "page",
+              "title": "Stream splats",
+              "notes": "Build a multiresolution preview from the trained PLY.",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CommandNode"
+              },
+              "dependencies": {
+                "splat": {
+                  "upstream": {
+                    "nodeId": "train",
+                    "port": "splat"
+                  }
+                },
+                "program": {
+                  "artifactId": "converter"
+                }
+              },
+              "outputs": {
+                "preview": {
+                  "mediaType": "application/octet-stream"
+                }
+              },
+              "executor": {
+                "name": "page",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "native",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native"
+                    }
+                  },
+                  "argv": [
+                    "uv",
+                    "run",
+                    "--script",
+                    "inputs/page.py",
+                    "build-lod"
+                  ],
+                  "inputs": {
+                    "splat": "splat.ply",
+                    "program": "page.py"
+                  },
+                  "outputs": {
+                    "preview": "preview.rad"
+                  }
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Splats",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ModelPanel",
+                    "port": "preview",
+                    "format": "rad",
+                    "cameraPort": "poses"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

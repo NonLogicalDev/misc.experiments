@@ -1,0 +1,156 @@
+body {
+  margin: 0;
+  background: #101923;
+  color: #eaf4f7;
+  font:
+    13px system-ui,
+    sans-serif;
+  color-scheme: dark;
+}
+.surface {
+  position: fixed;
+  inset: 0 0 96px;
+}
+.surface canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+header,
+.tools,
+.readout,
+.stations {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header,
+.tools {
+  position: fixed;
+  z-index: 1;
+  top: 14px;
+  background: #101923e8;
+}
+header {
+  left: 16px;
+  max-width: calc(100% - 276px);
+  height: 32px;
+}
+header strong {
+  letter-spacing: 2px;
+  font-size: 11px;
+  color: #74e2c5;
+  white-space: nowrap;
+}
+.tools {
+  right: 16px;
+}
+.tools span {
+  color: #a7bbc9;
+  font-size: 11px;
+}
+button,
+select {
+  border: 1px solid #344657;
+  color: inherit;
+  background: #152331;
+  border-radius: 5px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font: inherit;
+  min-width: 0;
+}
+button[aria-pressed="true"] {
+  color: #0c2420;
+  background: #85e6cd;
+  border-color: #85e6cd;
+}
+button:hover,
+select:hover {
+  border-color: #85e6cd;
+}
+footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 12px 18px;
+  height: 96px;
+  box-sizing: border-box;
+  background: #0a121b;
+  border-top: 1px solid #314350;
+}
+.readout {
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+output {
+  color: #ffcf78;
+  font-variant-numeric: tabular-nums;
+}
+output b {
+  display: inline-block;
+  text-align: right;
+  color: #eaf4f7;
+  min-width: 78px;
+}
+.profile {
+  position: relative;
+  height: 46px;
+  background: repeating-linear-gradient(
+    90deg,
+    #21313f 0 1px,
+    transparent 1px 5%
+  );
+  color: #73dfc4;
+}
+.profile svg {
+  position: absolute;
+  inset: 0 3px;
+  width: calc(100% - 6px);
+  height: 100%;
+}
+input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: ew-resize;
+  touch-action: none;
+}
+input::-webkit-slider-thumb {
+  appearance: none;
+  height: 46px;
+  width: 5px;
+  background: #ffcf78;
+  border-radius: 2px;
+}
+input::-moz-range-thumb {
+  height: 46px;
+  width: 5px;
+  background: #ffcf78;
+  border: 0;
+}
+p {
+  position: fixed;
+  top: 45%;
+  left: 10%;
+  max-width: 80%;
+}
+@media (max-width: 650px) {
+  header {
+    max-width: calc(100% - 32px);
+  }
+  .tools {
+    top: 58px;
+    left: 16px;
+    right: auto;
+  }
+  .stations {
+    overflow: auto;
+  }
+}

@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package spheredim.viewer.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/viewer/v1;proto_viewer_v1";
+
+import "spheredim/project/v1/project.proto";
+
+message Scene {
+  string unit = 1;
+  string up = 2;
+  string handedness = 3;
+  repeated Layer layers = 4;
+}
+message Layer {
+  string id = 1;
+  string title = 2;
+  map<string, string> sources = 3; // Role -> checkpoint output name.
+  spheredim.project.v1.Extension representation = 4;
+  repeated double world_from_layer = 5; // Empty or 16 row-major values.
+  optional bool visible = 6;
+}

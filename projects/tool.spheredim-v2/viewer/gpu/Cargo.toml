@@ -1,0 +1,42 @@
+[package]
+name = "spheredim-view"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+desktop = ["dep:gpui", "dep:gpui_ce_wgpu", "dep:gpui_platform"]
+
+[[bin]]
+name = "spheredim-view"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+glam = "0.30"
+serde_json = "1"
+wgpu = { version = "29.0.3", default-features = false, features = ["std", "wgsl", "webgpu", "metal", "vulkan"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.131"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+console_error_panic_hook = "0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+gpui = { package = "gpui-ce", version = "=0.3.0", features = ["custom-gpu"], optional = true }
+gpui_ce_wgpu = { version = "=0.3.0", features = ["custom-gpu"], optional = true }
+gpui_platform = { package = "gpui_ce_platform", version = "=0.3.0", default-features = false, features = ["macos-wgpu", "font-kit", "wayland", "x11"], optional = true }
+pollster = "0.4"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+opt-level = 2
+strip = "debuginfo"

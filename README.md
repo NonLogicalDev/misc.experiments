@@ -17,6 +17,9 @@ Use [uv](https://docs.astral.sh/uv/) for Python environments, dependencies, and 
 - [tool.spheredim](projects/tool.spheredim)
   - Native 360-degree camera tracking and pose export.
 
+- [tool.spheredim-v2](projects/tool.spheredim-v2)
+  - Run reconstruction graphs and explore checkpoints, camera tracks, meshes and Gaussian splats.
+
 - [tool.solidrecipe](projects/tool.solidrecipe)
   - A code-first CAD modeling experiment.
 

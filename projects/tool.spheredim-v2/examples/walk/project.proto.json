@@ -1,0 +1,263 @@
+{
+  "id": "walk",
+  "title": "Torus knot walk",
+  "preferredCheckpointId": "refined",
+  "artifacts": [
+    {
+      "id": "pose-set",
+      "mediaType": "application/json",
+      "locations": [
+        "poses.json"
+      ]
+    },
+    {
+      "id": "points",
+      "mediaType": "application/octet-stream",
+      "locations": [
+        "points.ply"
+      ]
+    },
+    {
+      "id": "scores",
+      "mediaType": "application/json",
+      "locations": [
+        "scores.json"
+      ]
+    },
+    {
+      "id": "program",
+      "mediaType": "text/plain",
+      "locations": [
+        "edge.jq"
+      ]
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "refined",
+      "title": "Synthetic scene",
+      "notes": "A procedural trefoil with a circular camera path. The paired scores are illustrative test inputs.",
+      "outputs": {
+        "poses": "pose-set",
+        "points": "points",
+        "scores": "scores"
+      },
+      "views": [
+        {
+          "name": "scene",
+          "typedConfig": {
+            "@type": "/spheredim.viewer.v1.Scene",
+            "up": "Z",
+            "handedness": "right",
+            "unit": "arbitrary",
+            "layers": [
+              {
+                "id": "track",
+                "title": "Camera track",
+                "sources": {
+                  "poses": "poses"
+                },
+                "representation": {
+                  "name": "path",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.CameraTrack"
+                  }
+                },
+                "visible": true
+              },
+              {
+                "id": "points",
+                "title": "Point cloud",
+                "sources": {
+                  "points": "points"
+                },
+                "representation": {
+                  "name": "cloud",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.PointCloud",
+                    "pointSizePx": 4
+                  }
+                },
+                "visible": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "id": "evaluation",
+      "revision": "1",
+      "content": {
+        "name": "history",
+        "typedConfig": {
+          "@type": "/spheredim.project.v1.Graph",
+          "nodes": [
+            {
+              "id": "source",
+              "title": "Input scene",
+              "checkpointId": "refined",
+              "typedConfig": {
+                "@type": "/spheredim.project.v1.CheckpointNode"
+              },
+              "viewers": [
+                {
+                  "name": "Points",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.Viewport"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "compare",
+              "title": "Edge comparison",
+              "notes": "Lower error is better.",
+              "typedConfig": {
+                "@type": "/example.metrics.v1.EdgeComparison",
+                "scoresInput": "scores",
+                "reportOutput": "comparison"
+              },
+              "dependencies": {
+                "program": {
+                  "artifactId": "program"
+                },
+                "scores": {
+                  "upstream": {
+                    "nodeId": "source",
+                    "port": "scores"
+                  }
+                }
+              },
+              "outputs": {
+                "comparison": {
+                  "mediaType": "application/json"
+                }
+              },
+              "executor": {
+                "name": "compare-edges",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Command",
+                  "environment": {
+                    "name": "local",
+                    "typedConfig": {
+                      "@type": "/spheredim.compute.v1.Native",
+                      "tools": {
+                        "jq": "1"
+                      }
+                    }
+                  },
+                  "argv": [
+                    "jq",
+                    "-ce",
+                    "-f",
+                    "inputs/edge.jq",
+                    "inputs/scores.json"
+                  ],
+                  "inputs": {
+                    "program": "edge.jq",
+                    "scores": "scores.json"
+                  },
+                  "outputs": {
+                    "comparison": "comparison.json"
+                  },
+                  "stdoutPort": "comparison"
+                }
+              },
+              "viewers": [
+                {
+                  "name": "Edge report",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ArtifactPanel",
+                    "port": "comparison"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "workspace",
+      "revision": "1",
+      "content": {
+        "name": "studio",
+        "typedConfig": {
+          "@type": "/spheredim.viewer.v1.Workspace",
+          "windows": [
+            {
+              "id": "studio",
+              "tabs": [
+                {
+                  "title": "Graph",
+                  "root": {
+                    "split": {
+                      "vertical": false,
+                      "fraction": 0.17,
+                      "first": {
+                        "panel": {
+                          "id": "checkpoints",
+                          "component": {
+                            "name": "checkpoints",
+                            "typedConfig": {
+                              "@type": "/spheredim.viewer.v1.CheckpointList"
+                            }
+                          }
+                        }
+                      },
+                      "second": {
+                        "split": {
+                          "vertical": false,
+                          "fraction": 0.72,
+                          "first": {
+                            "panel": {
+                              "id": "graph",
+                              "component": {
+                                "name": "graph",
+                                "typedConfig": {
+                                  "@type": "/spheredim.viewer.v1.GraphPanel"
+                                }
+                              }
+                            }
+                          },
+                          "second": {
+                            "panel": {
+                              "id": "inspector",
+                              "component": {
+                                "name": "inspector",
+                                "typedConfig": {
+                                  "@type": "/spheredim.viewer.v1.Inspector"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "title": "Activity",
+                  "root": {
+                    "panel": {
+                      "id": "activity",
+                      "component": {
+                        "name": "activity",
+                        "typedConfig": {
+                          "@type": "/spheredim.viewer.v1.ActivityPanel"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

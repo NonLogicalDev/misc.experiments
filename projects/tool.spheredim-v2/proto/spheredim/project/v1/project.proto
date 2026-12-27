@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package spheredim.project.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1;proto_project_v1";
+
+import "google/protobuf/any.proto";
+
+// A local instance name and an independently versioned configuration.
+// Dispatch by the expected role and typed_config.type_url, never by name.
+message Extension {
+  string name = 1;
+  google.protobuf.Any typed_config = 2;
+}
+
+// A small portable index. A project can consist solely of imported checkpoints.
+message Project {
+  string id = 1;
+  string title = 2;
+  repeated Checkpoint checkpoints = 3;
+  string preferred_checkpoint_id = 4;
+  repeated Artifact artifacts = 5;
+  repeated Resource resources = 6;
+  repeated Extension extensions = 7;
+}
+
+// Revisions are immutable. UI preferences and drafts may advance independently.
+message Resource {
+  string id = 1;
+  string revision = 2;
+  Extension content = 3; // Graph, workspace, profile or project-specific document.
+}
+
+message ResourceRef {
+  string id = 1;
+  string revision = 2;
+}
+
+message Artifact {
+  string id = 1; // Stable within this project. Never resolves to different bytes.
+  string media_type = 2;
+  optional uint64 size_bytes = 3;
+  string digest = 4; // Optional algorithm:hex over the original bytes.
+  repeated string locations = 5; // Logical media URIs or relative paths.
+  repeated Extension metadata = 6;
+}
+
+message Checkpoint {
+  string id = 1;
+  string title = 2;
+  string notes = 3;
+  repeated string parent_ids = 4;
+  repeated Origin origins = 5; // Empty on an import without history.
+  map<string, string> outputs = 6; // Name -> artifact ID.
+  repeated Extension views = 7; // Scene descriptions. Layouts live separately.
+}
+
+message Origin {
+  ResourceRef graph = 1;
+  string node_id = 2;
+  string attempt_id = 3; // Optional for historical records.
+}

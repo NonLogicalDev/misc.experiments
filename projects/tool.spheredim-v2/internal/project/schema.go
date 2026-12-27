@@ -1,0 +1,181 @@
+package project
+
+import (
+	"fmt"
+	"strings"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/dynamicpb"
+
+	_ "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/example/lens/v1"
+	_ "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/example/metrics/v1"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/viewer/v1"
+)
+
+// Preserve unknown Any bytes in the SQLite manifest. Only the inspector projection
+// substitutes a type-only message when the matching plugin isn't installed.
+type reader struct{ *protoregistry.Types }
+
+func (r reader) FindMessageByURL(url string) (protoreflect.MessageType, error) {
+	t, err := r.Types.FindMessageByURL(url)
+	if err != protoregistry.NotFound {
+		return t, err
+	}
+	name := protoreflect.FullName(url[strings.LastIndexByte(url, '/')+1:])
+	if !name.IsValid() {
+		return nil, err
+	}
+	file, err := protodesc.NewFile(&descriptorpb.FileDescriptorProto{
+		Name:    proto.String("opaque.proto"),
+		Syntax:  proto.String("proto3"),
+		Package: proto.String(string(name.Parent())),
+		MessageType: []*descriptorpb.DescriptorProto{
+			{Name: proto.String(string(name.Name()))},
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return dynamicpb.NewMessageType(file.Messages().Get(0)), nil
+}
+
+var projection = protojson.MarshalOptions{Resolver: reader{protoregistry.GlobalTypes}}
+
+func Validate(p *proto_project_v1.Project) error {
+	if !ValidID(p.Id) {
+		return fmt.Errorf("invalid project ID %q", p.Id)
+	}
+	assets := map[string]bool{}
+	for _, a := range p.Artifacts {
+		if !ValidID(a.Id) || assets[a.Id] {
+			return fmt.Errorf("invalid or duplicate artifact %q", a.Id)
+		}
+		assets[a.Id] = true
+	}
+	cps := map[string]*proto_project_v1.Checkpoint{}
+	for _, c := range p.Checkpoints {
+		if !ValidID(c.Id) || cps[c.Id] != nil {
+			return fmt.Errorf("invalid or duplicate checkpoint %q", c.Id)
+		}
+		cps[c.Id] = c
+		for port, id := range c.Outputs {
+			if !ValidID(port) || !assets[id] {
+				return fmt.Errorf("checkpoint %s: invalid port %q or artifact %q", c.Id, port, id)
+			}
+		}
+		if err := validateViews(c); err != nil {
+			return err
+		}
+	}
+	if id := p.PreferredCheckpointId; id != "" && cps[id] == nil {
+		return fmt.Errorf("unknown preferred checkpoint %q", id)
+	}
+	for _, c := range p.Checkpoints {
+		for _, id := range c.ParentIds {
+			if id == c.Id || cps[id] == nil {
+				return fmt.Errorf("invalid parent %q", id)
+			}
+		}
+	}
+	refs := map[string]bool{}
+	for _, r := range p.Resources {
+		key := r.Id + "@" + r.Revision
+		if !ValidID(r.Id) || !ValidID(r.Revision) || refs[key] {
+			return fmt.Errorf("invalid or duplicate resource %q", key)
+		}
+		refs[key] = true
+		g := new(proto_project_v1.Graph)
+		if !r.GetContent().GetTypedConfig().MessageIs(g) {
+			continue
+		}
+		if err := r.Content.TypedConfig.UnmarshalTo(g); err != nil {
+			return err
+		}
+		if err := validateGraph(g, assets, cps); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateViews(checkpoint *proto_project_v1.Checkpoint) error {
+	for _, view := range checkpoint.Views {
+		scene := new(proto_viewer_v1.Scene)
+		if !view.GetTypedConfig().MessageIs(scene) {
+			continue
+		}
+		if err := view.TypedConfig.UnmarshalTo(scene); err != nil {
+			return err
+		}
+		layers := map[string]bool{}
+		for _, layer := range scene.Layers {
+			if !ValidID(layer.Id) || layers[layer.Id] {
+				return fmt.Errorf("invalid or duplicate layer %s", layer.Id)
+			}
+			layers[layer.Id] = true
+			for _, port := range layer.Sources {
+				if checkpoint.Outputs[port] == "" {
+					return fmt.Errorf("layer %s: missing port %s", layer.Id, port)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func validateGraph(
+	g *proto_project_v1.Graph,
+	assets map[string]bool,
+	cps map[string]*proto_project_v1.Checkpoint,
+) error {
+	nodes := map[string]*proto_project_v1.Node{}
+	for _, n := range g.Nodes {
+		if !ValidID(n.Id) || nodes[n.Id] != nil || n.GetTypedConfig().GetTypeUrl() == "" {
+			return fmt.Errorf("invalid, untyped or duplicate node %q", n.Id)
+		}
+		nodes[n.Id] = n
+		if n.CheckpointId != "" && cps[n.CheckpointId] == nil {
+			return fmt.Errorf("missing checkpoint %q", n.CheckpointId)
+		}
+		isCheckpoint := n.TypedConfig.MessageIs(&proto_project_v1.CheckpointNode{})
+		if isCheckpoint && (n.CheckpointId == "" || n.Executor != nil) {
+			return fmt.Errorf("invalid checkpoint node %s", n.Id)
+		}
+		for port, out := range n.Outputs {
+			if !ValidID(port) || (out.ArtifactId != "" && !assets[out.ArtifactId]) {
+				return fmt.Errorf("invalid output %s.%s", n.Id, port)
+			}
+		}
+	}
+	for _, n := range g.Nodes {
+		for port, in := range n.Dependencies {
+			if !ValidID(port) {
+				return fmt.Errorf("invalid port %q", port)
+			}
+			if id := in.GetArtifactId(); id != "" && assets[id] {
+				continue
+			}
+			edge := in.GetUpstream()
+			producer := nodes[edge.GetNodeId()]
+			if producer != nil {
+				saved := cps[producer.CheckpointId].GetOutputs()
+				if producer.Outputs[edge.Port] != nil || saved[edge.Port] != "" {
+					continue
+				}
+			}
+			return fmt.Errorf("unresolved input %s.%s", n.Id, port)
+		}
+	}
+	for _, link := range g.Links {
+		if nodes[link.FromId] == nil || nodes[link.ToId] == nil {
+			return fmt.Errorf("broken link %s -> %s", link.FromId, link.ToId)
+		}
+	}
+	return nil
+}

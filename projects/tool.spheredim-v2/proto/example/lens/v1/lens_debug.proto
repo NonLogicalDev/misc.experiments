@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package example.lens.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/example/lens/v1;proto_lens_v1";
+
+// Project-owned, compiled independently. No imports from SphereDim.
+message Inspector {
+  string rig_layer_id = 1;
+  uint32 sample_radius = 2;
+  bool show_residuals = 3;
+}

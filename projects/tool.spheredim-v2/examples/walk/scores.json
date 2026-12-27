@@ -1,0 +1,1 @@
+{"runs": ["baseline", "candidate"], "metrics": ["edge_mse"], "avg": [[100], [85]]}

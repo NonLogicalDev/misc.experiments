@@ -1,0 +1,80 @@
+{
+  "id": "photos",
+  "title": "Photo stations",
+  "preferredCheckpointId": "capture",
+  "artifacts": [
+    {
+      "id": "cameras",
+      "mediaType": "application/json",
+      "locations": [
+        "cameras.json"
+      ]
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "capture",
+      "title": "Four cameras",
+      "outputs": {
+        "stations": "cameras"
+      },
+      "views": [
+        {
+          "name": "survey",
+          "typedConfig": {
+            "@type": "/spheredim.viewer.v1.Scene",
+            "up": "Z",
+            "layers": [
+              {
+                "id": "stills",
+                "title": "Photo stations",
+                "sources": {
+                  "poses": "stations"
+                },
+                "representation": {
+                  "name": "photos",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.CameraPoses"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "id": "workspace",
+      "revision": "1",
+      "content": {
+        "name": "photos",
+        "typedConfig": {
+          "@type": "/spheredim.viewer.v1.Workspace",
+          "windows": [
+            {
+              "id": "photos",
+              "tabs": [
+                {
+                  "title": "Cameras",
+                  "root": {
+                    "panel": {
+                      "id": "viewport",
+                      "component": {
+                        "name": "viewport",
+                        "typedConfig": {
+                          "@type": "/spheredim.viewer.v1.Viewport"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

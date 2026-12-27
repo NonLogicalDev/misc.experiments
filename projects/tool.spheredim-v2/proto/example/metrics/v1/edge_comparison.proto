@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package example.metrics.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/example/metrics/v1;proto_metrics_v1";
+
+// The producer provides paired scores. These fields name ports, not paths.
+// The same operation can run through different executors.
+message EdgeComparison {
+  string scores_input = 1;
+  string report_output = 2;
+}

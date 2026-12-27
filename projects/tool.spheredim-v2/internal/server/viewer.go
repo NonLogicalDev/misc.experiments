@@ -1,0 +1,63 @@
+package server
+
+import (
+	"archive/zip"
+	"bytes"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+	"time"
+)
+
+func viewerFiles(web string) (http.Handler, error) {
+	info, err := os.Stat(web)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return http.FileServer(http.Dir(web)), nil
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a viewer directory or ZIP at %q", web)
+	}
+	archive, err := zip.OpenReader(web)
+	if err != nil {
+		return nil, fmt.Errorf("open viewer ZIP %q: %w", web, err)
+	}
+	defer archive.Close()
+
+	// Inflate only the trusted UI bundle once. Each request gets its own
+	// seekable reader. Project media and logs still stream directly from disk.
+	files := make(map[string][]byte)
+	for _, entry := range archive.File {
+		if !entry.Mode().IsRegular() || !fs.ValidPath(entry.Name) {
+			continue
+		}
+		data, err := fs.ReadFile(archive, entry.Name)
+		if err != nil {
+			return nil, fmt.Errorf("read viewer ZIP entry %q: %w", entry.Name, err)
+		}
+		files[entry.Name] = data
+	}
+	if _, ok := files["index.html"]; !ok {
+		return nil, fmt.Errorf("viewer ZIP %q needs index.html at its root", web)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "" {
+			name = "index.html"
+		}
+		data, ok := files[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if path.Ext(name) == ".wasm" {
+			w.Header().Set("Content-Type", "application/wasm")
+		}
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+	}), nil
+}

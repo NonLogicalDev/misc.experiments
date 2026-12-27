@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package spheredim.project.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1;proto_project_v1";
+
+import "google/protobuf/any.proto";
+import "spheredim/project/v1/project.proto";
+
+// One optional interpretation of a Resource. Only input bindings schedule work.
+message Graph {
+  repeated Node nodes = 1;
+  repeated Link links = 2;
+}
+
+message Node {
+  string id = 1;
+  string title = 2;
+  string notes = 3;
+  spheredim.project.v1.Extension executor = 4; // Absent on an import or note.
+  map<string, Input> dependencies = 5;
+  map<string, Output> outputs = 6;
+  repeated spheredim.project.v1.Extension annotations = 7;
+  string checkpoint_id = 8; // Portable link to a saved result.
+
+  // Node semantics, independent of executor and environment. The node ID
+  // already identifies this instance. New nodes supply a typed config.
+  google.protobuf.Any typed_config = 9;
+
+  // Optional presentation hints. Execution never depends on a viewer.
+  repeated Extension viewers = 10;
+}
+
+// Built-in types use the same extension point as project-defined types.
+// Their settings already live in the common fields.
+message CheckpointNode {} // Uses checkpoint_id and exposes the saved outputs.
+message NoteNode {}       // Uses title and notes.
+message CommandNode {}    // Ad hoc work defined by the executor and ports.
+
+message Input {
+  oneof source {
+    string artifact_id = 1;
+    OutputRef upstream = 2;
+  }
+}
+message OutputRef {
+  string node_id = 1;
+  string port = 2;
+}
+message Output {
+  string media_type = 1;
+  string artifact_id = 2; // Known for imports. Attempts publish their own bindings.
+}
+message Link {
+  string from_id = 1;
+  string to_id = 2;
+  string relation = 3; // For example "compared-with". No execution semantics.
+}

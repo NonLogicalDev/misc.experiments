@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package spheredim.viewer.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/viewer/v1;proto_viewer_v1";
+
+// Often the type itself conveys the semantics. Keep encoding on the artifact.
+message CameraTrack {}
+message CameraPoses {}
+message CameraRig {}
+message GaussianSplats {}
+message PointCloud { optional float point_size_px = 1; }
+message Mesh {}
+message TexturedMesh {}

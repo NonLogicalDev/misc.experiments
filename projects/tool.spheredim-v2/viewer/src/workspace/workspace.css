@@ -1,0 +1,118 @@
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+}
+.workspace-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 10px;
+  overflow-x: auto;
+  flex: none;
+  white-space: nowrap;
+  border-bottom: 1px solid #273440;
+  background: #101820;
+}
+.workspace-tabs button {
+  border: 0;
+  background: transparent;
+  color: #9aabbc;
+  padding: 7px 12px;
+  border-radius: 5px;
+}
+.workspace-tabs [role="separator"] {
+  flex: none;
+  width: 1px;
+  height: 17px;
+  background: #394854;
+  margin: 0 7px;
+}
+.workspace-tabs button:hover {
+  color: #fff;
+  background: #202a36;
+}
+.workspace-tabs button.active {
+  background: #2a3042;
+  color: #f1eaff;
+}
+.workspace-content {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  display: flex;
+}
+.workspace-split {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  gap: 1px;
+  background: #273440;
+}
+.workspace-split.vertical {
+  flex-direction: column;
+}
+.workspace-split.horizontal {
+  flex-direction: row;
+}
+.workspace-split > div {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #0b1118;
+}
+.workspace-panel {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.workspace-panel > .sidebar,
+.workspace-panel > .inspector {
+  width: 100%;
+  border: 0;
+}
+.workspace-panel > .graph-scroll {
+  min-width: 0;
+  min-height: 0;
+}
+.workspace-panel > .scene-wrap {
+  min-height: 0;
+  width: 100%;
+}
+.workspace-artifact {
+  padding: 18px;
+  overflow: auto;
+  min-width: 0;
+  width: 100%;
+}
+.workspace-artifact code {
+  display: block;
+  color: #9cafbf;
+  overflow-wrap: anywhere;
+  font-size: 10px;
+}
+.workspace-artifact pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #bbcbd8;
+  background: #17222d;
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.workspace-panel > .camera-strip {
+  width: 100%;
+}
+.workspace-panel iframe {
+  border: 0;
+  width: 100%;
+  height: 100%;
+}

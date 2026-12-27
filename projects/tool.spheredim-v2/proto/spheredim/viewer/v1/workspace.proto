@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package spheredim.viewer.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/viewer/v1;proto_viewer_v1";
+
+import "spheredim/project/v1/project.proto";
+
+// A layout engine can replace the entire workspace or any individual panel.
+message Workspace {
+  repeated Window windows = 1;
+  repeated SyncGroup links = 2;
+}
+message Window {
+  string id = 1;
+  repeated Tab tabs = 2;
+}
+message Tab {
+  string title = 1;
+  Layout root = 2;
+  string group = 3; // Adjacent tabs with the same group share a section.
+  bool initial = 4; // Open the first marked tab on launch.
+}
+message Layout {
+  oneof item {
+    Panel panel = 1;
+    Split split = 2;
+  }
+}
+message Split {
+  bool vertical = 1;
+  float fraction = 2;
+  Layout first = 3;
+  Layout second = 4;
+}
+message Panel {
+  string id = 1;
+  string checkpoint_id = 2; // Empty follows the selection.
+  spheredim.project.v1.Extension component = 3;
+}
+message Viewport {
+  repeated string layer_ids = 1; // Empty uses the scene defaults.
+  string view_name = 2;
+  bool external_controls = 3; // Use a linked picker in another panel.
+}
+message SyncGroup {
+  repeated string panel_ids = 1;
+  repeated string channels = 2;
+}
+
+// Built-in panels. A workspace may also reference project-specific components.
+message GraphPanel {
+  string resource_id = 1;
+  string revision = 2;
+}
+message Inspector {}
+message CheckpointList {}
+message ArtifactPanel { string port = 1; }
+message ActivityPanel {}
+message CameraPicker { string view_name = 1; }
+message WebPanel {
+  string url = 1;
+  string title = 2;
+}
+
+// The server maps this name to an explicitly mounted local viewer.
+message ViewerPanel {
+  string module = 1;
+  string title = 2;
+}
+
+message ModelPanel {
+  string port = 1;
+  string format = 2;
+  oneof cameras {
+    string camera_port = 3; // Named output on the model checkpoint.
+    string camera_artifact_id = 4; // Independently imported camera track.
+  }
+}

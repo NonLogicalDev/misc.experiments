@@ -1,0 +1,6 @@
+/.local/
+/gen/
+/viewer/node_modules/
+/viewer/dist/
+*.tsbuildinfo
+.DS_Store

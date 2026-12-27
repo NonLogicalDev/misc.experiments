@@ -1,0 +1,55 @@
+.camera-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  background: #101820;
+  color: #d0dce7;
+  border-top: 1px solid #2d3946;
+  flex: none;
+  width: 100%;
+}
+.camera-strip :is(button, select) {
+  border: 1px solid #344151;
+  border-radius: 5px;
+  background: #192333;
+  color: inherit;
+  padding: 3px 8px;
+  min-height: 27px;
+  line-height: 18px;
+}
+.camera-strip button:hover {
+  background: #303f52;
+}
+.camera-strip button:disabled {
+  opacity: 0.42;
+}
+.camera-strip button[aria-pressed="true"] {
+  color: #d8cbff;
+  border-color: #aa97eb;
+}
+.camera-strip input[type="range"],
+.camera-strip .photo-picker {
+  flex: 1;
+  min-width: 70px;
+  accent-color: #b9a2ff;
+  cursor: pointer;
+}
+.camera-strip output {
+  font-variant-numeric: tabular-nums;
+  margin: 0 6px;
+}
+@media (max-width: 700px) {
+  .camera-strip {
+    padding: 4px;
+    gap: 3px;
+  }
+  .camera-strip strong {
+    display: none;
+  }
+  .camera-strip output {
+    font-size: 11px;
+  }
+}

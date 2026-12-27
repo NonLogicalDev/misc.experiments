@@ -1,0 +1,234 @@
+// Package engine binds a typed project node to a worker job.
+// Only run follows these bindings. Inspection never invokes executables.
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/example/metrics/v1"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/compute/v1"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/worker"
+)
+
+type Input struct {
+	Artifact string `json:"artifact"`
+	Source   string `json:"source"`
+	Stage    string `json:"stage"`
+	Upstream string `json:"upstream,omitempty"`
+}
+
+type Plan struct {
+	Node     string            `json:"node"`
+	Type     string            `json:"type"`
+	Graph    string            `json:"graph"`
+	Revision string            `json:"revision"`
+	Inputs   map[string]Input  `json:"inputs"`
+	Outputs  map[string]string `json:"outputs"`
+	Tools    map[string]string `json:"tools"`
+	Job      worker.Job        `json:"job"`
+
+	workspace string
+	projectID string
+	node      *proto_project_v1.Node
+	parents   []*proto_project_v1.Checkpoint
+}
+
+// A bare node ID must be unique. A revision selector avoids guessing between branches.
+func selectNode(p *proto_project_v1.Project, selector string) (
+	*proto_project_v1.Resource, *proto_project_v1.Graph, *proto_project_v1.Node, error,
+) {
+	var resource *proto_project_v1.Resource
+	var graph *proto_project_v1.Graph
+	var node *proto_project_v1.Node
+	for _, r := range p.Resources {
+		g := new(proto_project_v1.Graph)
+		if !r.GetContent().GetTypedConfig().MessageIs(g) {
+			continue
+		}
+		if err := r.Content.TypedConfig.UnmarshalTo(g); err != nil {
+			return nil, nil, nil, err
+		}
+		prefix := r.Id + "@" + r.Revision + "/"
+		for _, n := range g.Nodes {
+			if selector != n.Id && selector != prefix+n.Id {
+				continue
+			}
+			if node != nil {
+				return nil, nil, nil, errors.New("ambiguous node ID, use graph@revision/node")
+			}
+			resource, graph, node = r, g, n
+		}
+	}
+	if node == nil {
+		return nil, nil, nil, fmt.Errorf("unknown node %q", selector)
+	}
+	return resource, graph, node, nil
+}
+
+func validateOperation(n *proto_project_v1.Node) error {
+	switch {
+	case n.TypedConfig.MessageIs(&proto_project_v1.CommandNode{}):
+		return n.TypedConfig.UnmarshalTo(&proto_project_v1.CommandNode{})
+	case n.TypedConfig.MessageIs(&proto_metrics_v1.EdgeComparison{}):
+		c := new(proto_metrics_v1.EdgeComparison)
+		if err := n.TypedConfig.UnmarshalTo(c); err != nil {
+			return err
+		}
+		if n.Dependencies[c.ScoresInput] == nil || n.Outputs[c.ReportOutput].GetMediaType() != "application/json" {
+			return errors.New("invalid comparison ports")
+		}
+		return nil
+	default:
+		return fmt.Errorf("no runnable handler for %q", n.TypedConfig.GetTypeUrl())
+	}
+}
+
+func resolveInput(
+	p *proto_project_v1.Project,
+	r *proto_project_v1.Resource,
+	g *proto_project_v1.Graph,
+	dep *proto_project_v1.Input,
+) (string, *proto_project_v1.Checkpoint, error) {
+	if id := dep.GetArtifactId(); id != "" {
+		return id, nil, nil
+	}
+	edge := dep.GetUpstream()
+	for _, n := range g.Nodes {
+		if n.Id != edge.GetNodeId() {
+			continue
+		}
+		if n.CheckpointId != "" {
+			for _, cp := range p.Checkpoints {
+				if cp.Id == n.CheckpointId && cp.Outputs[edge.Port] != "" {
+					return cp.Outputs[edge.Port], cp, nil
+				}
+			}
+		}
+		if id := n.Outputs[edge.Port].GetArtifactId(); id != "" {
+			return id, nil, nil
+		}
+
+		// A node may have published an output after the graph was created.
+		// Never silently bind a different run after a retry.
+		var producer *proto_project_v1.Checkpoint
+		for _, cp := range p.Checkpoints {
+			if cp.Outputs[edge.Port] == "" {
+				continue
+			}
+			for _, origin := range cp.Origins {
+				if origin.GetGraph().GetId() != r.Id || origin.GetGraph().GetRevision() != r.Revision || origin.NodeId != n.Id {
+					continue
+				}
+				if producer != nil && producer != cp {
+					return "", nil, fmt.Errorf("multiple checkpoints for %s.%s: bind a specific artifact", n.Id, edge.Port)
+				}
+				producer = cp
+			}
+		}
+		if producer != nil {
+			return producer.Outputs[edge.Port], producer, nil
+		}
+	}
+	return "", nil, fmt.Errorf("no saved output for %s.%s, bind a checkpoint first", edge.GetNodeId(), edge.GetPort())
+}
+
+func Resolve(root, selector string) (*Plan, error) {
+	p, err := project.Load(root)
+	if err != nil {
+		return nil, err
+	}
+	if err = project.Validate(p); err != nil {
+		return nil, err
+	}
+	r, g, n, err := selectNode(p, selector)
+	if err != nil {
+		return nil, err
+	}
+	if err = validateOperation(n); err != nil {
+		return nil, err
+	}
+	cmd := new(proto_compute_v1.Command)
+	if err = n.GetExecutor().GetTypedConfig().UnmarshalTo(cmd); err != nil {
+		return nil, fmt.Errorf("expected native command executor: %w", err)
+	}
+	env := new(proto_compute_v1.Native)
+	if err = cmd.GetEnvironment().GetTypedConfig().UnmarshalTo(env); err != nil {
+		return nil, fmt.Errorf("expected native environment: %w", err)
+	}
+	if len(n.Dependencies) != len(cmd.Inputs) || len(n.Outputs) != len(cmd.Outputs) {
+		return nil, errors.New("command ports must match node ports")
+	}
+	plan := &Plan{
+		workspace: root,
+		projectID: p.Id,
+		node:      n,
+		Node:      n.Id,
+		Type:      n.TypedConfig.TypeUrl,
+		Graph:     r.Id,
+		Revision:  r.Revision,
+		Inputs:    map[string]Input{},
+		Outputs:   map[string]string{},
+		Tools:     env.Tools,
+		Job: worker.Job{
+			Argv:   cmd.Argv,
+			Inputs: map[string]string{},
+		},
+	}
+	for _, port := range slices.Sorted(maps.Keys(n.Dependencies)) {
+		dep := n.Dependencies[port]
+		id, parent, err := resolveInput(p, r, g, dep)
+		if err != nil {
+			return nil, err
+		}
+		if parent != nil && !slices.Contains(plan.parents, parent) {
+			plan.parents = append(plan.parents, parent)
+		}
+		file, err := project.Locate(root, p, id)
+		if err != nil {
+			return nil, fmt.Errorf("input %s: %w", port, err)
+		}
+		name := cmd.Inputs[port]
+		if name == "" || plan.Job.Inputs[name] != "" {
+			return nil, fmt.Errorf("missing or duplicate input binding %s", port)
+		}
+		in := Input{
+			Artifact: id,
+			Source:   file,
+			Stage:    "inputs/" + name,
+		}
+		if e := dep.GetUpstream(); e != nil {
+			in.Upstream = e.NodeId + "." + e.Port
+		}
+		plan.Inputs[port] = in
+		plan.Job.Inputs[name] = file
+	}
+	for _, port := range slices.Sorted(maps.Keys(n.Outputs)) {
+		name := cmd.Outputs[port]
+		if name == "" {
+			return nil, fmt.Errorf("missing output binding %s", port)
+		}
+		plan.Outputs[port] = filepath.ToSlash(filepath.Join("attempts", "{attempt}", "outputs", name))
+		plan.Job.Outputs = append(plan.Job.Outputs, name)
+		if cmd.StdoutPort == port {
+			plan.Job.Stdout = name
+		}
+	}
+	if cmd.StdoutPort != "" && plan.Job.Stdout == "" {
+		return nil, errors.New("unknown stdout port")
+	}
+	if err = plan.Job.Validate(); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+func (p *Plan) outputPath(port, id string) string {
+	return strings.Replace(p.Outputs[port], "{attempt}", id, 1)
+}
