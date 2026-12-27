@@ -1,6 +1,7 @@
 package project
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -39,12 +40,18 @@ func TestInitStoresManifestAndSeparateMedia(t *testing.T) {
 	if len(p.Artifacts) == 0 {
 		t.Fatal("missing walk artifacts")
 	}
+	files := map[string]string{"points": "points.ply", "scores": "scores.json", "pose-set": "poses.json", "program": "edge.jq"}
 	for _, a := range p.Artifacts {
 		path, err := AssetPath(root, a.Id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if filepath.Base(filepath.Dir(path)) != "assets" || filepath.Base(path) != a.Id {
+		source, err := os.ReadFile(filepath.Join("../../examples/walk", files[a.Id]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := fmt.Sprintf("%x", sha256.Sum256(source))
+		if a.Digest != "sha256:"+hash || filepath.Base(filepath.Dir(path)) != "assets" || filepath.Base(path) != hash[:12]+"-"+files[a.Id] {
 			t.Fatalf("unexpected media path %s", path)
 		}
 	}

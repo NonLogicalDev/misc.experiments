@@ -4,7 +4,6 @@ package project
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -101,23 +100,6 @@ func AssetPath(root, id string) (string, error) {
 	return Locate(root, p, id)
 }
 
-func copyAsset(src, dst string) (uint64, error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return 0, err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return 0, err
-	}
-	n, err := io.Copy(out, in)
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
-	return uint64(n), err
-}
-
 // Init snapshots only declared inputs, never the rest of the source folder.
 func Init(source, root string) error {
 	data, err := os.ReadFile(filepath.Join(source, "project.proto.json"))
@@ -151,16 +133,9 @@ func Init(source, root string) error {
 		if err != nil {
 			return err
 		}
-		rel := "assets/" + a.Id
-		n, err := copyAsset(src, filepath.Join(root, rel))
-		if err != nil {
+		if err := initAsset(root, src, a); err != nil {
 			return err
 		}
-		if a.SizeBytes != nil && *a.SizeBytes != n {
-			return fmt.Errorf("unexpected size of %s", a.Id)
-		}
-		a.Locations = []string{rel}
-		a.SizeBytes = &n
 	}
 	if err = createStore(root, p); err != nil {
 		return err

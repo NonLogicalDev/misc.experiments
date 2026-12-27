@@ -12,6 +12,15 @@ import (
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 )
 
+func localAsset(t *testing.T, root, id string) string {
+	t.Helper()
+	path, err := project.AssetPath(root, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestResolveView(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "walk")
 	if err := project.Init("../../examples/walk", root); err != nil {
@@ -21,13 +30,9 @@ func TestResolveView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
 	want := nativeView{
-		points:     filepath.Join(base, "assets", "points"),
-		poses:      filepath.Join(base, "assets", "pose-set"),
+		points:     localAsset(t, root, "points"),
+		poses:      localAsset(t, root, "pose-set"),
 		title:      "Synthetic scene",
 		cameraMode: "track",
 	}
@@ -118,14 +123,14 @@ func TestCameraLayerChoosesMatchingScene(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if track.cameraMode != "track" || track.points != "-" || filepath.Base(track.poses) != "pose-set" {
+	if track.cameraMode != "track" || track.points != "-" || track.poses != localAsset(t, root, "pose-set") {
 		t.Fatalf("first scene must not inherit a cloud from another scene: %+v", track)
 	}
 	photos, err := resolveView(root, cp.Id, images.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if photos.cameraMode != "photos" || filepath.Base(photos.points) != "points" || filepath.Base(photos.poses) != "pose-set" {
+	if photos.cameraMode != "photos" || photos.points != localAsset(t, root, "points") || photos.poses != localAsset(t, root, "pose-set") {
 		t.Fatalf("wrong photo scene: %+v", photos)
 	}
 	for _, id := range []string{"absent", cloud.Id} {

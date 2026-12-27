@@ -102,13 +102,14 @@ func Load(root string) (*proto_project_v1.Project, error) {
 // Publish serializes only the manifest update. Workers prepare media outside
 // this transaction so concurrent completions keep one another's checkpoints.
 func Publish(root string, cp *proto_project_v1.Checkpoint, assets []*proto_project_v1.Artifact) error {
-	return updateManifest(root, func(p *proto_project_v1.Project) {
+	return updateManifest(root, func(p *proto_project_v1.Project) error {
 		p.Artifacts = append(p.Artifacts, assets...)
 		p.Checkpoints = append(p.Checkpoints, cp)
+		return nil
 	})
 }
 
-func updateManifest(root string, edit func(*proto_project_v1.Project)) error {
+func updateManifest(root string, edit func(*proto_project_v1.Project) error) error {
 	db, err := openDB(root, "rw")
 	if err != nil {
 		return err
@@ -123,7 +124,9 @@ func updateManifest(root string, edit func(*proto_project_v1.Project)) error {
 	if err != nil {
 		return err
 	}
-	edit(p)
+	if err := edit(p); err != nil {
+		return err
+	}
 	if err := Validate(p); err != nil {
 		return err
 	}

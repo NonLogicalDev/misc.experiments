@@ -34,6 +34,11 @@ var cli struct {
 		ContentType     string   `help:"Optional MIME type describing what the file represents."`
 		MemberMediaType []string `sep:"none" help:"MIME type of a collection member. Repeat for additional types."`
 	} `cmd:"" help:"Snapshot an additional project asset and print its content ID."`
+	AssetsRename struct {
+		Project string `arg:"" type:"existingdir"`
+		Names   string `required:"" type:"existingfile" help:"JSON map from artifact IDs to original basenames."`
+		Apply   bool   `help:"Apply the listed changes. Omit to preview."`
+	} `cmd:"" help:"Preview or apply readable, hash-prefixed asset filenames."`
 	AddGraph struct {
 		Project  string `arg:"" type:"existingdir"`
 		Resource string `arg:"" type:"existingfile"`
@@ -96,6 +101,21 @@ func execute(c *kong.Context) error {
 			fmt.Println(id)
 		}
 		return err
+	case "assets-rename":
+		args := cli.AssetsRename
+		data, err := os.ReadFile(args.Names)
+		if err != nil {
+			return err
+		}
+		var names map[string]string
+		if err := json.Unmarshal(data, &names); err != nil {
+			return err
+		}
+		changes, err := project.RenameAssets(args.Project, names, args.Apply)
+		if err != nil {
+			return err
+		}
+		return printJSON(json.MarshalIndent(changes, "", "  "))
 	case "add-graph":
 		return project.AddGraph(cli.AddGraph.Project, cli.AddGraph.Resource)
 	case "add-workspace":

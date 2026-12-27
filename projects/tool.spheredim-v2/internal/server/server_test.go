@@ -83,7 +83,7 @@ func TestLocationFollowsLocalProject(t *testing.T) {
 	if err = json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	want, err := filepath.EvalSymlinks(filepath.Join(root, "assets", "points"))
+	want, err := project.AssetPath(root, "points")
 	if err != nil || got["machine"] != "worker.test" || got["path"] != want {
 		t.Fatalf("%v want worker.test %v: %v", got, want, err)
 	}

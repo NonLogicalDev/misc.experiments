@@ -36,10 +36,11 @@ func appendResource(root, file string, kind proto.Message) error {
 	if err := resource.Content.TypedConfig.UnmarshalTo(kind); err != nil {
 		return err
 	}
-	return updateManifest(root, func(p *proto_project_v1.Project) {
+	return updateManifest(root, func(p *proto_project_v1.Project) error {
 		if g, ok := kind.(*proto_project_v1.Graph); ok {
 			describeLoaderAssets(p, g)
 		}
 		p.Resources = append(p.Resources, &resource)
+		return nil
 	})
 }
