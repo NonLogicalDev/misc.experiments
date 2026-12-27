@@ -1,3 +1,10 @@
+import { canonicalType } from "../model/registry";
+import { panelRegistry } from "../workspace/context";
+import type { Media } from "../model/types";
+import { previewFor, plyFormat, modelPreview } from "./previewRegistry";
+import { archiveListing, readPrefix } from "./assetRead";
+import { modelTargets } from "./splatTargets";
+import { PreviewLink } from "../workspace/PreviewLink";
 import { typeLabel } from "../graph/media";
 import { Download, X, FileBox } from "lucide-react";
 import { useRef } from "react";
@@ -11,15 +18,30 @@ export function ArtifactPanel({ panel, context }: PanelProps) {
     port = panel.component?.typedConfig?.port;
   const id = typeof port === "string" ? checkpoint?.outputs?.[port] : undefined;
   return id ? (
-    <FilePreview id={id} port={port} />
+    <FilePreview key={id} id={id} port={port} hint={panel.hint} full />
   ) : (
     <p className="notes">No artifact for this port.</p>
   );
 }
 
-export function ArtifactButton({ id, port }: { id: string; port: string }) {
+export function ArtifactButton({
+  id,
+  port,
+  details,
+}: {
+  id: string;
+  port: string;
+  details?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  if (!details)
+    return (
+      <PreviewLink id={id} port={port} className="file-button">
+        <FileBox size={13} />
+        <span>{port}</span>
+      </PreviewLink>
+    );
   return (
     <>
       <button
@@ -53,72 +75,72 @@ export function ArtifactButton({ id, port }: { id: string; port: string }) {
   );
 }
 
-function FilePreview({ id, port }: { id: string; port: string }) {
-  const { project } = useViewer();
-  const artifact = project.artifacts?.find((a) => a.id === id);
+function FilePreview({
+  id,
+  port,
+  full,
+  hint,
+}: {
+  id: string;
+  port: string;
+  full?: boolean;
+  hint?: Media;
+}) {
+  const context = useViewer();
+  const artifact = context.project.artifacts?.find((a) => a.id === id);
   const file = artifact?.locations?.[0]?.split("/").pop() || id;
   const size = Number(artifact?.sizeBytes);
-
   const [text, setText] = useState("");
+  const [ply, setPly] = useState<string>();
+  const preview = artifact && previewFor(artifact, port, hint);
+  const kind = preview?.kind;
   useEffect(() => {
-    setText("");
-    if (
-      !id ||
-      !(
-        artifact?.mediaType?.startsWith("text/") ||
-        artifact?.mediaType?.includes("json")
-      )
-    )
-      return;
-    const abort = new AbortController();
-    (async () => {
-      try {
-        const response = await fetch(assetUrl(id), {
-          signal: abort.signal,
-          headers: { Range: "bytes=0-65535" },
-        });
-        if (!response.ok) throw Error(`HTTP ${response.status}`);
-        const reader = response.body?.getReader();
-        if (!reader) return;
-        const chunks: Uint8Array[] = [];
-        let size = 0,
-          truncated = false;
-        while (size < 65536) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (value) {
-            const part = value.subarray(0, 65536 - size);
-            chunks.push(part);
-            size += part.length;
-            if (part.length < value.length) {
-              truncated = true;
-              break;
-            }
-          }
+    const abort = new AbortController(),
+      signal = abort.signal;
+    async function read() {
+      if (kind === "ply" && full)
+        setPly(plyFormat(await readPrefix(id, 4096, signal)));
+      if (kind === "archive") setText(await archiveListing(id, size, signal));
+      if (kind === "text") {
+        let value = await readPrefix(id, 65536, signal);
+        if (size > 65536) value += "\n… preview truncated";
+        else if (value.trimStart().match(/^[{[]/)) {
+          try {
+            value = JSON.stringify(JSON.parse(value), null, 2);
+          } catch {}
         }
-        if (size === 65536) truncated = true;
-        await reader.cancel();
-        const bytes = new Uint8Array(size);
-        let offset = 0;
-        for (const chunk of chunks) {
-          bytes.set(chunk, offset);
-          offset += chunk.length;
-        }
-        if (!abort.signal.aborted)
-          setText(
-            new TextDecoder().decode(bytes) +
-              (truncated ? "\n… preview truncated" : ""),
-          );
-      } catch (e) {
-        if (!abort.signal.aborted) setText(String(e));
+        setText(value);
       }
-    })();
+    }
+    read().catch((e) => {
+      if (!signal.aborted) setText(String(e));
+    });
     return () => abort.abort();
-  }, [id, artifact?.mediaType]);
+  }, [id, kind, full, size]);
+  const resolved = kind === "ply" && ply ? modelPreview(port, ply) : preview;
+  const component = resolved?.kind === "panel" ? resolved.component : undefined;
+  const name = canonicalType(component?.typedConfig?.["@type"]);
+  const Panel = full && name && panelRegistry.get(name);
+  const format = component?.typedConfig?.format;
+  const catalog =
+    Panel && format && format !== "poses"
+      ? modelTargets(
+          context.project,
+          context.attempts,
+          format === "mesh-ply" ? "mesh" : "splat",
+          format === "gaussian-ply" ? id : undefined,
+        )
+      : undefined;
+  const renderId = catalog?.aliases.get(id) ?? id;
+  const target = catalog?.choices.find((t) => t.id === renderId);
+  const config = { ...component?.typedConfig };
+  if (target?.cameraId) config.cameraArtifactId = target.cameraId;
+  if (renderId !== id) config.format = target?.format;
   return (
-    <div className="workspace-artifact">
+    <div className={"workspace-artifact" + (Panel ? " with-model" : "")}>
       <div className="file-heading">
         <strong>{port}</strong>
+        {id !== renderId && <span>Paged preview</span>}
         {Number.isFinite(size) && (
           <span>
             {size < 1024
@@ -137,7 +159,25 @@ function FilePreview({ id, port }: { id: string; port: string }) {
         {typeLabel(artifact)} · {id}
       </code>
       <ArtifactLocation id={id} fallbackLocations={artifact?.locations} />
-      {artifact?.mediaType?.startsWith("image/") && (
+      {full && !preview && (
+        <p className="notes">No preview registered for this file type.</p>
+      )}
+      {Panel && (
+        <Panel
+          context={context}
+          panel={{
+            id: "asset-" + id,
+            preview: true,
+            inputs: { [port]: renderId },
+            component: { ...component, typedConfig: config },
+          }}
+        />
+      )}
+      {kind === "audio" && <audio controls src={assetUrl(id)} />}
+      {kind === "video" && (
+        <video controls preload="metadata" src={assetUrl(id)} />
+      )}
+      {kind === "image" && (
         <img src={assetUrl(id)} alt={port} style={{ maxWidth: "100%" }} />
       )}
       {text && <pre>{text}</pre>}

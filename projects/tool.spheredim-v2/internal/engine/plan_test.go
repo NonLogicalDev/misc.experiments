@@ -50,3 +50,30 @@ func TestReconstructionGraphs(t *testing.T) {
 		})
 	}
 }
+
+func TestViewerNodeDoesNotSchedule(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "photos")
+	if err := project.Init("../../examples/photos", root); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "review.proto.json")
+	const graph = `{
+		"id":"review","revision":"1",
+		"content":{"typedConfig":{"@type":"/spheredim.project.v1.Graph","nodes":[{
+			"id":"inspect","typedConfig":{"@type":"/spheredim.project.v1.ViewerNode"},
+			"dependencies":{"poses":{"artifactId":"cameras"}},
+			"viewers":[{"typedConfig":{"@type":"/spheredim.viewer.v1.ViewerPanel","module":"photos"}}]
+		}]}}
+	}`
+	if err := os.WriteFile(file, []byte(graph), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := project.AddGraph(root, file); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Resolve(root, "review@1/inspect")
+	if plan != nil || err == nil || !strings.Contains(err.Error(), "no runnable handler") {
+		t.Fatalf("unexpected viewer plan: %v, %v", plan, err)
+	}
+}

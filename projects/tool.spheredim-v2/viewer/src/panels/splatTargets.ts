@@ -1,3 +1,4 @@
+import { modelFormats } from "./previewRegistry";
 import { resolveCheckpoint } from "../model/checkpoints";
 import { matchesType } from "../model/registry";
 import type { Attempt, Checkpoint, Project } from "../model/types";
@@ -5,24 +6,23 @@ import type { LayoutSpec, WorkspaceSpec } from "../workspace";
 import type { PoseSample } from "../scene/poseCollection";
 
 type SplatFormat = "gaussian-ply" | "splat" | "spz" | "rad";
-export type ModelFormat = SplatFormat | "mesh-ply";
+export type ModelFormat = SplatFormat | "mesh-ply" | "poses";
 export type SplatTarget = {
   id: string;
   checkpoint: string;
   title: string;
   port: string;
-  format: SplatFormat;
+  format: SplatFormat | "mesh-ply";
   cameraId?: string;
   tracks?: unknown;
   scene?: string;
 };
 
-const formats: Record<string, SplatFormat> = {
-  "model/vnd.spheredim.splat+ply": "gaussian-ply",
-  "model/vnd.spheredim.splat+rad": "rad",
-  "model/vnd.spheredim.splat+spz": "spz",
-  "model/vnd.spheredim.splat": "splat",
-};
+const splatFormats = Object.fromEntries(
+  Object.entries(modelFormats).filter(
+    ([, fmt]) => fmt !== "mesh-ply" && fmt !== "poses",
+  ),
+) as Record<string, SplatFormat>;
 
 // Only compare viewpoints when both results descend from the same capture.
 function capture(checkpoint: Checkpoint, checkpoints: Map<string, Checkpoint>) {
@@ -44,10 +44,33 @@ function capture(checkpoint: Checkpoint, checkpoints: Map<string, Checkpoint>) {
 
 /** Build a catalog from published results. Viewing a result never changes the graph selection. */
 export function splatTargets(project: Project, attempts: Attempt[]) {
+  return modelTargets(project, attempts, "splat");
+}
+export function modelTargets(
+  project: Project,
+  attempts: Attempt[],
+  family: "splat" | "mesh",
+  verifiedGaussian?: string,
+) {
+  const formats: Record<string, SplatTarget["format"]> =
+    family === "mesh"
+      ? { "model/vnd.spheredim.mesh+ply": "mesh-ply" }
+      : splatFormats;
   const checkpoints = new Map(project.checkpoints?.map((cp) => [cp.id, cp]));
   const types = new Map(
     project.artifacts?.map((a) => [a.id, a.contentType ?? a.mediaType]),
   );
+  // Older imports only recorded the file encoding. A PLY header or an explicit
+  // model panel can identify a Gaussian. A generic .ply suffix cannot.
+  for (const asset of project.artifacts ?? []) {
+    if (
+      !asset.contentType &&
+      asset.locations?.[0]?.toLowerCase().endsWith(".rad")
+    )
+      types.set(asset.id, "model/vnd.spheredim.splat+rad");
+  }
+  if (verifiedGaussian)
+    types.set(verifiedGaussian, "model/vnd.spheredim.splat+ply");
   const targets = new Map<string, SplatTarget>();
   const names = new Map<string, string>();
 
@@ -67,7 +90,13 @@ export function splatTargets(project: Project, attempts: Attempt[]) {
     if (!config || !Object.values(formats).includes(config.format)) return;
     const cp = resolveCheckpoint(project, checkpoints.get(panel.checkpointId));
     const id = cp?.outputs?.[config.port];
-    if (!cp || !id || targets.has(id)) return;
+    if (
+      !cp ||
+      !id ||
+      types.get(id) === "model/vnd.spheredim.points+ply" ||
+      targets.has(id)
+    )
+      return;
     if (panel.component?.name) names.set(id, panel.component.name);
     targets.set(id, {
       id,
@@ -148,8 +177,17 @@ export function splatTargets(project: Project, attempts: Attempt[]) {
   }
   const labels = choices.map((t) => t.title);
   for (const t of choices) {
-    if (labels.indexOf(t.title) !== labels.lastIndexOf(t.title))
-      t.title += " · " + t.id;
+    if (labels.indexOf(t.title) !== labels.lastIndexOf(t.title)) {
+      const n =
+        project.checkpoints?.findIndex((c) => c.id === t.checkpoint) ?? -1;
+      t.title += n >= 0 ? " · #" + (n + 1) : " · " + t.port;
+      if (
+        choices.some(
+          (other) => other !== t && other.checkpoint === t.checkpoint,
+        )
+      )
+        t.title += " · " + t.port;
+    }
   }
   return { choices, aliases };
 }

@@ -4,6 +4,7 @@ import type {
   Attempt,
   Checkpoint,
   Extension,
+  Media,
   Project,
   Resource,
   Selection,
@@ -13,6 +14,11 @@ import type { ChannelLink } from "./channels";
 export type PanelSpec = {
   id?: string;
   checkpointId?: string;
+  // Local previews and terminal viewer nodes bind only these named artifacts.
+  inputs?: Record<string, string>;
+  missing?: string[];
+  preview?: boolean;
+  hint?: Media;
   component?: Extension;
 };
 export type LayoutSpec = {
@@ -88,6 +94,7 @@ export function checkpointFor(
   panel: PanelSpec,
   context: PanelContext,
 ): Checkpoint | undefined {
+  if (panel.inputs) return { id: panel.id ?? "preview", outputs: panel.inputs };
   return resolveCheckpoint(
     context.project,
     panel.checkpointId

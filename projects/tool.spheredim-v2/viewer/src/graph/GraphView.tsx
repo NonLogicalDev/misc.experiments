@@ -1,3 +1,5 @@
+import { PreviewLink } from "../workspace/PreviewLink";
+import { graphPorts, isViewer } from "../model/ports";
 import { nodeViewerId, viewersFor } from "../workspace/nodeViewers";
 import {
   navigate,
@@ -86,6 +88,10 @@ export function GraphView({
   const height = layout?.height ?? Math.max(1, ...cards.map((n) => n.height));
   const [hoverNode, setHoverNode] = useState<string>();
   const [hoverWire, setHoverWire] = useState<number>();
+  const bindings = useMemo(
+    () => graphPorts(project, resource, attempts),
+    [project, resource, attempts],
+  );
   const media = useMemo(() => graphMedia(graph, project), [graph, project]);
   const wires = useMemo(
     () =>
@@ -317,6 +323,7 @@ export function GraphView({
           const portLabel = (port: string, side: "input" | "output") => {
             if (!port) return <span />;
             const info = media[side](n.id, port);
+            const id = bindings[side](n.id, port, job);
             const lit =
               hovered &&
               (side === "output"
@@ -328,7 +335,18 @@ export function GraphView({
                 style={{ "--wire": mediaColor(info) } as React.CSSProperties}
                 className={lit ? "port-active" : ""}
               >
-                {port}
+                {id ? (
+                  <PreviewLink
+                    id={id}
+                    port={port}
+                    selection={selection}
+                    side={side}
+                  >
+                    {port}
+                  </PreviewLink>
+                ) : (
+                  port
+                )}
               </span>
             );
           };
@@ -379,7 +397,11 @@ export function GraphView({
               className={
                 "graph-node" +
                 (neighbors && !neighbors.has(n.id) ? " dimmed" : "") +
-                (loader ? " is-loader" : " is-command") +
+                (isViewer(n)
+                  ? " is-viewer"
+                  : loader
+                    ? " is-loader"
+                    : " is-command") +
                 (active ? " selected" : "") +
                 (inTrace ? " in-trace" : "") +
                 (related.has(n.id) && !active ? " related" : "")
@@ -402,20 +424,16 @@ export function GraphView({
                   </small>
                   <strong title={n.title || n.id}>{n.title || n.id}</strong>
                 </span>
-                {Array.from(
-                  { length: Math.max(inputs.length, outputs.length) },
-                  (_, i) => (
-                    <span
-                      className="ports"
-                      key={i}
-                      style={{ height: rowHeight }}
-                    >
-                      {portLabel(inputs[i], "input")}
-                      {portLabel(outputs[i], "output")}
-                    </span>
-                  ),
-                )}
               </button>
+              {Array.from(
+                { length: Math.max(inputs.length, outputs.length) },
+                (_, i) => (
+                  <span className="ports" key={i} style={{ height: rowHeight }}>
+                    {portLabel(inputs[i], "input")}
+                    {portLabel(outputs[i], "output")}
+                  </span>
+                ),
+              )}
               {viewers.length > 0 && (
                 <div className="node-viewers">
                   {viewers.map((viewer, i) => {

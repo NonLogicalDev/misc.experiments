@@ -66,11 +66,16 @@
 .workspace-tabs {
   height: 100%;
   overflow-x: auto;
-  scrollbar-width: none;
+  overflow-y: hidden;
+  min-width: 0;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #495665 transparent;
   flex: 1;
   gap: 0;
 }
 .workspace-tabs button {
+  flex: none;
   height: 100%;
   white-space: nowrap;
   color: #abb9c7;
@@ -311,4 +316,36 @@
     height: 2px;
     margin-top: 4px;
   }
+}
+
+.workspace-tabs .close-preview {
+  padding: 0 7px 0 2px;
+  background: #232939;
+  box-shadow: inset 0 -2px var(--accent);
+}
+.workspace-tabs .close-preview:hover {
+  color: white;
+}
+a.file-button {
+  text-decoration: none;
+  cursor: pointer;
+}
+a.file-button:hover {
+  text-decoration: underline;
+}
+
+.workspace-artifact.with-model {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+}
+.workspace-artifact video {
+  display: block;
+  max-height: 70vh;
+  max-width: 100%;
+  margin: 10px auto;
+}
+.workspace-artifact .model-panel {
+  min-height: 180px;
 }

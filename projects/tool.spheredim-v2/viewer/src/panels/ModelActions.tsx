@@ -86,7 +86,9 @@ export function ModelActions({
           <label className="splat-target">
             <span>Source</span>
             <select
-              aria-label="Splat source"
+              aria-label={
+                format === "mesh-ply" ? "Mesh source" : "Splat source"
+              }
               value={artifact}
               title={targets.find((target) => target.id === artifact)?.title}
               onChange={(event) => switchTarget(event.currentTarget.value)}
@@ -108,7 +110,7 @@ export function ModelActions({
           {copied ? <Check size={13} /> : <Copy size={13} />}
           <span>{copied ? "Copied" : "Copy view"}</span>
         </button>
-        <ArtifactButton id={artifact} port="Artifact" />
+        <ArtifactButton details id={artifact} port="Artifact" />
         {manual && (
           <textarea
             autoFocus

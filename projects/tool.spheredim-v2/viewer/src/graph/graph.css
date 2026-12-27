@@ -314,3 +314,23 @@
     transition: none;
   }
 }
+
+.ports a {
+  display: block;
+  color: inherit;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  text-decoration: none;
+}
+.ports a:hover,
+.ports a:focus-visible {
+  color: var(--wire);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ports span:has(a:hover)::before {
+  box-shadow: 0 0 6px var(--wire);
+}
+.graph-node.is-viewer .node-title {
+  border-left: 3px solid #c2a4ff;
+}

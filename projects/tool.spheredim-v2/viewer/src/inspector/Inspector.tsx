@@ -10,6 +10,7 @@ type Props = {
   result?: Checkpoint;
   item?: Node | Checkpoint;
   node?: Node;
+  inputIds?: Record<string, string>;
   checkpoint?: Checkpoint;
   project: Project | null;
   inspectTab: "overview" | "state";
@@ -25,6 +26,7 @@ export function Inspector({
   result,
   item,
   node,
+  inputIds,
   checkpoint,
   project,
   inspectTab,
@@ -81,11 +83,11 @@ export function Inspector({
                   {Object.entries(node.dependencies || {}).length ? (
                     Object.entries(node.dependencies || {}).map(
                       ([port, dependency]) =>
-                        dependency.artifactId ? (
+                        (inputIds?.[port] ?? dependency.artifactId) ? (
                           <ArtifactBinding
                             key={port}
                             port={port}
-                            id={dependency.artifactId}
+                            id={inputIds?.[port] ?? dependency.artifactId!}
                             project={project}
                           />
                         ) : (
@@ -115,12 +117,21 @@ export function Inspector({
                     node.outputs && (
                       <>
                         <h3>Declared outputs</h3>
-                        {Object.entries(node.outputs).map(([port, output]) => (
-                          <div className="binding" key={port}>
-                            <strong>{port}</strong>
-                            <MediaLabel info={output} />
-                          </div>
-                        ))}
+                        {Object.entries(node.outputs).map(([port, output]) =>
+                          output.artifactId ? (
+                            <ArtifactBinding
+                              key={port}
+                              port={port}
+                              id={output.artifactId}
+                              project={project}
+                            />
+                          ) : (
+                            <div className="binding" key={port}>
+                              <strong>{port}</strong>
+                              <MediaLabel info={output} />
+                            </div>
+                          ),
+                        )}
                       </>
                     )
                   )}

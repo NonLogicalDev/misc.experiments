@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Compare image quality</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font: 14px/1.5 system-ui;
+        background: #0c1219;
+        color: #e1eaf3;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        max-width: 920px;
+        margin: auto;
+        padding: clamp(10px, 4vw, 48px);
+      }
+      h1 {
+        font-size: 21px;
+        margin: 0;
+      }
+      p,
+      th {
+        color: #a2b3c4;
+        font-weight: 400;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        text-align: right;
+        border-bottom: 1px solid #2c3844;
+        padding: 10px 4px;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+      }
+      section {
+        margin: 24px 0;
+      }
+      h2 {
+        font-size: 14px;
+        font-weight: 500;
+      }
+      figure {
+        display: flex;
+        align-items: center;
+        position: relative;
+        height: 175px;
+        margin: 0;
+        gap: 3px;
+        background: linear-gradient(
+          transparent calc(50% - 0.5px),
+          #647180 50%,
+          transparent calc(50% + 0.5px)
+        );
+      }
+      i {
+        flex: 1;
+        position: relative;
+        background: #70d9be;
+        border-radius: 2px;
+      }
+      i:hover {
+        outline: 1px solid white;
+      }
+      small {
+        color: #96aabe;
+      }
+      output {
+        display: block;
+        min-height: 24px;
+        margin-top: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Image quality</h1>
+      <p id="status">Reading comparison inputs…</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Baseline</th>
+            <th>Candidate</th>
+            <th>Change</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <section hidden>
+        <h2>Change in PSNR by evaluation image · dB</h2>
+        <figure></figure>
+        <output></output
+        ><small
+          >Each bar compares the same position in both evaluation lists. Green
+          shows a gain, orange a loss.</small
+        >
+      </section>
+    </main>
+    <script type="module">
+      const params = new URLSearchParams(location.search);
+      async function load(port) {
+        const id = params.get("input." + port);
+        if (!id) throw Error("Missing input " + port);
+        const response = await fetch(
+          new URL("../../api/assets/" + encodeURIComponent(id), location.href),
+        );
+        if (!response.ok) throw Error(port + " returned " + response.status);
+        return response.json();
+      }
+      const status = document.querySelector("#status");
+      const signed = (n, places) => (n > 0 ? "+" : "") + n.toFixed(places);
+      try {
+        const [a, b] = await Promise.all([load("baseline"), load("candidate")]);
+        const fields = [
+          ["PSNR · dB", "avg_psnr", 2],
+          ["Structural similarity", "avg_ssim", 4],
+          ["Absolute error", "avg_l1", 4],
+        ];
+        for (const [label, key, digits] of fields) {
+          if (!Number.isFinite(a[key]) || !Number.isFinite(b[key])) continue;
+          const row = document.querySelector("tbody").insertRow();
+          for (const value of [
+            label,
+            a[key].toFixed(digits),
+            b[key].toFixed(digits),
+            signed(b[key] - a[key], digits),
+          ])
+            row.insertCell().textContent = value;
+        }
+        if (!a.psnr?.length || a.psnr.length !== b.psnr?.length)
+          throw Error("Per-image scores require equal evaluation sets.");
+        const delta = a.psnr.map((v, i) => b.psnr[i] - v);
+        const range = Math.max(0.001, ...delta.map(Math.abs));
+        status.textContent =
+          "PSNR improved on " +
+          delta.filter((v) => v > 0).length +
+          " of " +
+          delta.length +
+          " images.";
+        document.querySelector("section").hidden = false;
+        const output = document.querySelector("output");
+        output.textContent = "Hover or focus a bar to see the scores.";
+        delta.forEach((v, i) => {
+          const bar = document.createElement("i");
+          bar.tabIndex = 0;
+          const label =
+            "Image " +
+            (i + 1) +
+            " · " +
+            a.psnr[i].toFixed(2) +
+            " → " +
+            b.psnr[i].toFixed(2) +
+            " dB (" +
+            signed(v, 2) +
+            ")";
+          bar.setAttribute("aria-label", label);
+          bar.onmouseenter = bar.onfocus = () => (output.textContent = label);
+          bar.style.height = (Math.abs(v) / range) * 48 + "%";
+          bar.style.transform = "translateY(" + (v > 0 ? -50 : 50) + "%)";
+          if (v < 0) bar.style.background = "#f7a66c";
+          document.querySelector("figure").append(bar);
+        });
+      } catch (e) {
+        status.textContent = e.message;
+      }
+    </script>
+  </body>
+</html>

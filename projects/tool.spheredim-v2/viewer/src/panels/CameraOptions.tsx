@@ -121,7 +121,7 @@ export function CameraOptions({
               <input
                 type="range"
                 aria-label="Cone size"
-                min={0.25}
+                min={0.1}
                 max={3}
                 step={0.05}
                 value={cones.scale}

@@ -1,3 +1,8 @@
+import { nodeType } from "../model/registry";
+import { isViewer } from "../model/ports";
+import { graphMedia } from "../graph/media";
+import type { PanelSpec } from "./context";
+import { modelFormats } from "../panels/previewRegistry";
 import type { Node, Project, Resource, Checkpoint } from "../model/types";
 import type { WorkspaceSpec } from "./context";
 
@@ -37,9 +42,10 @@ export function nodeViewerId(id: string, index: number) {
 // Explicit viewers keep their order. Offer standard viewers for remaining model ports.
 export function viewersFor(node: Node, project?: Project) {
   const viewers = [...(node.viewers ?? [])];
-  const cp = node.checkpointId
-    ? project?.checkpoints?.find((c) => c.id === node.checkpointId)
-    : undefined;
+  const cp =
+    node.checkpointId && nodeType(node) !== "Loader"
+      ? project?.checkpoints?.find((c) => c.id === node.checkpointId)
+      : undefined;
   const ports = new Set([
     ...Object.keys(node.outputs ?? {}),
     ...Object.keys(cp?.outputs ?? {}),
@@ -61,18 +67,22 @@ export function viewersFor(node: Node, project?: Project) {
       "application/vnd.spheredim.track+json",
     ].includes(type(p) ?? ""),
   );
-  const formats: Record<string, string> = {
-    "model/vnd.spheredim.mesh+ply": "mesh-ply",
-    "model/vnd.spheredim.splat+ply": "gaussian-ply",
-    "model/vnd.spheredim.splat+rad": "rad",
-    "model/vnd.spheredim.splat+spz": "spz",
-    "model/vnd.spheredim.splat": "splat",
-  };
+  const formats = modelFormats;
   for (const port of ports) {
     const format = formats[type(port) ?? ""];
-    if (!format || viewers.some((v) => v.typedConfig?.port === port)) continue;
+    if (
+      !format ||
+      format === "poses" ||
+      viewers.some((v) => v.typedConfig?.port === port)
+    )
+      continue;
     viewers.push({
-      name: format === "mesh-ply" ? "Mesh" : "Splats",
+      name:
+        format === "mesh-ply"
+          ? type(port)?.includes("points")
+            ? "Points"
+            : "Mesh"
+          : "Splats",
       typedConfig: {
         "@type": "/spheredim.viewer.v1.ModelPanel",
         format,
@@ -98,4 +108,58 @@ export function withNodeViewers(
     root: { panel: { id: nodeViewerId(node.id, index), component } },
   }));
   return { ...workspace, windows: [...(workspace.windows ?? []), { tabs }] };
+}
+
+export function previewWorkspace(
+  base: WorkspaceSpec,
+  route: URLSearchParams,
+  project: Project,
+  owner?: Node,
+  graph?: Resource,
+  bindings?: { values: Record<string, string>; missing: string[] },
+): WorkspaceSpec {
+  const key = route.get("tab");
+  if (!key) return base;
+  let panel: PanelSpec, title: string;
+  if (key === "preview") {
+    const port = route.get("port") || "artifact",
+      id = route.get("asset");
+    if (!id || !project.artifacts?.some((a) => a.id === id)) return base;
+    const side = route.get("side");
+    const hint =
+      graph && owner && (side === "input" || side === "output")
+        ? graphMedia(graph.content.typedConfig ?? {}, project)[side](
+            owner.id,
+            port,
+          )
+        : undefined;
+    panel = {
+      id: key,
+      inputs: { [port]: id },
+      hint,
+      component: {
+        typedConfig: { "@type": "/spheredim.viewer.v1.ArtifactPanel", port },
+      },
+    };
+    title = port;
+  } else {
+    if (!owner || !key.startsWith("node-")) return base;
+    const tab = withNodeViewers({}, owner, project).windows?.[0].tabs?.find(
+      (t) => t.root?.panel?.id === key,
+    );
+    if (!tab?.root?.panel) return base;
+    panel = tab.root.panel;
+    if (isViewer(owner)) {
+      if (!bindings) return base;
+      panel = { ...panel, inputs: bindings.values, missing: bindings.missing };
+    }
+    title = tab.title || owner.title || owner.id;
+  }
+  return {
+    ...base,
+    windows: [
+      ...(base.windows ?? []),
+      { tabs: [{ title, group: "temporary", root: { panel } }] },
+    ],
+  };
 }

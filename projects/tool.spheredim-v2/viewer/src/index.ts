@@ -22,3 +22,9 @@ export {
 } from "./workspace";
 
 export * from "./model/lineage";
+
+export {
+  registerPreview,
+  previewFor,
+  type Preview,
+} from "./panels/previewRegistry";

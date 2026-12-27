@@ -1,3 +1,4 @@
+import { graphPorts } from "../model/ports";
 import {
   navigate,
   useRoute,
@@ -5,7 +6,7 @@ import {
   routeSelection,
 } from "../workspace/routes";
 import { recordedAttempts } from "../model/lineage";
-import { checkpointNode, withNodeViewers } from "../workspace/nodeViewers";
+import { checkpointNode, previewWorkspace } from "../workspace/nodeViewers";
 import React, { useEffect, useMemo, useState } from "react";
 import type { Selection, Node } from "../model/types";
 import { matchesType, types } from "../model/registry";
@@ -106,11 +107,20 @@ export default function App() {
     )?.content.typedConfig as WorkspaceSpec | undefined;
   const owner =
     selection?.kind === "node" ? node : checkpointNode(graphs, checkpoint);
-  const layout = withNodeViewers(
-    workspace ?? defaultWorkspace,
-    owner,
-    project ?? undefined,
-  );
+  const graph =
+    selection?.kind === "node"
+      ? graphs.find(
+          (g) => g.id === selection.graph && g.revision === selection.revision,
+        )
+      : undefined;
+  const bindings =
+    project && graph && node
+      ? graphPorts(project, graph, attempts).bindings(node, attempt)
+      : undefined;
+  const base = workspace ?? defaultWorkspace;
+  const layout = project
+    ? previewWorkspace(base, route, project, owner, graph, bindings)
+    : base;
   const checkpointList = (
     <CheckpointList
       attempts={attempts}
@@ -128,6 +138,7 @@ export default function App() {
       result={result}
       item={item}
       node={node}
+      inputIds={bindings?.values}
       checkpoint={checkpoint}
       project={project}
       inspectTab={inspectTab}

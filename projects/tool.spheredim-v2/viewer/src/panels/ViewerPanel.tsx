@@ -9,7 +9,9 @@ export function ViewerPanel({ panel, context }: PanelProps) {
   const checkpoint = checkpointFor(panel, context);
   const path = projectBase + "/viewers/" + encodeURIComponent(name) + "/";
   const query = new URLSearchParams();
-  if (checkpoint) query.set("checkpoint", checkpoint.id);
+  for (const [port, id] of Object.entries(panel.inputs ?? {}))
+    query.set("input." + port, id);
+  if (checkpoint && !panel.inputs) query.set("checkpoint", checkpoint.id);
   const selected = context.selection;
   if (selected?.kind === "node") {
     query.set("graph", selected.graph);

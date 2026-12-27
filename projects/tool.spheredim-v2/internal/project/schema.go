@@ -151,6 +151,11 @@ func validateGraph(
 		if loader && (n.Executor != nil || len(n.Outputs) == 0) {
 			return fmt.Errorf("loader %s requires saved outputs and no executor", n.Id)
 		}
+		if n.TypedConfig.MessageIs(&proto_project_v1.ViewerNode{}) {
+			if err := validateViewerNode(n); err != nil {
+				return fmt.Errorf("viewer node %s: %w", n.Id, err)
+			}
+		}
 		for port, out := range n.Outputs {
 			if loader && out.GetArtifactId() == "" {
 				return fmt.Errorf("missing loader artifact %s.%s", n.Id, port)
@@ -187,6 +192,59 @@ func validateGraph(
 	for _, link := range g.Links {
 		if nodes[link.FromId] == nil || nodes[link.ToId] == nil {
 			return fmt.Errorf("broken link %s -> %s", link.FromId, link.ToId)
+		}
+	}
+	return nil
+}
+
+// Viewer nodes consume graph inputs directly. The common dependency pass
+// checks each binding against the project's artifacts and producer ports.
+func validateViewerNode(n *proto_project_v1.Node) error {
+	if n.Executor != nil || n.CheckpointId != "" || len(n.Outputs) != 0 {
+		return fmt.Errorf("cannot declare an executor, checkpoint or outputs")
+	}
+	if len(n.Dependencies) == 0 || len(n.Viewers) == 0 {
+		return fmt.Errorf("requires at least one input and one viewer")
+	}
+	for i, view := range n.Viewers {
+		config := view.GetTypedConfig()
+		if config.GetTypeUrl() == "" {
+			return fmt.Errorf("viewer %d has no type", i)
+		}
+		// Unknown panel types own their settings. Check the ports of built-ins.
+		var ports []string
+		switch {
+		case config.MessageIs(&proto_viewer_v1.ViewerPanel{}):
+			panel := new(proto_viewer_v1.ViewerPanel)
+			if err := config.UnmarshalTo(panel); err != nil {
+				return err
+			}
+			if !ValidID(panel.Module) {
+				return fmt.Errorf("invalid viewer module %q", panel.Module)
+			}
+		case config.MessageIs(&proto_viewer_v1.ArtifactPanel{}):
+			panel := new(proto_viewer_v1.ArtifactPanel)
+			if err := config.UnmarshalTo(panel); err != nil {
+				return err
+			}
+			ports = append(ports, panel.Port)
+		case config.MessageIs(&proto_viewer_v1.ModelPanel{}):
+			panel := new(proto_viewer_v1.ModelPanel)
+			if err := config.UnmarshalTo(panel); err != nil {
+				return err
+			}
+			ports = append(ports, panel.Port)
+			switch camera := panel.Cameras.(type) {
+			case *proto_viewer_v1.ModelPanel_CameraArtifactId:
+				return fmt.Errorf("bind the camera through a named input and camera_port")
+			case *proto_viewer_v1.ModelPanel_CameraPort:
+				ports = append(ports, camera.CameraPort)
+			}
+		}
+		for _, port := range ports {
+			if n.Dependencies[port] == nil {
+				return fmt.Errorf("viewer %d references undeclared input %q", i, port)
+			}
 		}
 	}
 	return nil

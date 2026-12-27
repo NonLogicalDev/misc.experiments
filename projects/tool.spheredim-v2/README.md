@@ -25,11 +25,11 @@ The [iOS scan](adapters/ios) and [X5 walk](adapters/walk) recipes use the same w
 
 ## Inspect a result
 
-- Open History in Graph to trace checkpoint parents and search by output, number, or local update time. Select a result to see the graph that produced it. Graph revisions also includes definitions without a saved run.
-- Click a viewer link on a graph node to open its result. Drag the inspector divider or use the arrow keys to resize it. Double-click to reset it.
+- Open History in Graph to trace checkpoint parents and search by output, number, or local update time. Select a result to see the graph that produced it. Graph revisions also include definitions without a saved run.
+- Click any resolved input or output on the card or in the inspector. Its preview opens in a temporary tab. Click the node header to inspect it. The links below the ports open configured viewers. Drag the inspector divider or use the arrow keys to resize it. Double-click to reset it.
 - In Graph, zoom with the wheel and drag the background to pan. Hover over a wire to trace its endpoints and see the artifact type. Select an artifact to inspect its location and available previews. Open Logs for the selected attempt. New worker logs include a timestamp for each line.
 - In a mesh or splat view, move with WASD, use E to rise and Q to descend, or use a gamepad. Hold either bumper to move faster. Press F or the top face button (Xbox Y) to jump to the nearest camera on the active track. Use Camera options to change the vertical field of view, show the track and adjust the camera cones. Fixed screen size keeps distant cones readable.
-- In Gaussian splat, choose Source to compare results. The URL records the tab and selected source. Overview fits the recorded camera positions with a margin when they are available.
+- In a mesh or Gaussian splat tab, choose Source to compare results. The URL records the tab and selected source. Overview fits the recorded camera positions with a margin when they are available.
 - Select a pose or scrub an ordered track. Snap orientation uses the recorded direction once. Follow orientation applies it at each pose. For a rig, select the lens to follow. Copy view captures the current camera and source selection.
 - Open Reference to see the source photo. Aligned projects it at the current viewing angle and leaves areas outside the photo empty. Source shows the whole photograph. A change in position can still shift nearby objects because the preview corrects rotation only.
 
@@ -43,6 +43,32 @@ The [iOS scan](adapters/ios) and [X5 walk](adapters/walk) recipes use the same w
 - `spheredim add-asset PROJECT FILE --media-type application/json` imports an independent file and prints its content ID. `spheredim add-workspace PROJECT layout.proto.json` appends a workspace revision. The last published workspace opens by default.
 
 The project directory stores a SQLite manifest and attempt receipts as binary protobuf. Portable definitions use `*.proto.json`. A leading slash in an Any type URL is sufficient here. The suffix after the last slash identifies the message. Register the descriptor before importing new typed JSON. The binary store preserves unknown fields and extensions.
+
+Imported files in `assets/` keep their basename and extension after a 12-character SHA-256 prefix. The manifest retains the full digest. Resolve files by artifact ID with `spheredim locate PROJECT ID`. To name old imports, supply a JSON object mapping IDs to basenames, for example `{"raw":"scan.zip","program":"prepare.py"}`. Preview the changes with `spheredim assets-rename PROJECT --names=names.json` and add `--apply` to update the files and manifest. The migration uses hard links within the project and preserves artifact IDs.
+
+## Add a viewer
+
+The workspace controls permanent tabs. Opening a port creates a local preview and leaves the workspace untouched. [registerPreview](viewer/src/panels/previewRegistry.ts) maps a content type or transport MIME type to a preview. A factory receives the port name and can return a registered panel. Unknown formats still show the artifact location and an explicit download link.
+
+Use a [ViewerNode](proto/spheredim/project/v1/graph.proto) when a view combines inputs. For example, mount the [metrics viewer](viewer/interfaces/metrics) with `--viewer metrics=viewer/interfaces/metrics` and add this node to a graph where `initial` and `refined` each publish a `metrics` port. The two runs must use the same evaluation images in the same order for the chart to be meaningful.
+
+```json
+{
+  "id": "compare",
+  "title": "Compare image quality",
+  "typedConfig": { "@type": "/spheredim.project.v1.ViewerNode" },
+  "dependencies": {
+    "baseline": { "upstream": { "nodeId": "initial", "port": "metrics" } },
+    "candidate": { "upstream": { "nodeId": "refined", "port": "metrics" } }
+  },
+  "viewers": [{
+    "name": "Compare scores",
+    "typedConfig": { "@type": "/spheredim.viewer.v1.ViewerPanel", "module": "metrics" }
+  }]
+}
+```
+
+The module receives `input.baseline` and `input.candidate` as artifact IDs in its query string. Resolve each ID against the project’s `api/assets/` endpoint. The viewer waits until every input resolves. It has no executor and creates no attempt. For a built-in model view, bind the model and camera collection as dependencies and refer to their names in `ModelPanel.port` and `ModelPanel.cameraPort`.
 
 ## Execution and serving
 

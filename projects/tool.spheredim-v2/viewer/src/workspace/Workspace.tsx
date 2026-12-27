@@ -2,7 +2,15 @@ import { navigate, tabKeys, tabRoute, useRoute } from "./routes";
 import { InspectorGrip } from "./InspectorGrip";
 import { ProjectPicker } from "./ProjectPicker";
 import { LogDrawer } from "../panels/LogDrawer";
-import { Workflow, Activity, Box, Orbit, File, PanelRight } from "lucide-react";
+import {
+  Workflow,
+  Activity,
+  Box,
+  Orbit,
+  File,
+  PanelRight,
+  X,
+} from "lucide-react";
 import React, { useMemo, useState } from "react";
 import { canonicalType } from "../model/registry";
 import {
@@ -31,6 +39,12 @@ function Layout({
   path: string;
   resizable?: boolean;
 }): React.ReactNode {
+  if (layout?.panel?.missing?.length)
+    return (
+      <div className="empty">
+        Waiting for inputs · {layout.panel.missing.join(", ")}
+      </div>
+    );
   if (layout?.panel) {
     const name = canonicalType(layout.panel.component?.typedConfig?.["@type"]);
     const Component = name && panelRegistry.get(name);
@@ -130,7 +144,51 @@ export function Workspace({
   const key = keys[index];
   // A pinned tab keeps its comparison source when the user visits History.
   const sources = React.useRef(new Map<string, string>());
-  const source = route.get("splat");
+  const sourceKey =
+    tabs[index]?.root?.panel?.component?.typedConfig?.format === "mesh-ply"
+      ? "mesh"
+      : "splat";
+  const source = route.get(sourceKey);
+  const strip = React.useRef<HTMLDivElement>(null);
+  const temp = tabs[index]?.group === "temporary";
+  React.useEffect(() => {
+    const bar = strip.current;
+    if (!bar) return;
+    const active = bar.querySelector<HTMLElement>(".active");
+    if (temp) bar.scrollLeft = bar.scrollWidth;
+    else active?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    function scroll(e: WheelEvent) {
+      if (
+        !bar ||
+        e.ctrlKey ||
+        Math.abs(e.deltaX) >= Math.abs(e.deltaY) ||
+        bar.scrollWidth <= bar.clientWidth
+      )
+        return;
+      e.preventDefault();
+      bar.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    }
+    bar.addEventListener("wheel", scroll, { passive: false });
+    return () => bar.removeEventListener("wheel", scroll);
+  }, [key, temp, tabs.length]);
+  function closePreview() {
+    const back = route.get("backTab");
+    const graphIndex = tabs.findIndex(
+      (t) =>
+        kind(t.root) === "GraphPanel" ||
+        kind(t.root?.split?.first) === "GraphPanel" ||
+        kind(t.root?.split?.first) === "CheckpointList",
+    );
+    navigate(
+      tabRoute(
+        route,
+        back && back !== key && keys.includes(back)
+          ? back
+          : keys[Math.max(0, graphIndex)],
+      ),
+      true,
+    );
+  }
   const pin = tabs[index]?.root?.panel?.checkpointId;
   React.useEffect(() => {
     if (!pin) return;
@@ -164,9 +222,14 @@ export function Workspace({
         Object.values(cp.outputs ?? {}).includes(source),
       )?.id) ||
     root?.panel?.checkpointId;
-  const job = pinned
-    ? context.attempts.find((a) => a.checkpoint_id === pinned)
-    : context.selectedAttempt;
+  const previewAsset = temp ? route.get("asset") : null;
+  const job = previewAsset
+    ? context.attempts.find((a) =>
+        Object.values(a.outputs ?? {}).includes(previewAsset),
+      )
+    : pinned
+      ? context.attempts.find((a) => a.checkpoint_id === pinned)
+      : context.selectedAttempt;
   return (
     <WorkspaceProvider value={context}>
       <div className="workspace">
@@ -174,6 +237,7 @@ export function Workspace({
           <ProjectPicker project={context.project} />
           {tabs.length > 1 && (
             <div
+              ref={strip}
               className="workspace-tabs"
               role="group"
               aria-label="Project views"
@@ -193,13 +257,30 @@ export function Workspace({
                         if (i === index) return;
                         const next = tabRoute(route, keys[i]);
                         const saved = sources.current.get(keys[i]);
-                        if (saved) next.set("splat", saved);
+                        if (saved)
+                          next.set(
+                            tab.root?.panel?.component?.typedConfig?.format ===
+                              "mesh-ply"
+                              ? "mesh"
+                              : "splat",
+                            saved,
+                          );
                         navigate(next);
                       }}
                     >
                       <Icon size={14} />
                       {tab.title || `Tab ${i + 1}`}
                     </button>
+                    {tab.group === "temporary" && (
+                      <button
+                        className="close-preview"
+                        aria-label="Close preview"
+                        title="Close preview"
+                        onClick={closePreview}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
                   </React.Fragment>
                 );
               })}
@@ -220,7 +301,7 @@ export function Workspace({
         <div className={"workspace-content" + (graph ? " graph-layout" : "")}>
           {tabs.length ? (
             <Layout
-              key={key}
+              key={key === "preview" ? route.get("asset") : key}
               resizable={graph}
               layout={displayed}
               context={context}

@@ -42,7 +42,18 @@ export function navigate(params: URLSearchParams, replace = false) {
 export function tabRoute(current: URLSearchParams, tab: string) {
   const route = new URLSearchParams(current);
   route.set("tab", tab);
-  for (const k of ["splat", "panel", "camera", "up"]) route.delete(k);
+  for (const k of [
+    "splat",
+    "mesh",
+    "panel",
+    "camera",
+    "up",
+    "asset",
+    "port",
+    "side",
+    "backTab",
+  ])
+    route.delete(k);
   return route;
 }
 export function selectionRoute(current: URLSearchParams, s: Selection) {

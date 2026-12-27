@@ -27,7 +27,7 @@ message Node {
   // already identifies this instance. New nodes supply a typed config.
   google.protobuf.Any typed_config = 9;
 
-  // Optional presentation hints. Execution never depends on a viewer.
+  // Required on ViewerNode and optional elsewhere. Viewers never schedule work.
   repeated Extension viewers = 10;
 }
 
@@ -36,6 +36,9 @@ message Node {
 message CheckpointNode {} // Uses checkpoint_id and exposes the saved outputs.
 // Reads existing artifact bindings without scheduling a computation.
 message LoaderNode {}
+// Presents dependencies as named input ports to one or more viewers.
+// Has no executor, checkpoint or outputs. Bind saved results through inputs.
+message ViewerNode {}
 message NoteNode {}       // Uses title and notes.
 message CommandNode {}    // Ad hoc work defined by the executor and ports.
 

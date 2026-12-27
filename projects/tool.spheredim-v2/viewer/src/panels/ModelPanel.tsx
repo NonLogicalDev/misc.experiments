@@ -12,7 +12,7 @@ import {
 import { ModelActions } from "./ModelActions";
 import {
   correspondingPose,
-  splatTargets,
+  modelTargets,
   type ModelFormat,
 } from "./splatTargets";
 import { useId, useEffect, useMemo, useRef, useState } from "react";
@@ -55,6 +55,7 @@ export function plyHasFaces(bytes: ArrayBuffer): boolean {
 const FORMATS = new Set<ModelFormat>([
   "gaussian-ply",
   "mesh-ply",
+  "poses",
   "splat",
   "spz",
   "rad",
@@ -74,17 +75,30 @@ export function ModelPanel({ panel, context }: PanelProps) {
     cameraFromURL(globalThis.location?.search ?? ""),
   );
   const initialId = checkpoint?.outputs?.[initialPort];
+  const sourceKey = initialFormat === "mesh-ply" ? "mesh" : "splat";
   const catalog = useMemo(
     () =>
-      initialFormat && initialFormat !== "mesh-ply"
-        ? splatTargets(context.project, context.attempts)
+      !panel.inputs && initialFormat && initialFormat !== "poses"
+        ? modelTargets(
+            context.project,
+            context.attempts,
+            sourceKey,
+            initialFormat === "gaussian-ply" ? initialId : undefined,
+          )
         : undefined,
-    [context.project, context.attempts, initialFormat],
+    [
+      context.project,
+      context.attempts,
+      initialFormat,
+      panel.inputs,
+      sourceKey,
+      initialId,
+    ],
   );
   const route = useRoute();
   const choice =
     !route.has("panel") || route.get("panel") === panel.id
-      ? (route.get("splat") ?? undefined)
+      ? (route.get(sourceKey) ?? undefined)
       : undefined;
   const findTarget = (id?: string) =>
     id
@@ -119,7 +133,7 @@ export function ModelPanel({ panel, context }: PanelProps) {
   const speedRef = useRef(speed);
   speedRef.current = speed;
   const helpId = useId();
-  const [cones, setCones] = useState<ConeOptions>({ scale: 1, fixed: false });
+  const [coneOverride, setCones] = useState<ConeOptions>();
   const [posesVisible, setPosesVisible] = useState({
     overview: !linkedView,
     follow: false,
@@ -215,6 +229,13 @@ export function ModelPanel({ panel, context }: PanelProps) {
   >(() => null);
   const [samples, setSamples] = useState<PoseSample[]>([]);
   const sample = samples[index];
+  const fisheye = samples[0]?.lensModels?.some(
+    (m) => m.projection === "fisheye",
+  );
+  const cones = useMemo(
+    () => coneOverride ?? { scale: fisheye ? 0.3 : 1, fixed: false },
+    [coneOverride, fisheye],
+  );
   const pendingPose = useRef<PoseSample | undefined>(undefined);
   function switchTarget(nextId: string) {
     const next = catalog?.choices.find((t) => t.id === nextId);
@@ -242,7 +263,7 @@ export function ModelPanel({ panel, context }: PanelProps) {
     setCount(0);
     setPaths([]);
     setSamples([]);
-    route.set("splat", next.id);
+    route.set(sourceKey, next.id);
     if (panel.id) route.set("panel", panel.id);
     if (!related) {
       route.delete("camera");
@@ -547,7 +568,14 @@ export function ModelPanel({ panel, context }: PanelProps) {
           );
           boundingBox = cameraBox;
         }
-        if (format === "mesh-ply") {
+        if (format === "poses") {
+          if (!poses?.positions.length)
+            throw Error("No camera poses in this file");
+          boundingBox ??= new THREE.Box3().setFromCenterAndSize(
+            new THREE.Vector3().fromArray(poses.positions[0]),
+            new THREE.Vector3(1, 1, 1),
+          );
+        } else if (format === "mesh-ply") {
           const [{ PLYLoader }, bytes] = await Promise.all([
             import("three/examples/jsm/loaders/PLYLoader.js"),
             meshBytes(url, abort.signal),
@@ -891,19 +919,21 @@ export function ModelPanel({ panel, context }: PanelProps) {
       }}
     >
       <div className="model-canvas" ref={mount} />
-      <ModelActions
-        project={context.project.id}
-        checkpoint={checkpointId}
-        artifact={id}
-        targets={target ? catalog?.choices : undefined}
-        switchTarget={switchTarget}
-        port={port}
-        format={format}
-        cameraId={count ? cameraId : undefined}
-        index={index}
-        follow={follow}
-        read={() => exposeView.current()}
-      />
+      {!panel.preview && (
+        <ModelActions
+          project={context.project.id}
+          checkpoint={checkpointId}
+          artifact={id}
+          targets={target ? catalog?.choices : undefined}
+          switchTarget={switchTarget}
+          port={port}
+          format={format}
+          cameraId={count ? cameraId : undefined}
+          index={index}
+          follow={follow}
+          read={() => exposeView.current()}
+        />
+      )}
       <div className="model-tools">
         <div className="camera-selection">
           <div className="camera-mode" role="group" aria-label="Camera mode">
