@@ -218,3 +218,30 @@ uv run --no-project --with numpy --with opencv-python-headless \
 Each result compares both predictions against the source image, then measures their disagreement at that exact pose. The switch statistics use 8-bit RGB values with spherical area weights. `fraction_above_16` measures the share of valid area where the mean absolute change across channels exceeds 16. A large difference at a stationary camera can reveal a visible cut even when both models score well individually.
 
 To check whether a shared rotation could explain a mismatch, call `measure_erp_rotation(pairs, world_from_erp)` from `measure_erp_rotation.py`. Pass one (reference, render, conservative validity mask) tuple per physical lens at a single instant and the transpose of each COLMAP world-to-camera rotation. The function fits one rotation on alternating blocks and checks the remaining blocks. Inspect the match counts per lens and compare the median angular errors in equivalent pixels at the equator. This diagnostic uses source pixels. Keep it separate from evaluation scores and never apply its fitted correction to the scored renders.
+
+### Reproducing the continuous section fit
+
+For a 4K section with 138 training positions and two physical lenses, we used 16 updates per training image on average. We held the pose convention fixed from the full reconstruction. The following example starts with the local seed produced above. It assumes a fresh output directory, white keep masks, separate `train_` and `eval_` filenames and a Spirula build with native spherical training. Set `section` to the prepared dataset, `seed` to the selected PLY, `output` to a new directory and `device` to the Vulkan adapter name.
+
+```sh
+spirula train 360-camera \
+  --data "$section" --output-dir-prefix "$output" --output-dir-name fit --init-ply "$seed" \
+  --num-iterations 4416 --steps-per-save 4416 --save-full-checkpoint 0 --disable-viewer 1 \
+  --cap-max 8400000 --min-init-fraction 0 --sampling-seed 42 \
+  --load-masks 1 --apply-loss-for-mask 0 --flip-mask 0 --mask-boundary-offset 0 \
+  --warp-spherical-to-pinhole 0 --warp-to-pinhole 0 --eval-mode filename \
+  --eval-lpips 0 --save-eval-images 1 --auto-scale-poses 0 \
+  --orientation-method none --center-method none --scene-center none \
+  --calib-correction off --use-calib-warp 0 --perceptual-loss ssim --eval-align 0 \
+  --sh-degree 2 --growth-factor 1.027 --refine-start-iter 100 --refine-every 60 \
+  --refine-stop-iter 735 --refine-stop-num-iter 3681 --densify-loss-map-mode edge_aware \
+  --cache-images cpu --train-resolution-divisor 1 --save-only-latest-checkpoint 1 \
+  --progressive-resolution 0 --progressive-resolution-full-at 0.16 --ssim-lambda 0.32 \
+  --densify-oversize-split-fraction 0.25 --densify-oversize-score-blend 0.5 \
+  --max-screen-size 0.10 --depth-distortion-reg 0.008 --distortion-reg-warmup 300 \
+  --use-bilateral-grid 0 --device "$device" --packed 1 --split-batch 1 --log-performance 1 \
+  --means-lr 1.2e-05 --means-lr-final 1e-06 --scales-lr 0.004 --scales-lr-final 0.0006 \
+  --densify-final-score-power 1.3
+```
+
+Keep the original evaluation images out of every training stage, including the full fit. Compare against the original model at the same positions with `compare_splat_windows.py`. When changing the training budget, check both refinement stop settings and keep the end of growth consistent across trials. The settings above describe one tested section. Changes in coverage, camera spacing and scene depth warrant a fresh comparison.
