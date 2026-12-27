@@ -6,7 +6,7 @@ Build a metric scene from a 3D Scanner App ZIP. Supply a fresh output directory.
 uv run --script adapters/ios/prepare.py inputs/scan.zip outputs
 ```
 
-Add `--limit 36` to try the first 36 depth frames. The full run uses every depth frame. Only frames with an original JPEG contribute color or become training cameras.
+Add `--limit 36` to try the first 36 depth frames. By default, the full run uses every depth frame. Only frames with an original JPEG contribute color or become training cameras.
 
 | Output | Contents |
 | --- | --- |
@@ -35,12 +35,27 @@ To keep the original ARKit poses, use the standalone command at the top. The def
 
 The optional `surface` node chooses a sharp photograph for each patch using depth, viewing angle and distance. It matches each photograph to the measured colors at the same surface points before painting the mesh. Thin Gaussian discs represent the triangles. This can preserve the detail of a framed print, but a missing spoke in the depth scan still leaves a hole. The original JPEGs stay unchanged.
 
-## Regression test
+## Fuse an independent camera solution
 
-The synthetic scan contains a plane 1.25 m away, one depth-only frame and a strip of low-confidence pixels. The test checks scale, triangle orientation, color, camera coordinates, training images and seed parity. Additional tests check recovery of a known camera offset and exposure correction with outliers and missing color measurements.
+Use `--solution` to replace the recorded camera poses with an absolute photo reconstruction. The adapter still reads intrinsics, timestamps, confidence, depth and photographs from the ZIP. Use `--refinement` only for corrections relative to the recorded poses.
 
 ```sh
-uv run --isolated --python 3.12 --with numpy --with opencv-python-headless --with numba --with scipy --with scikit-image python -B adapters/ios/test_prepare.py
+uv run --script adapters/ios/prepare.py inputs/scan.zip outputs --solution inputs/solution.json
+```
+
+The solution is a JSON object with `digest` (the lowercase SHA-256 hex digest of the ZIP) and `frames` (one record per solved photo). Each record contains the numeric archive frame `index`, a row-major 3 × 4 `cameraToWorld` matrix and an optional `component` identifier. The first three columns describe the camera’s right, down and forward axes in a Z-up world. The final column gives the camera center in meters. Register all components to the same coordinate system before fusion.
+
+The adapter skips unsolved photos. It interpolates depth-only frames between solved photos up to six frame indices apart within the same component. Omitting all component IDs treats the solution as one component. Check `skipped_photos` and `interpolated_depth_frames` in `metrics.json` for coverage.
+
+Large scenes use overlapping tiles for surface extraction. Adjacent tiles share boundary vertices. If the sparse volume or vertex count reaches its limit, increase `--voxel` or reduce `--far`.
+
+## Regression test
+
+The synthetic scan contains a plane 1.25 m away, one depth-only frame and a strip of low-confidence pixels. The test checks scale, triangle orientation, color, camera coordinates, training images and seed parity. Additional tests check recovery of a known camera offset and exposure correction with outliers and missing color measurements. The independent pose tests cover missing photos, gaps between components, camera interpolation and seams between mesh tiles.
+
+```sh
+cd adapters/ios
+uv run --isolated --python 3.12 --with numpy --with opencv-python-headless --with numba --with scipy --with scikit-image python -B -m unittest test_prepare test_solution
 ```
 
 ## Inspect a completed reconstruction

@@ -19,23 +19,34 @@ from pathlib import Path
 import cv2
 import numpy as np
 from numba import njit, typed, types
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation, Slerp
 from skimage.measure import marching_cubes
 
 B = 8  # One sparse block holds B³ voxels.
+MAX_BLOCKS = (6 << 30) // (B**3 * 6 * 4)  # 6 GiB of float32 voxel data.
+TILE_BLOCKS = 16
+MAX_VERTICES = 24_000_000
 Z_UP = np.array([[1., 0., 0.], [0., 0., -1.], [0., 1., 0.]])
 CV_TO_AR = np.diag([1., -1., -1.])
 
 
+def intrinsics(meta):
+    k = np.asarray(meta["intrinsics"], dtype=float).reshape(3, 3)
+    if not np.isfinite(k).all() or min(k[0, 0], k[1, 1]) <= 0:
+        raise ValueError(f"Invalid intrinsics at frame {meta['frame_index']}")
+    return k
+
+
+def valid_rotation(rot):
+    return np.linalg.det(rot) > 0 and np.allclose(rot.T @ rot, np.eye(3), atol=1e-4)
+
+
 def calibration(meta):
     pose = np.asarray(meta["cameraPoseARFrame"]).reshape(4, 4)
-    k = np.asarray(meta["intrinsics"]).reshape(3, 3)
     rot = Z_UP @ pose[:3, :3] @ CV_TO_AR
-    if (not np.isfinite(pose).all() or not np.isfinite(k).all() or
-            np.linalg.det(rot) < 0 or not np.allclose(rot.T @ rot, np.eye(3), atol=1e-4)
-            or min(k[0, 0], k[1, 1]) <= 0):
+    if not np.isfinite(pose).all() or not valid_rotation(rot):
         raise ValueError(f"Invalid camera calibration at frame {meta['frame_index']}")
-    return Rotation.from_matrix(rot).as_matrix(), Z_UP @ pose[:3, 3], k
+    return Rotation.from_matrix(rot).as_matrix(), Z_UP @ pose[:3, 3], intrinsics(meta)
 
 
 def decode(data, mode=cv2.IMREAD_UNCHANGED):
@@ -58,7 +69,7 @@ def clean_depth(depth, conf, far):
 
 
 @njit
-def integrate(blocks, depth, conf, color, rot, pos, k, voxel):
+def integrate(blocks, depth, conf, color, rot, pos, k, voxel, max_blocks=MAX_BLOCKS):
     """Project voxel centers only in blocks touching the measured surface."""
     trunc = 3.0 * voxel
     h, w = depth.shape
@@ -80,6 +91,8 @@ def integrate(blocks, depth, conf, color, rot, pos, k, voxel):
                             math.floor((pos[2] + dz * distance) / (B * voxel))))
     for key in active:
         if key not in blocks:
+            if len(blocks) >= max_blocks:
+                raise ValueError("Voxel block limit reached. Increase --voxel or reduce --far.")
             blocks[key] = np.zeros((B, B, B, 6), np.float32)
         block = blocks[key]
         for i in range(B):
@@ -115,15 +128,21 @@ def integrate(blocks, depth, conf, color, rot, pos, k, voxel):
 def volume(blocks, low, shape, min_weight):
     field = np.ones(shape, dtype=np.float32)
     valid = np.zeros(shape, dtype=np.bool_)
-    for key, block in blocks.items():
-        x, y, z = (key[0] - low[0]) * B, (key[1] - low[1]) * B, (key[2] - low[2]) * B
-        for i in range(B):
-            for j in range(B):
-                for k in range(B):
-                    cell = block[i, j, k]
-                    if cell[1] >= min_weight:
-                        field[x+i, y+j, z+k] = cell[0] / cell[1]
-                        valid[x+i, y+j, z+k] = True
+    # Look up only blocks intersecting this tile, including its upper halo.
+    for x in range(0, shape[0], B):
+        for y in range(0, shape[1], B):
+            for z in range(0, shape[2], B):
+                key = (low[0]+x//B, low[1]+y//B, low[2]+z//B)
+                if key not in blocks:
+                    continue
+                block = blocks[key]
+                for i in range(min(B, shape[0]-x)):
+                    for j in range(min(B, shape[1]-y)):
+                        for k in range(min(B, shape[2]-z)):
+                            cell = block[i, j, k]
+                            if cell[1] >= min_weight:
+                                field[x+i, y+j, z+k] = cell[0] / cell[1]
+                                valid[x+i, y+j, z+k] = True
     return field, valid
 
 
@@ -152,14 +171,7 @@ def colors(blocks, xyz):
     return rgb, known
 
 
-def surface(blocks, voxel, min_weight):
-    keys = np.asarray(list(blocks.keys()))
-    if not len(keys):
-        raise ValueError("No usable depth observations")
-    low = keys.min(axis=0)
-    shape = tuple((keys.max(axis=0) - low + 1) * B)
-    if math.prod(shape) > 600_000_000:
-        raise ValueError("Mesh grid too large. Increase --voxel to reduce memory use.")
+def mesh_tile(blocks, low, shape, min_weight):
     field, valid = volume(blocks, low, shape, min_weight)
     # The marching-cubes mask indexes a cell by its upper corner. Require
     # all eight corners to have depth support to avoid sealing unknown space.
@@ -169,9 +181,67 @@ def surface(blocks, voxel, min_weight):
         plane[0] = False
     # For our right-handed XYZ grid, positive TSDF lies on the camera side.
     # Order the triangles so the right-hand cross product faces free space.
-    xyz, faces, _, _ = marching_cubes(field, 0., mask=valid, gradient_direction="descent", allow_degenerate=False)
-    del field, valid
-    xyz += (low * B).astype(np.float32)
+    if not valid.any() or field.min() > 0 or field.max() < 0:
+        return None
+    try:
+        xyz, faces, _, _ = marching_cubes(field, 0., mask=valid,
+                                         gradient_direction="descent", allow_degenerate=False)
+    except RuntimeError as exc:
+        # A valid tile may have no supported zero crossing.
+        if "No surface found" in str(exc):
+            return None
+        raise
+    return xyz, faces
+
+
+def triangulate(blocks, min_weight, tile_blocks=TILE_BLOCKS):
+    keys = np.asarray(list(blocks.keys()))
+    if not len(keys):
+        raise ValueError("No usable depth observations")
+    low = keys.min(axis=0)
+    shape = tuple((keys.max(axis=0) - low + 1) * B)
+    if math.prod(shape) <= 192**3 and tile_blocks == TILE_BLOCKS:
+        mesh = mesh_tile(blocks, low, shape, min_weight)
+        if mesh is None:
+            raise ValueError("No supported surface")
+        xyz, faces = mesh
+        xyz += (low * B).astype(np.float32)
+        return xyz, faces
+
+    # A tile owns cells by lower corner. One extra sample on each positive
+    # face lets adjacent tiles meet exactly, without duplicating triangles.
+    side = tile_blocks * B
+    tiles = np.unique(keys // tile_blocks, axis=0)
+    vertices, triangles, seam = [], [], {}
+    count = 0
+    for tile in tiles:
+        low = tile * tile_blocks
+        mesh = mesh_tile(blocks, low, (side+1,)*3, min_weight)
+        if mesh is None:
+            continue
+        xyz, faces = mesh
+        border = np.flatnonzero(np.any((xyz == 0) | (xyz == side), axis=1))
+        xyz += (low * B).astype(np.float32)
+        # Reuse only boundary vertices, so normals span tiles while memory
+        # for the lookup scales with the seams instead of the whole mesh.
+        keep = np.ones(len(xyz), dtype=bool)
+        for i in border:
+            keep[i] = tuple(xyz[i]) not in seam
+        indices = count + np.cumsum(keep, dtype=np.int32) - 1
+        for i in border:
+            indices[i] = seam.setdefault(tuple(xyz[i]), indices[i])
+        count += int(keep.sum())
+        if count > MAX_VERTICES:
+            raise ValueError("Mesh vertex limit reached. Increase --voxel or reduce --far.")
+        vertices.append(xyz[keep])
+        triangles.append(indices[faces])
+    if not vertices:
+        raise ValueError("No supported surface")
+    return np.concatenate(vertices), np.concatenate(triangles)
+
+
+def surface(blocks, voxel, min_weight):
+    xyz, faces = triangulate(blocks, min_weight)
     rgb, known = colors(blocks, xyz)
     xyz = (xyz + .5) * voxel
     # Intermediate depth frames have no JPEG. Give unobserved vertices a
@@ -252,6 +322,43 @@ def pose_corrections(path, archive, indices):
     return Z_UP @ rotation @ Z_UP.T, interpolate("translations") @ Z_UP.T
 
 
+def solution_poses(path, archive, photos, indices):
+    """Use absolute metric CV poses. Only interpolate short gaps for depth-only frames."""
+    solution = json.loads(path.read_text())
+    with archive.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != solution.get("digest"):
+            raise ValueError("Pose solution belongs to a different capture")
+    solved = {}
+    components = {}
+    for frame in solution["frames"]:
+        index = frame["index"]
+        if type(index) is not int or index not in photos or index in solved:
+            raise ValueError(f"Expected a unique photo index, got {index!r}")
+        matrix = np.asarray(frame["cameraToWorld"], dtype=float)
+        if (matrix.shape != (3, 4) or not np.isfinite(matrix).all()
+                or not valid_rotation(matrix[:, :3])):
+            raise ValueError(f"Invalid camera-to-world matrix at frame {index}")
+        solved[index] = matrix
+        components[index] = frame.get("component")
+    keys = sorted(solved.keys() & set(indices))
+    if not keys:
+        raise ValueError("No solved photographs in selected frame range")
+    poses = {i: solved[i] for i in keys}
+    for first, last in zip(keys, keys[1:]):
+        if last-first > 6 or components[first] != components[last]:
+            continue
+        left, right = solved[first], solved[last]
+        between = [i for i in range(first+1, last) if i not in photos]
+        if between:
+            rotations = Rotation.from_matrix([left[:, :3], right[:, :3]])
+            interpolated = Slerp([first, last], rotations)(between).as_matrix()
+            for i, rot in zip(between, interpolated):
+                t = (i-first)/(last-first)
+                pos = (1-t) * left[:, 3] + t * right[:, 3]
+                poses[i] = np.column_stack((rot, pos))
+    return {i: poses[i] for i in indices if i in poses}
+
+
 def prepare(args):
     started = time.monotonic()
     out = args.output
@@ -266,15 +373,27 @@ def prepare(args):
         if len(roots) != 1:
             raise ValueError("Expected one raw scanner capture")
         root = roots.pop()
-        indices = sorted(int(m[1]) for n in names if (m := re.fullmatch(re.escape(root) + r"frame_(\d+)\.json", n)))[:args.limit]
-        corrections = None
-        if getattr(args, "refinement", None):
+        all_indices = sorted(int(m[1]) for n in names if (m := re.fullmatch(re.escape(root) + r"frame_(\d+)\.json", n)))
+        indices = all_indices[:args.limit]
+        corrections = solution = None
+        if getattr(args, "solution", None):
+            photos = {i for i in all_indices if root + f"frame_{i:05d}.jpg" in names}
+            solution = solution_poses(args.solution, args.archive, photos, indices)
+            indices = list(solution)
+        elif getattr(args, "refinement", None):
             corrections = pose_corrections(args.refinement, args.archive, indices)
         print("--- Fuse depth frames", flush=True)
         for i, index in enumerate(indices):
             frame = f"frame_{index:05d}"
             meta = json.loads(scan.read(root + frame + ".json"))
-            rot, pos, k = calibration(meta)
+            if solution is not None:
+                # The solution already uses right/down/forward axes in a Z-up world.
+                matrix = solution[index]
+                rot, pos, k = matrix[:, :3], matrix[:, 3], intrinsics(meta)
+                if i and index - indices[i-1] > 6:
+                    previous = None
+            else:
+                rot, pos, k = calibration(meta)
             if corrections is not None:
                 rot = corrections[0][i] @ rot
                 pos += corrections[1][i]
@@ -316,6 +435,7 @@ def prepare(args):
 
         print("--- Extract mesh", flush=True)
         xyz, faces, rgb, known = surface(blocks, args.voxel, args.min_weight)
+        del blocks
         write_ply(out / "mesh.ply", xyz, faces, rgb)
         print("--- Package photographs and seeds", flush=True)
         seeds, text = seed_points(out / "points.ply", xyz, rgb, known, args.spacing)
@@ -335,6 +455,9 @@ def prepare(args):
                    vertex_count=len(xyz), triangle_count=len(faces), seed_count=seeds,
                    measured_color_fraction=float(known.mean()), depth_consistency_by_scale=residuals,
                    elapsed_seconds=round(time.monotonic()-started, 2))
+    if solution is not None:
+        metrics.update(pose_source="solution", interpolated_depth_frames=len(indices)-len(poses),
+                       skipped_photos=len(photos.intersection(all_indices[:args.limit]))-len(poses))
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
     print(json.dumps(metrics), flush=True)
 
@@ -343,7 +466,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--refinement", type=Path, help="Camera corrections from refine.py")
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--solution", type=Path, help="Absolute metric photo poses from SfM")
+    sources.add_argument("--refinement", type=Path, help="Camera corrections from refine.py")
     parser.add_argument("--limit", type=int, help="Fuse only the first N depth frames")
     parser.add_argument("--voxel", type=float, default=.015, help="TSDF voxel side in meters")
     parser.add_argument("--far", type=float, default=5., help="Maximum depth in meters")
