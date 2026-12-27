@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"path/filepath"
 
-	_ "github.com/mattn/go-sqlite3"
 	"google.golang.org/protobuf/proto"
+	_ "modernc.org/sqlite"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
 )
@@ -42,9 +42,9 @@ func openDB(root, mode string) (*sql.DB, error) {
 	uri := url.URL{
 		Scheme:   "file",
 		Path:     filepath.ToSlash(path),
-		RawQuery: "mode=" + mode + "&_busy_timeout=5000&_txlock=immediate",
+		RawQuery: "mode=" + mode + "&_pragma=busy_timeout(5000)&_txlock=immediate",
 	}
-	return sql.Open("sqlite3", uri.String())
+	return sql.Open("sqlite", uri.String())
 }
 
 func createStore(root string, p *proto_project_v1.Project) error {
