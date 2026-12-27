@@ -15,3 +15,28 @@ for (const mode of ['free','turntable']) {
   assert.deepEqual(entry.position.toArray(),[4,5,6],`${mode} scrub moves to selected point`);
 }
 console.log('PASS track entry and scrubbing preserve free and turntable orientation');
+
+const {createTrackScrub}=await import('./track-scrub.mjs');
+let invalidations=0;const scrub=createTrackScrub(()=>invalidations++);
+const poses=[first,second,[[1,0,0,9],[0,1,0,8],[0,0,1,7]]];
+const fastCamera=new THREE.PerspectiveCamera();let fastAlignment=null;
+const draw=()=>{const index=scrub.take();if(index!==null)fastAlignment=updateTrackedCamera(fastCamera,poses[index],null,identity,fastAlignment)};
+scrub.begin(0);scrub.update(1);scrub.update(2);draw();
+assert.deepEqual(fastCamera.position.toArray(),[9,8,7],'latest input changes the actual camera before a React commit');
+assert.equal(scrub.active,true);assert.equal(scrub.take(),null,'unchanged drag position does not reapply a pose');
+const beforeEnd=invalidations;scrub.end();assert.equal(invalidations,beforeEnd,'release does not request an unnecessary extra frame');
+scrub.update(1);assert.equal(invalidations,beforeEnd+1,'keyboard and assistive changes request a frame');draw();assert.deepEqual(fastCamera.position.toArray(),[4,5,6]);
+scrub.update(2);scrub.end();draw();assert.deepEqual(fastCamera.position.toArray(),[9,8,7],'a release before the frame preserves the last input');
+scrub.begin(0);scrub.reset();assert.equal(scrub.active,false);assert.equal(scrub.take(),null,'scene changes discard stale input');
+console.log('PASS frame-time scrub updates, keyboard wake, release and scene reset');
+
+// The motion policy observes the newly applied camera position in the same frame.
+const { cameraMotionPolicy } = await import('./splat-motion.mjs');
+const detectMotion = cameraMotionPolicy();
+fastCamera.position.set(0, 0, 0);
+detectMotion(fastCamera.position.toArray(), fastCamera.quaternion.toArray(), 0);
+scrub.update(1);
+draw();
+assert.equal(detectMotion(fastCamera.position.toArray(), fastCamera.quaternion.toArray(), 16).moving, true);
+assert.deepEqual(fastCamera.position.toArray(), [4, 5, 6]);
+console.log('PASS applied scrub position is visible to the motion policy in the same frame');

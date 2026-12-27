@@ -18,6 +18,8 @@ import './style.css';
 import {trajectoryFilterNotice} from './quality.mjs';
 import {updateTrackedCamera,finishTrackTransition,initialSceneFramer} from './camera.mjs';
 import {cameraDprPolicy} from './dpr-policy.mjs';
+import { createTrackScrub } from './track-scrub.mjs';
+import { cameraMotionPolicy, applySplatMotion, createMotionSettleWake, MOTION_SETTLE_MS } from './splat-motion.mjs';
 import {lodScaleForDpr,pagedSplatOptionsForContext,pagedWebGLInfo} from './splat-streaming.mjs';
 import {arcballPoint, composeFreeLook, levelOrientation, turntablePitch} from './rotation.mjs';
 import {previewAdjustment, gravityAlignment, gravityExport} from './alignment.mjs';
@@ -26,11 +28,20 @@ const noop=()=>{};
 
 function AdaptiveCameraDpr({displayDpr}) {
   const {camera,setDpr,invalidate}=useThree();
-  const settle=useRef(null);
-  useEffect(()=>()=>clearTimeout(settle.current),[]);
-  const policy=useMemo(()=>cameraDprPolicy(displayDpr),[displayDpr]);
-  const applied=useRef(displayDpr);
-  useFrame(()=>{const next=policy(camera.position.toArray(),camera.quaternion.toArray(),performance.now());if(next!==applied.current){applied.current=next;setDpr(next)}if(next!==displayDpr){clearTimeout(settle.current);settle.current=setTimeout(invalidate,210)}});
+  const settle = useMemo(() => createMotionSettleWake(invalidate), [invalidate]);
+  useEffect(() => () => settle.dispose(), [settle]);
+  const policy = useMemo(() => cameraDprPolicy(displayDpr, MOTION_SETTLE_MS), [displayDpr]);
+  const movement = useMemo(() => cameraMotionPolicy(), []);
+  const applied = useRef(displayDpr);
+  useFrame(() => {
+    const position = camera.position.toArray(), quaternion = camera.quaternion.toArray(), now = performance.now();
+    const next = policy(position, quaternion, now);
+    if (next !== applied.current) {
+      applied.current = next;
+      setDpr(next);
+    }
+    settle.update(movement(position, quaternion, now).moving);
+  });
   return null;
 }
 
@@ -40,10 +51,20 @@ function Cloud({data, pointSize}) {
   return <points geometry={geom}><pointsMaterial size={pointSize} vertexColors sizeAttenuation={false}/></points>;
 }
 function GaussianSplats({url,format,onStatus}) {
-  const {gl,invalidate}=useThree();
+  const {gl,camera,invalidate}=useThree();
   const currentDpr=useThree(s=>s.viewport.dpr), initialDpr=useThree(s=>s.viewport.initialDpr);
   const spark=useMemo(()=>{const info=format==='rad'?pagedWebGLInfo(gl):{};return new SparkRenderer({renderer:gl,onDirty:invalidate,...pagedSplatOptionsForContext(format,navigator,info.maxLayers,info.rendererName)})},[gl,invalidate,format]);
   useLayoutEffect(()=>{spark.lodRenderScale=lodScaleForDpr(currentDpr,initialDpr);invalidate()},[spark,currentDpr,initialDpr,invalidate]);
+  const motion = useMemo(() => cameraMotionPolicy(), []);
+  const worldPosition = useMemo(() => new THREE.Vector3(), []);
+  const worldQuaternion = useMemo(() => new THREE.Quaternion(), []);
+  useFrame(() => {
+    if (format !== 'rad') return;
+    camera.getWorldPosition(worldPosition);
+    camera.getWorldQuaternion(worldQuaternion);
+    const { moving } = motion(worldPosition.toArray(), worldQuaternion.toArray(), performance.now());
+    applySplatMotion(spark, moving);
+  });
   const [mesh,setMesh]=useState(null);
   useEffect(()=>()=>spark.dispose(),[spark]);
   useEffect(()=>{let active=true;setMesh(null);onStatus('Loading Gaussian splats…');const next=new SplatMesh(format==='rad'?{url,fileName:'splat.rad',fileType:'rad',paged:true}:format==='spz'?{url,fileName:'splat.spz'}:{url,fileName:'splat.ply',lod:true,lodAbove:2000000});next.initialized.then(()=>{if(active){setMesh(next);onStatus('')}}).catch(e=>{if(active)onStatus(`Splat loading failed: ${e.message||e}`)});return()=>{active=false;next.dispose()}},[url,format,onStatus]);
@@ -244,12 +265,52 @@ function OrbitDistance({distance,targetRef}) {
   const {camera,get,invalidate}=useThree(),previous=useRef(distance);
   useEffect(()=>{if(previous.current===distance)return;previous.current=distance;const forward=new THREE.Vector3();camera.getWorldDirection(forward);targetRef.current.copy(camera.position).addScaledVector(forward,distance);const controls=get().controls;if(controls?.target){controls.target.copy(targetRef.current);controls.update()}camera.updateMatrixWorld();invalidate()},[camera,get,distance,targetRef,invalidate]);return null;
 }
-function TrackCamera({pose,up,pivotDistance,rotationMode,targetRef,onDisengage,correction,invertLook,savedCamera,selectedIndex}) {
+function TrackCamera({pose,poses,poseCount,scrub,up,pivotDistance,rotationMode,targetRef,onDisengage,correction,invertLook,savedCamera,selectedIndex}) {
   const {camera,gl,get,invalidate}=useThree();
   const poseKey=pose?.matrix?.flat().join(','),upKey=up?.join(','),correctionKey=correction.toArray().join(','),previousAlignment=useRef(null);
   const distance=useRef(pivotDistance);distance.current=pivotDistance;
-  const updateTarget=()=>{const f=new THREE.Vector3();camera.getWorldDirection(f);targetRef.current.copy(camera.position).addScaledVector(f,distance.current)};
-  useEffect(()=>{if(!pose){previousAlignment.current=null;return}const prior=previousAlignment.current,first=!prior;previousAlignment.current=updateTrackedCamera(camera,pose.matrix,up,correction,previousAlignment.current);if(first&&savedCamera?.mode==='track'&&savedCamera.index===selectedIndex&&!savedCamera.used){camera.quaternion.fromArray(savedCamera.quaternion).normalize();savedCamera.used=true}finishTrackTransition(camera,rotationMode,prior,previousAlignment.current);camera.updateMatrixWorld();updateTarget();invalidate()},[camera,poseKey,upKey,correctionKey,rotationMode,invalidate]);
+  const latestPoses = useRef(poses);
+  latestPoses.current = poses;
+  const applied = useRef(null);
+  const updateTarget = () => {
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    targetRef.current.copy(camera.position).addScaledVector(forward, distance.current);
+  };
+  const applyPose = (next, index) => {
+    const key = `${next.matrix.flat().join(',')}|${upKey}|${correctionKey}|${rotationMode}`;
+    if (key === applied.current) return;
+    applied.current = key;
+    const prior = previousAlignment.current, first = !prior;
+    previousAlignment.current = updateTrackedCamera(camera, next.matrix, up, correction, prior);
+    if (first && savedCamera?.mode === 'track' && savedCamera.index === index && !savedCamera.used) {
+      camera.quaternion.fromArray(savedCamera.quaternion).normalize();
+      savedCamera.used = true;
+    }
+    finishTrackTransition(camera, rotationMode, prior, previousAlignment.current);
+    camera.updateMatrixWorld();
+    updateTarget();
+    invalidate();
+  };
+  useEffect(() => {
+    if (!pose) {
+      previousAlignment.current = null;
+      applied.current = null;
+      return;
+    }
+    if (scrub.active && scrub.index !== selectedIndex) return;
+    applyPose(pose, selectedIndex);
+  }, [camera, poseKey, upKey, correctionKey, rotationMode, invalidate, selectedIndex, scrub]);
+  useFrame(() => {
+    const requested = scrub.take();
+    if (!pose) return;
+    if (requested !== null) {
+      const index = Math.min(requested, Math.max(0, poseCount - 1));
+      const next = latestPoses.current[index];
+      if (next) applyPose(next, index);
+    }
+    if (scrub.active) invalidate();
+  }, -1);
   useEffect(()=>{updateTarget()},[camera,pivotDistance]);
   useEffect(()=>{const el=gl.domElement;let previous=null;
     const down=e=>{if(e.button===1||e.button===2||(e.button===0&&e.shiftKey)){e.preventDefault();let prior={x:e.clientX,y:e.clientY};onDisengage();const pan=ev=>{const rect=el.getBoundingClientRect(),dx=(ev.clientX-prior.x)/Math.max(1,rect.width),dy=(ev.clientY-prior.y)/Math.max(1,rect.height);const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion),upAxis=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);const offset=right.multiplyScalar(-dx*distance.current*2).addScaledVector(upAxis,dy*distance.current*2);camera.position.add(offset);targetRef.current.add(offset);const controls=get().controls;if(controls?.target){controls.target.copy(targetRef.current);controls.update()}prior={x:ev.clientX,y:ev.clientY}};const stop=()=>{window.removeEventListener('pointermove',pan);window.removeEventListener('pointerup',stop);window.removeEventListener('blur',stop)};window.addEventListener('pointermove',pan);window.addEventListener('pointerup',stop);window.addEventListener('blur',stop);return}if(e.button!==0)return;previous={x:e.clientX,y:e.clientY};el.setPointerCapture(e.pointerId)};
@@ -433,7 +494,7 @@ function ViewInfoBridge({captureRef,targetRef}) {
   const {camera,gl}=useThree();
   useEffect(()=>{captureRef.current=()=>{camera.updateMatrixWorld();const position=new THREE.Vector3(),quaternion=new THREE.Quaternion();camera.getWorldPosition(position);camera.getWorldQuaternion(quaternion);const rect=gl.domElement.getBoundingClientRect();return {camera:{position:position.toArray(),quaternion_xyzw:quaternion.toArray(),up:camera.up.toArray(),fov_degrees:camera.fov,aspect:camera.aspect,near:camera.near,far:camera.far},target:targetRef.current.toArray(),viewport:{width_css_px:rect.width,height_css_px:rect.height,dpr:gl.getPixelRatio()}}};return()=>{captureRef.current=null}},[camera,gl,captureRef,targetRef]);return null;
 }
-function Scene({captureRef,preview,fov,setFov,state,pointSize,representation,showRaw,hidePath,showGrid,onStatus,keys,viewMode,selectedPose,pivotDistance,rotationMode,centerMode,onDisengage,pitch,roll,savedCamera,selectedIndex,movementSpeed,fitScene}) {
+function Scene({captureRef,preview,fov,setFov,state,pointSize,representation,showRaw,hidePath,showGrid,onStatus,keys,viewMode,selectedPose,poses,poseCount,scrub,pivotDistance,rotationMode,centerMode,onDisengage,pitch,roll,savedCamera,selectedIndex,movementSpeed,fitScene}) {
   const targetRef=useRef(new THREE.Vector3());
   const trajectory=showRaw&&Array.isArray(state.rawTrajectory)?state.rawTrajectory:state.trajectory;
   const path=useMemo(()=>{const p=[];for(let i=0;i<trajectory.length;i+=3)p.push(trajectory.slice(i,i+3));return p},[trajectory]);
@@ -450,7 +511,7 @@ function Scene({captureRef,preview,fov,setFov,state,pointSize,representation,sho
     {focus&&!savedCamera&&!fitScene&&<Bounds fit clip maxDuration={0} margin={1.5}><mesh position={focus.center}><boxGeometry args={focus.size.toArray()}/><meshBasicMaterial visible={false}/></mesh></Bounds>}
     <group quaternion={quat}>{representation==='sparse'&&state.points?.shownCount>0&&<Cloud data={state.points} pointSize={pointSize}/>}{representation==='dense'&&state.denseSpace!=='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}
       <group matrix={worldFromTrain} matrixAutoUpdate={false}>{representation==='dense'&&state.denseSpace==='train'&&state.densePoints?.shownCount>0&&<Cloud data={state.densePoints} pointSize={pointSize}/>}{representation==='splat'&&state.splatAvailable&&<GaussianSplats url={splatUrl} format={splatFormat} onStatus={onStatus}/>}{representation==='splat'&&centers?.shownCount>0&&<Cloud data={centers} pointSize={pointSize}/>}{representation==='mesh'&&state.meshAvailable&&<TriangleMesh url={meshUrl} onStatus={onStatus}/>} {representation==='mesh'&&!state.meshAvailable&&state.mesh&&<InlineMesh data={state.mesh}/>}</group>
-      {!hidePath&&path.length>1&&<><Line points={path} color="#9fe8ca" lineWidth={1.5}/><TrackMarkers positions={trajectory}/></>}{!hidePath&&last&&<TrackMarkers positions={last} selected/>}</group>{centerMode==='pivot'&&viewMode==='orbit'&&<PivotMarker targetRef={targetRef}/>}<RotationTransition rotationMode={rotationMode} targetRef={targetRef}/>{viewMode==='orbit'&&centerMode==='pivot'?<><SceneControls rotationMode={rotationMode} targetRef={targetRef}/><KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/><OrbitDistance distance={pivotDistance} targetRef={targetRef}/></>:<><TrackCamera pose={viewMode==='track'?selectedPose:null} up={state.up} pivotDistance={pivotDistance} rotationMode={rotationMode} targetRef={targetRef} onDisengage={viewMode==='track'?onDisengage:noop} correction={correction} invertLook={viewMode==='track'} savedCamera={state.initialView?null:savedCamera} selectedIndex={selectedIndex}/>{viewMode==='orbit'&&<KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/>}</>}<FitScene points={state.points} trajectory={state.trajectory} alignment={quat} targetRef={targetRef} enabled={fitScene&&!state.initialView} viewMode={viewMode}/><CameraSession initialView={state.initialView} saved={fitScene?null:savedCamera} viewMode={viewMode} selectedIndex={selectedIndex} targetRef={targetRef} ready={state.trajectory.length>0} rotationMode={rotationMode} centerMode={centerMode} keys={keys}/></>;
+      {!hidePath&&path.length>1&&<><Line points={path} color="#9fe8ca" lineWidth={1.5}/><TrackMarkers positions={trajectory}/></>}{!hidePath&&last&&<TrackMarkers positions={last} selected/>}</group>{centerMode==='pivot'&&viewMode==='orbit'&&<PivotMarker targetRef={targetRef}/>}<RotationTransition rotationMode={rotationMode} targetRef={targetRef}/>{viewMode==='orbit'&&centerMode==='pivot'?<><SceneControls rotationMode={rotationMode} targetRef={targetRef}/><KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/><OrbitDistance distance={pivotDistance} targetRef={targetRef}/></>:<><TrackCamera pose={viewMode==='track'?selectedPose:null} poses={poses} poseCount={poseCount} scrub={scrub} up={state.up} pivotDistance={pivotDistance} rotationMode={rotationMode} targetRef={targetRef} onDisengage={viewMode==='track'?onDisengage:noop} correction={correction} invertLook={viewMode==='track'} savedCamera={state.initialView?null:savedCamera} selectedIndex={selectedIndex}/>{viewMode==='orbit'&&<KeyboardNavigation keys={keys} viewMode={viewMode} targetRef={targetRef} speed={movementSpeed}/>}</>}<FitScene points={state.points} trajectory={state.trajectory} alignment={quat} targetRef={targetRef} enabled={fitScene&&!state.initialView} viewMode={viewMode}/><CameraSession initialView={state.initialView} saved={fitScene?null:savedCamera} viewMode={viewMode} selectedIndex={selectedIndex} targetRef={targetRef} ready={state.trajectory.length>0} rotationMode={rotationMode} centerMode={centerMode} keys={keys}/></>;
 }
 function initialPointSize(){try {const saved=sessionStorage.getItem('spheredim.pointSize');if(saved!==null){const n=Number(saved);if(Number.isFinite(n)&&n>=.5&&n<=10)return n}}catch{}return 2}
 function SceneAdjustments({pointSize,setPointSize,movementSpeed,setMovementSpeed,viewMode,showPointSize}) {
@@ -482,6 +543,20 @@ function App() {
   const [displayDpr] = useState(() => Math.max(1, Math.min(2, window.devicePixelRatio || 1)));
   const [savedCamera] = useState(readCamera);
   const preview=useMemo(()=>({current:null}),[]);
+  const trackScrub = useMemo(() => createTrackScrub(() => preview.invalidate?.()), [preview]);
+  useLayoutEffect(() => { trackScrub.reset(); }, [trackScrub, state.sceneId]);
+  useEffect(() => {
+    const end = () => trackScrub.end();
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+      trackScrub.reset();
+    };
+  }, [trackScrub]);
   const captureRef = useRef(null),
     copyTimer = useRef(null),
     [copyStatus, setCopyStatus] = useState(''),
@@ -885,6 +960,9 @@ function App() {
                 keys={keys}
                 viewMode={viewMode}
                 selectedPose={selectedPose}
+                poses={poses}
+                poseCount={poseCount}
+                scrub={trackScrub}
                 pivotDistance={pivotDistance}
                 rotationMode={rotationMode}
                 centerMode={centerMode}
@@ -975,7 +1053,15 @@ function App() {
                 max={Math.max(0, poseCount - 1)}
                 step="1"
                 value={selectedIndex}
-                onChange={(e) => setTrackIndex(Number(e.target.value))}
+                onPointerDown={(e) => trackScrub.begin(Number(e.currentTarget.value))}
+                onPointerUp={() => trackScrub.end()}
+                onPointerCancel={() => trackScrub.end()}
+                onBlur={() => trackScrub.end()}
+                onChange={(e) => {
+                  const index = Number(e.target.value);
+                  trackScrub.update(index);
+                  setTrackIndex(index);
+                }}
               />
             </div>
             <output htmlFor="track-frame">
