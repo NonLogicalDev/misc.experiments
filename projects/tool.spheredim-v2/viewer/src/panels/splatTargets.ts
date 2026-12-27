@@ -1,4 +1,4 @@
-import { modelFormats } from "./previewRegistry";
+import { modelFormats, modelSourceKey } from "./previewRegistry";
 import { resolveCheckpoint } from "../model/checkpoints";
 import { matchesType } from "../model/registry";
 import type { Attempt, Checkpoint, Project } from "../model/types";
@@ -6,23 +6,17 @@ import type { LayoutSpec, WorkspaceSpec } from "../workspace";
 import type { PoseSample } from "../scene/poseCollection";
 
 type SplatFormat = "gaussian-ply" | "splat" | "spz" | "rad";
-export type ModelFormat = SplatFormat | "mesh-ply" | "poses";
+export type ModelFormat = SplatFormat | "mesh-ply" | "points-ply" | "poses";
 export type SplatTarget = {
   id: string;
   checkpoint: string;
   title: string;
   port: string;
-  format: SplatFormat | "mesh-ply";
+  format: SplatFormat | "mesh-ply" | "points-ply";
   cameraId?: string;
   tracks?: unknown;
   scene?: string;
 };
-
-const splatFormats = Object.fromEntries(
-  Object.entries(modelFormats).filter(
-    ([, fmt]) => fmt !== "mesh-ply" && fmt !== "poses",
-  ),
-) as Record<string, SplatFormat>;
 
 // Only compare viewpoints when both results descend from the same capture.
 function capture(checkpoint: Checkpoint, checkpoints: Map<string, Checkpoint>) {
@@ -49,13 +43,14 @@ export function splatTargets(project: Project, attempts: Attempt[]) {
 export function modelTargets(
   project: Project,
   attempts: Attempt[],
-  family: "splat" | "mesh",
+  family: "splat" | "mesh" | "points",
   verifiedGaussian?: string,
 ) {
-  const formats: Record<string, SplatTarget["format"]> =
-    family === "mesh"
-      ? { "model/vnd.spheredim.mesh+ply": "mesh-ply" }
-      : splatFormats;
+  const formats = Object.fromEntries(
+    Object.entries(modelFormats).filter(
+      ([, fmt]) => fmt !== "poses" && modelSourceKey(fmt) === family,
+    ),
+  ) as Record<string, SplatTarget["format"]>;
   const checkpoints = new Map(project.checkpoints?.map((cp) => [cp.id, cp]));
   const types = new Map(
     project.artifacts?.map((a) => [a.id, a.contentType ?? a.mediaType]),
@@ -93,7 +88,8 @@ export function modelTargets(
     if (
       !cp ||
       !id ||
-      types.get(id) === "model/vnd.spheredim.points+ply" ||
+      (family !== "points" &&
+        types.get(id) === "model/vnd.spheredim.points+ply") ||
       targets.has(id)
     )
       return;

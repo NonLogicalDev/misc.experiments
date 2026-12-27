@@ -1,3 +1,4 @@
+import { placePoses } from "../scene/pointLayers";
 import { poseCollection } from "../scene/poseCollection";
 import { useState, useEffect, useRef } from "react";
 import { referenceUrl } from "../client/api";
@@ -10,6 +11,7 @@ import {
 import "./reference.css";
 
 type Props = {
+  matrix?: number[];
   id: string;
   index: number;
   follow: boolean;
@@ -17,7 +19,7 @@ type Props = {
 };
 type Records = { id: string; cameraPoses?: CameraRecord[]; up?: number[] };
 
-export function Reference({ id, index, follow, read }: Props) {
+export function Reference({ matrix, id, index, follow, read }: Props) {
   const [aligned, setAligned] = useState(follow);
   const [records, setRecords] = useState<Records>();
   const [frame, setFrame] = useState<{
@@ -40,7 +42,10 @@ export function Reference({ id, index, follow, read }: Props) {
       .then((bytes) => {
         if (active)
           setRecords({
-            ...poseCollection(JSON.parse(new TextDecoder().decode(bytes))),
+            ...placePoses(
+              poseCollection(JSON.parse(new TextDecoder().decode(bytes))),
+              matrix,
+            ),
             id,
           });
       })
@@ -50,7 +55,7 @@ export function Reference({ id, index, follow, read }: Props) {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, matrix]);
   useEffect(() => {
     const img = new Image();
     img.onload = () => setFrame({ url, image: img });

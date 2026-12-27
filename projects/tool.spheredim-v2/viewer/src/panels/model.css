@@ -149,3 +149,51 @@
     max-height: calc(100% - 146px);
   }
 }
+
+.cloud-layers {
+  position: absolute;
+  top: 42px;
+  left: 7px;
+  color: #dbe6ed;
+  background: #101923ef;
+  border: 1px solid #41505f;
+  border-radius: 5px;
+  font-size: 12px;
+  max-width: calc(100% - 14px);
+  z-index: 2;
+}
+.cloud-layers summary,
+.cloud-layers label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.cloud-layers summary::-webkit-details-marker {
+  display: none;
+}
+.cloud-layers summary:hover,
+.cloud-layers label:hover {
+  background: #283443;
+}
+.cloud-layers > div {
+  max-height: 45cqh;
+  overflow: auto;
+  border-top: 1px solid #41505f;
+}
+.cloud-layers label span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.cloud-layers label:nth-last-child(2) {
+  border-top: 1px solid #41505f;
+}
+.cloud-layers .camera-range {
+  width: 98px;
+}
+.cloud-layers input {
+  margin: 0;
+  accent-color: #baa3fa;
+}

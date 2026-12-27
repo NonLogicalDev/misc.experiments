@@ -182,6 +182,15 @@ func TestViewerNode(t *testing.T) {
 			Cameras: &proto_viewer_v1.ModelPanel_CameraPort{CameraPort: cameraPort},
 		})
 	}
+	layers := func(poses string) *proto_project_v1.Extension {
+		return panel(&proto_viewer_v1.ModelPanel{
+			Format: "points-ply",
+			Layers: []*proto_viewer_v1.Layer{{
+				Id: "scan", Representation: panel(&proto_viewer_v1.PointCloud{}),
+				Sources: map[string]string{"points": "points", "poses": poses},
+			}},
+		})
+	}
 	cloud := &proto_project_v1.OutputRef{NodeId: "source", Port: "cloud"}
 	viewer := &proto_project_v1.Node{
 		Id:          "review",
@@ -193,7 +202,7 @@ func TestViewerNode(t *testing.T) {
 		Viewers: []*proto_project_v1.Extension{
 			panel(&proto_viewer_v1.ViewerPanel{Module: "compare"}),
 			panel(&proto_viewer_v1.ArtifactPanel{Port: "poses"}),
-			model("poses"),
+			model("poses"), layers("poses"),
 			{TypedConfig: &anypb.Any{TypeUrl: "/example.custom.v1.Plugin"}},
 		},
 	}
@@ -217,6 +226,7 @@ func TestViewerNode(t *testing.T) {
 		{"unbound camera port", func(n *proto_project_v1.Node) {
 			n.Viewers[2] = model("absent")
 		}},
+		{"unbound point layer poses", func(n *proto_project_v1.Node) { n.Viewers[2] = layers("missing") }},
 		{"implicit cameras", func(n *proto_project_v1.Node) {
 			n.Viewers[2] = panel(&proto_viewer_v1.ModelPanel{
 				Port:    "points",

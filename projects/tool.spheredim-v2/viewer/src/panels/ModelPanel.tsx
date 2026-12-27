@@ -1,3 +1,6 @@
+import { pointLayers, placePoses } from "../scene/pointLayers";
+import { PointLayers, useCloudGroup, styleClouds } from "./PointLayers";
+import { modelSourceKey } from "./previewRegistry";
 import { navigate as navigateRoute, useRoute } from "../workspace/routes";
 import { fitDistance, poseBounds } from "../scene/overview";
 import { cameraFromURL } from "./cameraLink";
@@ -17,7 +20,7 @@ import {
 } from "./splatTargets";
 import { useId, useEffect, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
-import { CircleHelp, Gauge } from "lucide-react";
+import { CircleHelp, Gauge, Move, ScanEye } from "lucide-react";
 import { checkpointFor, usePanelChannel, type PanelProps } from "../workspace";
 import { assetUrl } from "../client/api";
 import { cameraBytes } from "../scene/assets";
@@ -55,6 +58,7 @@ export function plyHasFaces(bytes: ArrayBuffer): boolean {
 const FORMATS = new Set<ModelFormat>([
   "gaussian-ply",
   "mesh-ply",
+  "points-ply",
   "poses",
   "splat",
   "spz",
@@ -75,10 +79,30 @@ export function ModelPanel({ panel, context }: PanelProps) {
     cameraFromURL(globalThis.location?.search ?? ""),
   );
   const initialId = checkpoint?.outputs?.[initialPort];
-  const sourceKey = initialFormat === "mesh-ply" ? "mesh" : "splat";
+  const sourceKey = modelSourceKey(initialFormat);
+  // Project refreshes return fresh objects, even when all layer bindings are unchanged.
+  const layerSpec =
+    initialFormat === "points-ply" && config?.layers?.length
+      ? JSON.stringify([config.layers, checkpoint?.outputs ?? {}])
+      : "";
+  const collection = useMemo(() => {
+    try {
+      if (layerSpec) {
+        const [layers, inputs] = JSON.parse(layerSpec);
+        return { layers: pointLayers(layers, inputs) };
+      }
+      return { layers: [] };
+    } catch (e) {
+      return { layers: [], error: String(e) };
+    }
+  }, [layerSpec]);
+  const layers = collection.layers;
+  const { clouds, error: loadError } = useCloudGroup(layers);
+  const redraw = useRef(() => {});
+
   const catalog = useMemo(
     () =>
-      !panel.inputs && initialFormat && initialFormat !== "poses"
+      !layerSpec && !panel.inputs && initialFormat && initialFormat !== "poses"
         ? modelTargets(
             context.project,
             context.attempts,
@@ -89,6 +113,7 @@ export function ModelPanel({ panel, context }: PanelProps) {
     [
       context.project,
       context.attempts,
+      layerSpec,
       initialFormat,
       panel.inputs,
       sourceKey,
@@ -100,6 +125,26 @@ export function ModelPanel({ panel, context }: PanelProps) {
     !route.has("panel") || route.get("panel") === panel.id
       ? (route.get(sourceKey) ?? undefined)
       : undefined;
+  const active =
+    layers.find((l) => l.id === choice) ??
+    layers.find((l) => l.visible) ??
+    layers[0];
+  const hidden = route.has("hidden")
+    ? layers
+        .filter((l) => route.getAll("hidden").includes(l.id))
+        .map((l) => l.id)
+    : layers.filter((l) => !l.visible).map((l) => l.id);
+  const tint = route.get("tint") === "1";
+  const size = route.has("size")
+    ? Math.max(1, Math.min(10, Number(route.get("size")) || 3))
+    : undefined;
+  const visibility = JSON.stringify(hidden);
+  useEffect(() => {
+    if (clouds) {
+      styleClouds(clouds, { hidden: JSON.parse(visibility), tint, size });
+      redraw.current();
+    }
+  }, [clouds, visibility, tint, size]);
   const findTarget = (id?: string) =>
     id
       ? catalog?.choices.find((t) => t.id === (catalog.aliases.get(id) ?? id))
@@ -110,25 +155,39 @@ export function ModelPanel({ panel, context }: PanelProps) {
     (!initialId && !panel.checkpointId && context.selection?.kind !== "node"
       ? catalog?.choices[0]
       : undefined);
-  const id = target?.id ?? initialId;
-  const port = target?.port ?? initialPort;
+  const id = active?.artifact ?? target?.id ?? initialId;
+  const port = active?.port ?? target?.port ?? initialPort;
   const format = target?.format ?? initialFormat;
   const checkpointId = target?.checkpoint ?? checkpoint?.id;
   const configuredCamera: string | undefined =
     config?.cameraArtifactId ??
     (config?.cameraPort ? checkpoint?.outputs?.[config.cameraPort] : undefined);
-  const cameraId =
-    id === initialId
+  const cameraId = active
+    ? active.cameraId
+    : id === initialId
       ? (configuredCamera ?? target?.cameraId)
       : (target?.cameraId ??
         (initialId && catalog?.aliases.get(initialId) === id
           ? configuredCamera
           : undefined));
-  const bookmarkKey =
-    cameraId || (checkpointId ? `checkpoint:${checkpointId}` : undefined);
+  const bookmarkKey = active
+    ? JSON.stringify([
+        active.id,
+        active.artifact,
+        active.cameraId,
+        active.matrix,
+      ])
+    : cameraId || (checkpointId ? `checkpoint:${checkpointId}` : undefined);
   const [count, setCount] = useState(0);
   const [fov, setFov] = useState(50);
   const changeFov = useRef<(degrees: number) => void>(() => {});
+  const [joysticks, setJoysticks] = useState(() => {
+    try {
+      return localStorage.getItem("spheredim.joysticks") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [speed, setSpeed] = useState(1);
   const speedRef = useRef(speed);
   speedRef.current = speed;
@@ -238,6 +297,32 @@ export function ModelPanel({ panel, context }: PanelProps) {
   );
   const pendingPose = useRef<PoseSample | undefined>(undefined);
   function switchTarget(nextId: string) {
+    if (active) {
+      const next = layers.find((l) => l.id === nextId);
+      if (!next || next === active) return;
+      const view = exposeView.current();
+      if (view)
+        publish({
+          artifact: JSON.stringify([
+            next.id,
+            next.artifact,
+            next.cameraId,
+            next.matrix,
+          ]),
+          index: 0,
+          follow: false,
+          position: view.position,
+          target: view.target,
+          direction: view.target.map((v, i) => v - view.position[i]),
+          fov: view.fov_degrees,
+        });
+      route.set("points", next.id);
+      route.delete("camera");
+      if (panel.id) route.set("panel", panel.id);
+      navigateRoute(route);
+      mount.current?.parentElement?.focus({ preventScroll: true });
+      return;
+    }
     const next = catalog?.choices.find((t) => t.id === nextId);
     if (!next || next.id === id) return;
     const view = exposeView.current();
@@ -311,7 +396,7 @@ export function ModelPanel({ panel, context }: PanelProps) {
 
   useEffect(() => {
     const el = mount.current;
-    if (!el || !url || !format) return;
+    if (!el || !url || !format || (active && !clouds)) return;
     let disposed = false;
     let dispose = () => {};
     const abort = new AbortController();
@@ -395,6 +480,7 @@ export function ModelPanel({ panel, context }: PanelProps) {
             if (overlayVisible.current) overlay?.render(renderer, camera);
           });
       };
+      redraw.current = invalidate;
       const fit = () => {
         if (!boundingBox || boundingBox.isEmpty() || anchor || restoredFreeView)
           return;
@@ -548,19 +634,23 @@ export function ModelPanel({ panel, context }: PanelProps) {
         const poses = cameraId
           ? await cameraBytes(cameraId)
               .then((bytes) =>
-                poseCollection(
-                  JSON.parse(new TextDecoder().decode(bytes)),
-                  JSON.parse(trackConfig),
-                  ordered,
+                placePoses(
+                  poseCollection(
+                    JSON.parse(new TextDecoder().decode(bytes)),
+                    JSON.parse(trackConfig),
+                    ordered,
+                  ),
+                  active?.matrix,
                 ),
               )
               .catch((error) => {
+                if (active) throw error;
                 console.warn("Camera positions unavailable", error);
                 return undefined;
               })
           : undefined;
         if (disposed) return;
-        if (format !== "mesh-ply" && poses) {
+        if (!active && format !== "mesh-ply" && poses) {
           cameraBox = poseBounds(
             new THREE.Box3(),
             new THREE.Vector3(),
@@ -575,23 +665,28 @@ export function ModelPanel({ panel, context }: PanelProps) {
             new THREE.Vector3().fromArray(poses.positions[0]),
             new THREE.Vector3(1, 1, 1),
           );
-        } else if (format === "mesh-ply") {
+        } else if (clouds) {
+          model = clouds.group;
+          // Frame the union in world space, leaving each local point buffer intact.
+          boundingBox = new THREE.Box3().setFromObject(model);
+          cameraBox = boundingBox;
+        } else if (format === "mesh-ply" || format === "points-ply") {
           const [{ PLYLoader }, bytes] = await Promise.all([
             import("three/examples/jsm/loaders/PLYLoader.js"),
             meshBytes(url, abort.signal),
           ]);
           if (disposed) return;
           const hasFaces = plyHasFaces(bytes);
-          const { coloredTriangles } = await import("./ply");
+          const { coloredGeometry } = await import("./ply");
           const geometry =
-            coloredTriangles(bytes) ?? new PLYLoader().parse(bytes);
+            coloredGeometry(bytes) ?? new PLYLoader().parse(bytes);
           if (disposed) {
             geometry.dispose();
             return;
           }
           geometry.computeBoundingBox();
           boundingBox = geometry.boundingBox?.clone();
-          if (hasFaces) {
+          if (hasFaces && format === "mesh-ply") {
             // The scan already contains the lighting that reached the camera.
             const material = new THREE.MeshBasicMaterial({
               toneMapped: false,
@@ -873,6 +968,7 @@ export function ModelPanel({ panel, context }: PanelProps) {
     });
     return () => {
       disposed = true;
+      redraw.current = () => {};
       abort.abort();
       changeFov.current = () => {};
       updateUp.current = () => {};
@@ -885,7 +981,7 @@ export function ModelPanel({ panel, context }: PanelProps) {
       updateOverlay.current = () => {};
       selectOverlay.current = () => {};
     };
-  }, [url, format, cameraId, publish, trackConfig, ordered]);
+  }, [url, format, cameraId, publish, trackConfig, ordered, clouds, active]);
   useEffect(() => {
     if (count) navigate.current(follow ? index : null);
   }, [count, index, follow, continuous, lens]);
@@ -899,6 +995,8 @@ export function ModelPanel({ panel, context }: PanelProps) {
   useEffect(() => {
     updateUp.current(up);
   }, [up, url, format]);
+  if (collection.error || loadError)
+    return <div className="model-message">{collection.error || loadError}</div>;
   if (!port || !format)
     return (
       <div className="model-message">
@@ -919,12 +1017,34 @@ export function ModelPanel({ panel, context }: PanelProps) {
       }}
     >
       <div className="model-canvas" ref={mount} />
+      {active && !clouds && (
+        <div className="model-status">
+          Loading {layers.length} point clouds…
+        </div>
+      )}
+      {active && (
+        <PointLayers
+          layers={layers}
+          settings={{ hidden, tint, size }}
+          change={(settings) => {
+            route.delete("hidden");
+            for (const id of settings.hidden) route.append("hidden", id);
+            if (!settings.hidden.length) route.set("hidden", "");
+            if (settings.tint) route.set("tint", "1");
+            else route.delete("tint");
+            if (settings.size) route.set("size", String(settings.size));
+            navigateRoute(route, true);
+          }}
+        />
+      )}
       {!panel.preview && (
         <ModelActions
           project={context.project.id}
           checkpoint={checkpointId}
           artifact={id}
-          targets={target ? catalog?.choices : undefined}
+          targets={active ? layers : target ? catalog?.choices : undefined}
+          activeLayer={active}
+          layers={layers}
           switchTarget={switchTarget}
           port={port}
           format={format}
@@ -935,6 +1055,24 @@ export function ModelPanel({ panel, context }: PanelProps) {
         />
       )}
       <div className="model-tools">
+        {joysticks && (
+          <div
+            className="touch-sticks"
+            role="group"
+            aria-label="Virtual joysticks"
+          >
+            <div data-stick="move" role="img" aria-label="Move camera">
+              <span>
+                <Move size={16} />
+              </span>
+            </div>
+            <div data-stick="look" role="img" aria-label="Look around">
+              <span>
+                <ScanEye size={16} />
+              </span>
+            </div>
+          </div>
+        )}
         <div className="camera-selection">
           <div className="camera-mode" role="group" aria-label="Camera mode">
             <button
@@ -988,6 +1126,18 @@ export function ModelPanel({ panel, context }: PanelProps) {
             <output>{speed.toFixed(1)}×</output>
           </label>
           <CameraOptions
+            joysticks={joysticks}
+            setJoysticks={(enabled) => {
+              setJoysticks(enabled);
+              try {
+                localStorage.setItem(
+                  "spheredim.joysticks",
+                  enabled ? "1" : "0",
+                );
+              } catch {
+                /* Session only when storage is unavailable. */
+              }
+            }}
             up={up}
             setUp={setUp}
             fov={fov}
@@ -1027,6 +1177,9 @@ export function ModelPanel({ panel, context }: PanelProps) {
           </button>
           <div id={helpId} popover="auto" className="model-help">
             <strong>Move around</strong>
+            <p>
+              Virtual joysticks in Camera options · Left to move · Right to look
+            </p>
             <p>W A S D to move · Q down · E up · Shift to boost</p>
             <p>
               Left stick to move · Right stick to look · Triggers for height ·

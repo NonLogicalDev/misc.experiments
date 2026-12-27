@@ -78,11 +78,11 @@ export function viewersFor(node: Node, project?: Project) {
       continue;
     viewers.push({
       name:
-        format === "mesh-ply"
-          ? type(port)?.includes("points")
-            ? "Points"
-            : "Mesh"
-          : "Splats",
+        format === "points-ply"
+          ? "Points"
+          : format === "mesh-ply"
+            ? "Mesh"
+            : "Splats",
       typedConfig: {
         "@type": "/spheredim.viewer.v1.ModelPanel",
         format,

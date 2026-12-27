@@ -43,15 +43,28 @@ function normalize(
     : [right, forward, up];
 }
 
-/** Keyboard codes and a standard-mapped gamepad produce camera-relative input. */
+/** Two thumbsticks share the gamepad axes and radial dead zone. */
+export type StickAxes = [number, number, number, number];
+export function stickOffset(
+  dx: number,
+  dy: number,
+  radius: number,
+): [number, number] {
+  if (!(radius > 0)) return [0, 0];
+  const length = Math.max(radius, Math.hypot(dx, dy));
+  return [dx / length, dy / length];
+}
+
 export function sampleMovement(
   keys: ReadonlySet<string>,
   pad?: Gamepad | null,
+  touch?: StickAxes,
 ): Movement {
   const gamepad =
     pad?.mapping === "standard" && pad.connected !== false ? pad : null;
-  const [leftX, leftY] = stick(gamepad?.axes?.[0], gamepad?.axes?.[1]);
-  const [rightX, rightY] = stick(gamepad?.axes?.[2], gamepad?.axes?.[3]);
+  const axis = (i: number) => finite(gamepad?.axes?.[i]) + finite(touch?.[i]);
+  const [leftX, leftY] = stick(axis(0), axis(1));
+  const [rightX, rightY] = stick(axis(2), axis(3));
   const [right, forward, up] = normalize(
     Number(keys.has("KeyD")) -
       Number(keys.has("KeyA")) +

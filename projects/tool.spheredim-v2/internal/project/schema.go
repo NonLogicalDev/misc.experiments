@@ -233,7 +233,25 @@ func validateViewerNode(n *proto_project_v1.Node) error {
 			if err := config.UnmarshalTo(panel); err != nil {
 				return err
 			}
-			ports = append(ports, panel.Port)
+			if len(panel.Layers) == 0 {
+				ports = append(ports, panel.Port)
+			} else {
+				if panel.Format != "points-ply" || panel.Port != "" || panel.Cameras != nil {
+					return fmt.Errorf("a point collection binds points and cameras per cloud")
+				}
+				for _, layer := range panel.Layers {
+					if !layer.GetRepresentation().GetTypedConfig().MessageIs(&proto_viewer_v1.PointCloud{}) {
+						return fmt.Errorf("expected a PointCloud layer")
+					}
+					ports = append(ports, layer.Sources["points"])
+					if poses, ok := layer.Sources["poses"]; ok {
+						ports = append(ports, poses)
+					}
+					if n := len(layer.WorldFromLayer); n != 0 && n != 16 {
+						return fmt.Errorf("world_from_layer requires a 4x4 matrix")
+					}
+				}
+			}
 			switch camera := panel.Cameras.(type) {
 			case *proto_viewer_v1.ModelPanel_CameraArtifactId:
 				return fmt.Errorf("bind the camera through a named input and camera_port")

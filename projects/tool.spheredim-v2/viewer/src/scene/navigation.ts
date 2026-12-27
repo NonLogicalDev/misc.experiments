@@ -1,4 +1,5 @@
 import { Vector3, type PerspectiveCamera } from "three";
+import { bindJoysticks } from "./joysticks";
 import { MovementRamp, sampleMovement, type Movement } from "./movement";
 
 const LOOK_SPEED = 2.2; // radians per second
@@ -148,6 +149,7 @@ export function bindNavigation(
     frame = previous = 0;
     ramp.reset();
     keys.clear();
+    sticks.reset();
     finish();
   }
   function tick(now: number) {
@@ -160,7 +162,7 @@ export function bindNavigation(
     const north = pad?.buttons[3]?.pressed ?? false;
     if (north && !northDown) jump();
     northDown = north;
-    const input = ramp.update(sampleMovement(keys, pad), dt);
+    const input = ramp.update(sampleMovement(keys, pad, sticks.axes), dt);
     if (input.right || input.forward || input.up || input.pitch || input.yaw) {
       moving = true;
       move(input, dt);
@@ -203,6 +205,7 @@ export function bindNavigation(
   }
   const abort = new AbortController();
   const options = { signal: abort.signal };
+  const sticks = bindJoysticks(panel, start, abort.signal);
   window.addEventListener("keydown", keydown, options);
   window.addEventListener("keyup", keyup, options);
   window.addEventListener("blur", stop, options);

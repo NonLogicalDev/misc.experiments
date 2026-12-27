@@ -10,13 +10,15 @@ import {
 import { ArtifactButton } from "./ArtifactPanel";
 import { Reference } from "./Reference";
 import { copyText } from "../client/copy";
-import type { SplatTarget } from "./splatTargets";
+import type { Cloud } from "../scene/pointLayers";
 
 type Props = {
   project: string;
   checkpoint?: string;
   artifact: string;
-  targets?: SplatTarget[];
+  targets?: { id: string; title: string }[];
+  activeLayer?: Cloud;
+  layers?: Cloud[];
   switchTarget: (id: string) => void;
   port: string;
   format: string;
@@ -30,6 +32,8 @@ export function ModelActions({
   checkpoint,
   artifact,
   targets,
+  activeLayer,
+  layers,
   switchTarget,
   port,
   format,
@@ -65,6 +69,17 @@ export function ModelActions({
           artifact,
           port,
           format,
+          ...(activeLayer
+            ? {
+                active_layer: activeLayer.id,
+                layers: layers?.map((l) => ({
+                  id: l.id,
+                  artifact: l.artifact,
+                  poses: l.cameraId,
+                  world_from_layer: l.matrix,
+                })),
+              }
+            : {}),
           track: cameraId ? { artifact: cameraId, index, follow } : null,
           camera: {
             coordinate_system: "Three.js world",
@@ -87,10 +102,18 @@ export function ModelActions({
             <span>Source</span>
             <select
               aria-label={
-                format === "mesh-ply" ? "Mesh source" : "Splat source"
+                format === "points-ply"
+                  ? "Point cloud source"
+                  : format === "mesh-ply"
+                    ? "Mesh source"
+                    : "Splat source"
               }
-              value={artifact}
-              title={targets.find((target) => target.id === artifact)?.title}
+              value={activeLayer?.id ?? artifact}
+              title={
+                targets.find(
+                  (target) => target.id === (activeLayer?.id ?? artifact),
+                )?.title
+              }
               onChange={(event) => switchTarget(event.currentTarget.value)}
             >
               {targets.map((target) => (
@@ -133,6 +156,7 @@ export function ModelActions({
           {open && (
             <Reference
               id={cameraId}
+              matrix={activeLayer?.matrix}
               index={index}
               follow={follow}
               read={read}

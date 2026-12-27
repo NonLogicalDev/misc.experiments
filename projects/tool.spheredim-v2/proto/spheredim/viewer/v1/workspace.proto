@@ -4,6 +4,7 @@ package spheredim.viewer.v1;
 
 option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/viewer/v1;proto_viewer_v1";
 
+import "spheredim/viewer/v1/scene.proto";
 import "spheredim/project/v1/project.proto";
 import "spheredim/capture/v1/poses.proto";
 
@@ -38,6 +39,7 @@ message Panel {
   string id = 1;
   string checkpoint_id = 2; // Empty follows the selection.
   spheredim.project.v1.Extension component = 3;
+  map<string, string> inputs = 4; // Pinned workspace inputs, port to artifact ID.
 }
 message Viewport {
   repeated string layer_ids = 1; // Empty uses the scene defaults.
@@ -79,4 +81,7 @@ message ModelPanel {
   }
   // Optional paths through a collection. Unlisted poses remain selectable.
   repeated spheredim.capture.v1.PoseTrack tracks = 5;
+  // A points-ply collection binds "points" and optional "poses" for each
+  // PointCloud layer. world_from_layer places both in the same world.
+  repeated Layer layers = 6;
 }

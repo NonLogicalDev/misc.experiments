@@ -1,7 +1,8 @@
+import { bindJoysticks } from "../src/scene/joysticks";
 import { expect, test } from "bun:test";
 import { PerspectiveCamera, Vector3 } from "three";
 import { Flight, nearestPose, hasTranslation } from "../src/scene/navigation";
-import { sampleMovement } from "../src/scene/movement";
+import { sampleMovement, stickOffset } from "../src/scene/movement";
 const neutral = sampleMovement(new Set());
 function camera() {
   const c = new PerspectiveCamera();
@@ -43,4 +44,66 @@ test("jump to nearest searches only the selected track in world space", () => {
   expect(nearestPose(eye, points, [1, 3, 2])).toBe(2);
   expect(nearestPose(eye, points)).toBe(0);
   expect(nearestPose(eye, points, [])).toBe(-1);
+});
+
+test("touch movement and aim combine without changing follow on look alone", () => {
+  const keys = new Set<string>();
+  const both = sampleMovement(keys, null, [0, -1, 1, 0]);
+  expect(both.forward).toBe(1);
+  expect(both.yaw).toBe(1);
+  const look = sampleMovement(keys, null, [0.04, -0.04, 0, -1]);
+  expect(hasTranslation(look)).toBe(false);
+  expect(look.pitch).toBe(1);
+  expect(stickOffset(30, 40, 20)).toEqual([0.6, 0.8]);
+  expect(stickOffset(0, 10, 20)).toEqual([0, 0.5]);
+  expect(stickOffset(1, 1, 0)).toEqual([0, 0]);
+});
+
+test("two captured pointers move independently and cancel cleanly", () => {
+  const panel = new EventTarget();
+  const abort = new AbortController();
+  const captures = new Set<number>();
+  function pad(stick: string) {
+    return {
+      dataset: { stick },
+      isConnected: true,
+      style: { setProperty() {}, removeProperty() {} },
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        width: 100,
+        height: 100,
+      }),
+      hasPointerCapture: (id: number) => captures.has(id),
+      setPointerCapture: (id: number) => captures.add(id),
+      releasePointerCapture: (id: number) => captures.delete(id),
+    };
+  }
+  const left = pad("move"),
+    right = pad("look");
+  let hit = left;
+  Object.assign(panel, { focus() {}, closest: () => hit });
+  const sticks = bindJoysticks(panel as HTMLElement, () => {}, abort.signal);
+  function send(type: string, id: number, x: number, y: number) {
+    panel.dispatchEvent(
+      Object.assign(new Event(type), {
+        pointerId: id,
+        clientX: x,
+        clientY: y,
+        button: 0,
+      }),
+    );
+  }
+  send("pointerdown", 1, 50, 20);
+  hit = right;
+  send("pointerdown", 2, 80, 50);
+  expect(sticks.axes).toEqual([0, -1, 1, 0]);
+  send("pointermove", 1, 20, 50);
+  expect(sticks.axes).toEqual([-1, 0, 1, 0]);
+  send("pointercancel", 2, 80, 50);
+  expect(sticks.axes).toEqual([-1, 0, 0, 0]);
+  expect([...captures]).toEqual([1]);
+  abort.abort();
+  expect(sticks.axes).toEqual([0, 0, 0, 0]);
+  expect(captures.size).toBe(0);
 });

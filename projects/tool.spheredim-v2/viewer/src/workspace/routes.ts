@@ -45,6 +45,10 @@ export function tabRoute(current: URLSearchParams, tab: string) {
   for (const k of [
     "splat",
     "mesh",
+    "points",
+    "hidden",
+    "tint",
+    "size",
     "panel",
     "camera",
     "up",

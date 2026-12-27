@@ -2,6 +2,8 @@ import { useId, useRef } from "react";
 import { SlidersHorizontal } from "lucide-react";
 export type ConeOptions = { scale: number; fixed: boolean };
 type Props = {
+  joysticks: boolean;
+  setJoysticks: (enabled: boolean) => void;
   up: "Z" | "Y";
   setUp: (value: "Z" | "Y") => void;
   cones: ConeOptions;
@@ -23,6 +25,8 @@ type Props = {
   snap: () => void;
 };
 export function CameraOptions({
+  joysticks,
+  setJoysticks,
   up,
   setUp,
   fov,
@@ -103,6 +107,14 @@ export function CameraOptions({
             <option>Z</option>
             <option>Y</option>
           </select>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={joysticks}
+            onChange={(e) => setJoysticks(e.target.checked)}
+          />
+          Virtual joysticks
         </label>
         {showPoses !== undefined && (
           <label>

@@ -1,7 +1,12 @@
 import { canonicalType } from "../model/registry";
 import { panelRegistry } from "../workspace/context";
 import type { Media } from "../model/types";
-import { previewFor, plyFormat, modelPreview } from "./previewRegistry";
+import {
+  modelSourceKey,
+  previewFor,
+  plyFormat,
+  modelPreview,
+} from "./previewRegistry";
 import { archiveListing, readPrefix } from "./assetRead";
 import { modelTargets } from "./splatTargets";
 import { PreviewLink } from "../workspace/PreviewLink";
@@ -127,7 +132,7 @@ function FilePreview({
       ? modelTargets(
           context.project,
           context.attempts,
-          format === "mesh-ply" ? "mesh" : "splat",
+          modelSourceKey(format),
           format === "gaussian-ply" ? id : undefined,
         )
       : undefined;
@@ -167,7 +172,7 @@ function FilePreview({
           context={context}
           panel={{
             id: "asset-" + id,
-            preview: true,
+            preview: format !== "points-ply",
             inputs: { [port]: renderId },
             component: { ...component, typedConfig: config },
           }}

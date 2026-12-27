@@ -22,7 +22,7 @@ export function registerPreview(type: string, factory: Factory) {
 
 export const modelFormats: Record<string, string> = {
   "model/vnd.spheredim.mesh+ply": "mesh-ply",
-  "model/vnd.spheredim.points+ply": "mesh-ply",
+  "model/vnd.spheredim.points+ply": "points-ply",
   "model/vnd.spheredim.splat+ply": "gaussian-ply",
   "model/vnd.spheredim.splat+rad": "rad",
   "model/vnd.spheredim.splat+spz": "spz",
@@ -86,5 +86,15 @@ export function plyFormat(header: string) {
     new RegExp("property\\s+\\w+\\s+" + name + "\\s").test(fields),
   )
     ? "gaussian-ply"
-    : "mesh-ply";
+    : /^element\s+face\s+[1-9]\d*\s*$/m.test(fields)
+      ? "mesh-ply"
+      : "points-ply";
+}
+
+export function modelSourceKey(format?: string) {
+  return format === "points-ply"
+    ? "points"
+    : format === "mesh-ply"
+      ? "mesh"
+      : "splat";
 }

@@ -1,3 +1,4 @@
+import { modelSourceKey } from "../panels/previewRegistry";
 import { navigate, tabKeys, tabRoute, useRoute } from "./routes";
 import { InspectorGrip } from "./InspectorGrip";
 import { ProjectPicker } from "./ProjectPicker";
@@ -7,6 +8,7 @@ import {
   Activity,
   Box,
   Orbit,
+  ScatterChart,
   File,
   PanelRight,
   X,
@@ -110,6 +112,8 @@ function tabIcon(layout?: LayoutSpec): typeof Box {
     case "ActivityPanel":
       return Activity;
     case "ModelPanel":
+      if (layout?.panel?.component?.typedConfig?.format === "points-ply")
+        return ScatterChart;
       return layout?.panel?.component?.typedConfig?.format === "mesh-ply"
         ? Box
         : Orbit;
@@ -144,10 +148,9 @@ export function Workspace({
   const key = keys[index];
   // A pinned tab keeps its comparison source when the user visits History.
   const sources = React.useRef(new Map<string, string>());
-  const sourceKey =
-    tabs[index]?.root?.panel?.component?.typedConfig?.format === "mesh-ply"
-      ? "mesh"
-      : "splat";
+  const sourceKey = modelSourceKey(
+    tabs[index]?.root?.panel?.component?.typedConfig?.format,
+  );
   const source = route.get(sourceKey);
   const strip = React.useRef<HTMLDivElement>(null);
   const temp = tabs[index]?.group === "temporary";
@@ -259,10 +262,9 @@ export function Workspace({
                         const saved = sources.current.get(keys[i]);
                         if (saved)
                           next.set(
-                            tab.root?.panel?.component?.typedConfig?.format ===
-                              "mesh-ply"
-                              ? "mesh"
-                              : "splat",
+                            modelSourceKey(
+                              tab?.root?.panel?.component?.typedConfig?.format,
+                            ),
                             saved,
                           );
                         navigate(next);
