@@ -169,6 +169,34 @@ This CPU diagnostic currently uses camera 0 at 1024×512. It requires distinct t
 `dis_depth_pilot.py PREPARED MODEL NEW_OUTPUT` is a recording-specific diagnostic for native 2048-pixel ERP temporal correspondence in the blinds region. It uses fixed training frames 1435, 1430, 1445 and 1450, rotation-initialized DIS flow, forward/backward checks, spherical triangulation and patch ambiguity tests. It writes a small report and overlay, never a seed model. Its fixed frame IDs and region are deliberate experiment inputs, not a general frame-selection policy. Run `test_dis_depth_pilot` in the external pinned UV runtime for known-depth, periodic-boundary, masking and repeated-pattern tests.
 
 
+### Refining a section of a walk
+
+Use `select_local_splats.py` to initialize a local fit from an existing full-walk 3DGS model. Supply a COLMAP model containing the local camera poses in the same coordinate system. Only images whose names start with `train_` contribute to selection. Keep the original poses, masks and evaluation split when fitting the section.
+
+```sh
+uv run --no-project --with numpy --with scipy --with opencv-python-headless \
+  tools/native-sfm/select_local_splats.py "$full_ply" "$local/sparse/0" "$seed" \
+  --keep 6400000 --workers 6
+```
+
+The selector ranks each splat by opacity times its approximate angular area at the nearest training camera. Its two widest axes set the footprint. The estimate ignores occlusion and viewing angle. It preserves the selected PLY records in source order, including directional color. Use the resulting file with `--init-ply` and keep scene scaling and recentering disabled. Include the initial full fit in any end-to-end time comparison.
+
+### Checking whether fine detail matches
+
+Compare the same held-out lens images across two fits. Each pair gives the zero-based evaluation index in the first fit followed by its index in the second. The tool checks every reference and mask pixel before scoring.
+
+```sh
+uv run --no-project --with numpy --with opencv-python-headless \
+  tools/native-sfm/compare_splat_bands.py "$full/fit" "$local/fit" \
+  --pair 10 0 --pair 11 1 > detail.json
+```
+
+The tool subtracts successive Gaussian blurs of the grayscale image at 1, 2, 4 and 8 pixels of standard deviation. This separates fine, medium and coarse detail. It wraps the panorama horizontally, excludes the 24 pixels next to a mask boundary or pole and weights each remaining pixel by spherical area. Use the same image resolution for all runs.
+
+- Correlation measures how well the light and dark patterns line up. It is the normalized dot product of the two filtered images.
+- Contrast ratio measures how much variation the render preserves. A value of 1 matches the reference strength, even when the pattern itself is wrong.
+- Relative error divides squared differences by the energy of the reference band. Zero is a perfect match. A completely flat render scores 1 wherever the reference has texture. Undefined ratios appear as `null`.
+
 ### Local surface and detail diagnostics
 
 `poster_plane_sweep.py PREPARED ORIGINAL_MODEL NEW_OUTPUT_DIR` tests a measured poster-plane hypothesis against neighboring native spherical observations. Its default mode requires a distinguishable depth peak. `--fixed-plane-prior` instead prepares source-colored initialization points at the measured plane and reports their ambiguity. The fixed capture selection is an experiment specification, not a general scene mesher. `prepare_poster_seed_fit.py --help` stages matched seed/no-seed controls while preserving original cameras and source hashes; it does not start training.
