@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { logUrl } from "../client/api";
 import { contentRange, parseLog, type LogLine } from "./log-parser";
 import "./log.css";
@@ -233,12 +234,17 @@ export function LogTail({ id, running }: { id: string; running: boolean }) {
                     }));
                   }}
                 >
-                  <span className="log-chevron">{expanded ? "▾" : "▸"}</span>
-                  {section.time && (
-                    <time dateTime={section.time}>{section.time}</time>
-                  )}
+                  <ChevronRight className="log-chevron" size={12} />
                   <strong>{section.title}</strong>
-                  <small>{section.lines.length} lines</small>
+                  {section.time && (
+                    <time dateTime={section.time} title={section.time}>
+                      {section.time}
+                    </time>
+                  )}
+                  <small>
+                    {section.lines.length}{" "}
+                    {section.lines.length === 1 ? "line" : "lines"}
+                  </small>
                 </button>
                 {expanded &&
                   section.lines.map((line, n) => <Line key={n} line={line} />)}

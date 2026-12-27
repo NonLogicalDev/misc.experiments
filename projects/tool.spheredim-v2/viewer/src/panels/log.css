@@ -64,7 +64,7 @@
 }
 .log-section-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 7px;
   width: 100%;
   padding: 5px 10px;
@@ -93,6 +93,10 @@
 .log-chevron {
   color: #a9c5d2;
   flex: none;
+}
+.log-section-header[aria-expanded="true"] .log-chevron {
+  transform: rotate(90deg);
+  color: var(--accent);
 }
 .log-line {
   display: flex;
@@ -124,5 +128,10 @@
   }
   .log-section-header {
     flex-wrap: wrap;
+  }
+  .log-section-header time {
+    order: 1;
+    flex-basis: 100%;
+    padding-left: 19px;
   }
 }
