@@ -18,6 +18,7 @@ import './style.css';
 import {trajectoryFilterNotice} from './quality.mjs';
 import {updateTrackedCamera,finishTrackTransition,initialSceneFramer} from './camera.mjs';
 import {cameraDprPolicy} from './dpr-policy.mjs';
+import {lodScaleForDpr,pagedSplatOptionsForContext,pagedWebGLInfo} from './splat-streaming.mjs';
 import {arcballPoint, composeFreeLook, levelOrientation, turntablePitch} from './rotation.mjs';
 import {previewAdjustment, gravityAlignment, gravityExport} from './alignment.mjs';
 import {acceleratedStep} from './motion.mjs';
@@ -40,7 +41,9 @@ function Cloud({data, pointSize}) {
 }
 function GaussianSplats({url,format,onStatus}) {
   const {gl,invalidate}=useThree();
-  const spark=useMemo(()=>new SparkRenderer({renderer:gl,onDirty:invalidate,lodSplatCount:2000000}),[gl,invalidate]);
+  const currentDpr=useThree(s=>s.viewport.dpr), initialDpr=useThree(s=>s.viewport.initialDpr);
+  const spark=useMemo(()=>{const info=format==='rad'?pagedWebGLInfo(gl):{};return new SparkRenderer({renderer:gl,onDirty:invalidate,...pagedSplatOptionsForContext(format,navigator,info.maxLayers,info.rendererName)})},[gl,invalidate,format]);
+  useLayoutEffect(()=>{spark.lodRenderScale=lodScaleForDpr(currentDpr,initialDpr);invalidate()},[spark,currentDpr,initialDpr,invalidate]);
   const [mesh,setMesh]=useState(null);
   useEffect(()=>()=>spark.dispose(),[spark]);
   useEffect(()=>{let active=true;setMesh(null);onStatus('Loading Gaussian splats…');const next=new SplatMesh(format==='rad'?{url,fileName:'splat.rad',fileType:'rad',paged:true}:format==='spz'?{url,fileName:'splat.spz'}:{url,fileName:'splat.ply',lod:true,lodAbove:2000000});next.initialized.then(()=>{if(active){setMesh(next);onStatus('')}}).catch(e=>{if(active)onStatus(`Splat loading failed: ${e.message||e}`)});return()=>{active=false;next.dispose()}},[url,format,onStatus]);

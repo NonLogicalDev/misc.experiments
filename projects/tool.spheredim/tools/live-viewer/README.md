@@ -71,7 +71,9 @@ For an existing panoramic MP4, set only reference.file and optionally reference.
 
 ## Streaming a large walk
 
-Use a single RAD file for large scenes. Spark fetches the first coarse level and requests more detail as the camera moves. The viewer targets two million visible splats when a hierarchy is available. For the [Spark 2.4 converter](https://github.com/sparkjsdev/spark/tree/v2.4.0/rust/build-lod), run the following from a checkout of that release with Rust installed. Use an absolute path to a finished checkpoint.
+Use a single RAD file for large scenes. Spark fetches the first coarse level and requests more detail as the camera moves. The viewer targets two million visible splats when a hierarchy is available. On eligible non-touch desktop systems with sufficient reported memory and WebGL array layers, the viewer retains up to 384 pages instead of Spark’s default 256. The larger cache uses more memory and can reduce re-fetching when revisiting a view. Other devices keep Spark’s defaults.
+
+For the [Spark 2.4 converter](https://github.com/sparkjsdev/spark/tree/v2.4.0/rust/build-lod), run the following from a checkout of that release with Rust installed. Use an absolute path to a finished checkpoint.
 
 ```sh
 cargo run --release --locked --manifest-path rust/build-lod/Cargo.toml -- --quality --rad /path/to/splat.ply
