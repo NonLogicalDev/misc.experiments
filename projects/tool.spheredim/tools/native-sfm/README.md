@@ -204,3 +204,17 @@ The tool subtracts successive Gaussian blurs of the grayscale image at 1, 2, 4 a
 `compare_planar_transfer.py DATA ZERO_RENDER_DIR PRIOR_JSON FOOTPRINT_JSON NEW_OUTPUT_DIR --original-model ORIGINAL_MODEL` compares source texture projected through that plane with retained Gaussian renders on the same predeclared footprint. Optional `--neighbor-data` and `--neighbor-zero` add the two existing adjacent-camera controls. It uses native ERP pixel centers, requires valid source interpolation neighborhoods, checks the original camera gauge, and records the unresolved difference from the earlier SfM pixel convention. Continuous display crops remain inside the measured source hull; scoring support is unchanged and shown separately. These are diagnostic resamplings, not extra camera observations or training images.
 
 Run the focused checks with the external UV environment shown above and `python -B -m unittest test_poster_plane_sweep test_prepare_poster_seed_fit test_compare_planar_transfer`. The tests cover nonidentity plane projection, pixel centers, ambiguous repeating texture, mask support, longitude wrapping and point-cloud initialization.
+
+### Checking the transition between local fits
+
+Render the same held-out positions in both sections before choosing where to switch. Maintain the same rig poses, masks and image resolution. For example, if evaluation images 2 and 3 in the first section correspond to images 0 and 1 in the next section, run
+
+```sh
+uv run --no-project --with numpy --with opencv-python-headless \
+  tools/native-sfm/compare_splat_windows.py "$first/fit" "$next/fit" \
+  --pair 2 0 --pair 3 1 > overlap.json
+```
+
+Each result compares both predictions against the source image, then measures their disagreement at that exact pose. The switch statistics use 8-bit RGB values with spherical area weights. `fraction_above_16` measures the share of valid area where the mean absolute change across channels exceeds 16. A large difference at a stationary camera can reveal a visible cut even when both models score well individually.
+
+To check whether a shared rotation could explain a mismatch, call `measure_erp_rotation(pairs, world_from_erp)` from `measure_erp_rotation.py`. Pass one (reference, render, conservative validity mask) tuple per physical lens at a single instant and the transpose of each COLMAP world-to-camera rotation. The function fits one rotation on alternating blocks and checks the remaining blocks. Inspect the match counts per lens and compare the median angular errors in equivalent pixels at the equator. This diagnostic uses source pixels. Keep it separate from evaluation scores and never apply its fitted correction to the scored renders.
