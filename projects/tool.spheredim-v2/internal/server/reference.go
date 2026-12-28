@@ -3,7 +3,9 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -27,7 +29,7 @@ func reference(root string) http.HandlerFunc {
 		}
 		data, err := referenceJPEG(root, id, index)
 		if err != nil || http.DetectContentType(data) != "image/jpeg" {
-			http.NotFound(w, r)
+			unavailable(w, r, err)
 			return
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
@@ -53,7 +55,11 @@ func referenceJPEG(root, id string, index int) ([]byte, error) {
 	var track struct {
 		CameraPoses []struct{ Name string }
 	}
-	if err := json.NewDecoder(io.LimitReader(file, 32<<20)).Decode(&track); err != nil {
+	raw, err := io.ReadAll(io.LimitReader(file, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(raw, &track); err != nil {
 		return nil, err
 	}
 	if index >= len(track.CameraPoses) {
@@ -71,34 +77,83 @@ func referenceJPEG(root, id string, index int) ([]byte, error) {
 	// Photographs already exist in the COLMAP archive. Look up the exact
 	// image name from this camera's checkpoint without extracting the ZIP.
 	name := track.CameraPoses[index].Name
+	if name == "" {
+		// A packaged rig can be a byte-identical copy of a source track.
+		// An index is only safe to reuse if the entire track matches.
+		source := fmt.Sprintf("sha256-%x", sha256.Sum256(raw))
+		if source != id {
+			if _, err := project.Locate(root, p, source); err != nil {
+				return nil, err
+			}
+			photo, err := os.OpenInRoot(root, filepath.Join("references", source, strconv.Itoa(index)+".jpg"))
+			if err != nil {
+				return nil, err
+			}
+			defer photo.Close()
+			return readPhoto(photo)
+		}
+	}
 	if !project.ValidID(name) {
 		return nil, os.ErrNotExist
 	}
-	return colmapPhoto(root, p, id, name)
+	archive, err := referenceArchive(root, p, id)
+	if err != nil {
+		return nil, err
+	}
+	return colmapPhoto(root, p, archive, name)
 }
 
-func colmapPhoto(root string, p *proto_project_v1.Project, cameraID, name string) ([]byte, error) {
-	for _, cp := range p.Checkpoints {
-		if cp.Outputs["poses"] != cameraID || cp.Outputs["colmap"] == "" {
-			continue
+// A refined track can point to the original photographs through several
+// solves. Follow only the actual producer, never a sibling with similar names.
+func referenceArchive(root string, p *proto_project_v1.Project, id string) (string, error) {
+	seen := map[string]bool{}
+	for id != "" && !seen[id] {
+		seen[id] = true
+		var parent string
+		for _, cp := range p.Checkpoints {
+			if cp.Outputs["poses"] != id {
+				continue
+			}
+			if archive := cp.Outputs["colmap"]; archive != "" {
+				return archive, nil
+			}
+			for _, origin := range cp.Origins {
+				rec, err := project.Attempt(root, origin.AttemptId)
+				if err != nil || rec.GetState().GetOutputs()["poses"] != id {
+					continue
+				}
+				if archive := rec.Inputs["colmap"]; archive != "" {
+					return archive, nil
+				}
+				parent = rec.Inputs["poses"]
+			}
 		}
-		path, err := project.Locate(root, p, cp.Outputs["colmap"])
-		if err != nil {
-			return nil, err
+		if parent != "" {
+			if _, err := project.Locate(root, p, parent); err != nil {
+				return "", err
+			}
 		}
-		archive, err := zip.OpenReader(path)
-		if err != nil {
-			return nil, err
-		}
-		defer archive.Close()
-		photo, err := archive.Open("images/" + name)
-		if err != nil {
-			return nil, err
-		}
-		defer photo.Close()
-		return readPhoto(photo)
+		id = parent
 	}
-	return nil, os.ErrNotExist
+	return "", os.ErrNotExist
+}
+
+func colmapPhoto(root string, p *proto_project_v1.Project, id, name string) ([]byte, error) {
+	path, err := project.Locate(root, p, id)
+	if err != nil {
+		return nil, err
+	}
+	archive, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, err
+	}
+	defer archive.Close()
+	photo, err := archive.Open("images/" + name)
+	if err != nil {
+		return nil, err
+	}
+	defer photo.Close()
+	return readPhoto(photo)
 }
 
 func readPhoto(r io.Reader) ([]byte, error) {

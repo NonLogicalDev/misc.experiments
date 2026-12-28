@@ -1,5 +1,5 @@
 import { modelSourceKey } from "../panels/previewRegistry";
-import { navigate, tabKeys, tabRoute, useRoute } from "./routes";
+import { navigate, selectedTab, tabRoute, useRoute } from "./routes";
 import { InspectorGrip } from "./InspectorGrip";
 import { ProjectPicker } from "./ProjectPicker";
 import { LogDrawer } from "../panels/LogDrawer";
@@ -114,7 +114,9 @@ function tabIcon(layout?: LayoutSpec): typeof Box {
     case "ModelPanel":
       if (layout?.panel?.component?.typedConfig?.format === "points-ply")
         return ScatterChart;
-      return layout?.panel?.component?.typedConfig?.format === "mesh-ply"
+      return ["mesh-ply", "usdz", "usda"].includes(
+        layout?.panel?.component?.typedConfig?.format,
+      )
         ? Box
         : Orbit;
     default:
@@ -136,15 +138,7 @@ export function Workspace({
   );
   const tabs = (workspace.windows || []).flatMap((window) => window.tabs || []);
   const route = useRoute();
-  const keys = tabKeys(tabs);
-  const requested = keys.indexOf(route.get("tab") ?? "");
-  const index =
-    requested >= 0
-      ? requested
-      : Math.max(
-          0,
-          tabs.findIndex((t) => t.initial),
-        );
+  const { keys, index } = selectedTab(tabs, route);
   const key = keys[index];
   // A pinned tab keeps its comparison source when the user visits History.
   const sources = React.useRef(new Map<string, string>());
@@ -303,7 +297,7 @@ export function Workspace({
         <div className={"workspace-content" + (graph ? " graph-layout" : "")}>
           {tabs.length ? (
             <Layout
-              key={key === "preview" ? route.get("asset") : key}
+              key={key}
               resizable={graph}
               layout={displayed}
               context={context}

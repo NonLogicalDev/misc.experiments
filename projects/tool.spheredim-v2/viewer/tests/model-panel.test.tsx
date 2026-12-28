@@ -6,6 +6,42 @@ import type { PanelContext } from "../src/workspace";
 
 const bytes = (text: string) =>
   new TextEncoder().encode(text).buffer as ArrayBuffer;
+test("point-cloud loading keeps the layer menu and one status in the same stack", () => {
+  const layers = ["garden", "living", "rooms"].map((id) => ({
+    id,
+    sources: { points: id },
+    representation: {
+      typedConfig: { "@type": "/spheredim.viewer.v1.PointCloud" },
+    },
+  }));
+  const checkpoint = {
+    id: "c",
+    outputs: { garden: "a", living: "b", rooms: "c" },
+  };
+  const context: PanelContext = {
+    project: { id: "p", checkpoints: [checkpoint] },
+    attempts: [],
+    selection: { kind: "checkpoint", id: "c" },
+    selectedCheckpoint: checkpoint,
+    checkpointList: null,
+    inspector: null,
+    renderGraph: () => null,
+  };
+  const panel = {
+    component: { typedConfig: { format: "points-ply", layers } },
+  };
+  const html = renderToStaticMarkup(
+    <ModelPanel context={context} panel={panel} />,
+  );
+  expect(html).toContain(
+    '<div class="model-overlays"><details class="cloud-layers">',
+  );
+  expect(html).toContain(
+    '</details><div class="model-status" role="status">Loading 3 point clouds…</div></div>',
+  );
+  expect(html.match(/class="model-status"/g)).toHaveLength(1);
+});
+
 test("detects triangle mesh PLY headers for both ASCII and binary", () => {
   expect(
     plyHasFaces(bytes("ply\nformat ascii 1.0\nelement face 12\nend_header\n")),

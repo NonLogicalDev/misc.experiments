@@ -1,4 +1,9 @@
-import { projectFrame, type Source, type View } from "./referenceProjection";
+import {
+  projectFrame,
+  referenceFraming,
+  type Source,
+  type View,
+} from "./referenceProjection";
 let source: Source;
 self.onmessage = ({
   data,
@@ -8,9 +13,10 @@ self.onmessage = ({
     return;
   }
   const { view, width, height } = data;
-  const { pixels, hits } = projectFrame(source, view, width, height);
+  const framing = referenceFraming(view, width, height);
+  const { pixels, hits } = projectFrame(source, framing.view, width, height);
   self.postMessage(
-    { width, height, pixels, hits },
+    { width, height, pixels, hits, frame: framing.frame },
     { transfer: [pixels.buffer] },
   );
 };

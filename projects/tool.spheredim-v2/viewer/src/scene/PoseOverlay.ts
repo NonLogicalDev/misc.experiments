@@ -200,7 +200,7 @@ export class PoseOverlay {
 
   constructor(
     poses: Poses,
-    private readonly onSelect: (index: number) => void,
+    private readonly onSelect: (index: number, lens: number) => void,
   ) {
     this.baseSize = frustumScale(poses);
     this.setConeSize(1, false);
@@ -406,7 +406,8 @@ export class PoseOverlay {
     const indices = this.dots.getIndex()!;
     let best = 9 * 9,
       depth = Infinity,
-      selected = -1;
+      selected = -1,
+      lens = 0;
     for (let i = 0; i < indices.count; i++) {
       const index = indices.getX(i);
       point.fromBufferAttribute(positions, index).project(camera);
@@ -424,10 +425,11 @@ export class PoseOverlay {
         best = d;
         depth = point.z;
         selected = ids.getX(index);
+        lens = i - this.starts[selected];
       }
     }
     if (selected < 0) return false;
-    this.onSelect(selected);
+    this.onSelect(selected, lens);
     return true;
   }
 

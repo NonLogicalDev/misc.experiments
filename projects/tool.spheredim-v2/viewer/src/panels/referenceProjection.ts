@@ -59,6 +59,23 @@ function basis(pose: number[][], [x, y, z, w]: number[]) {
 const cropFraction = (3088 - 1008) / 4096;
 const cosLimit = Math.cos((91 * Math.PI) / 180);
 
+// Fit the live viewport inside the panel with a small margin. Keep the
+// same focal length in pixels for its outline and the surrounding photo.
+export function referenceFraming(view: View, width: number, height: number) {
+  const frameHeight = 0.92 * Math.min(height, width / view.aspect);
+  const frameWidth = frameHeight * view.aspect;
+  const focal =
+    frameHeight / (2 * Math.tan((view.fov_degrees * Math.PI) / 360));
+  return {
+    view: {
+      ...view,
+      aspect: width / height,
+      fov_degrees: (Math.atan(height / (2 * focal)) * 360) / Math.PI,
+    },
+    frame: { width: frameWidth / width, height: frameHeight / height },
+  };
+}
+
 export function projectFrame(
   source: Source,
   view: View,

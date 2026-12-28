@@ -1,5 +1,68 @@
+.reference-controls {
+  display: flex;
+  overflow: hidden;
+}
+.reference-controls button + button {
+  border-left: 1px solid #384858;
+}
+.reference-controls button[aria-expanded="true"] {
+  color: #8de6dd;
+  background: #224045;
+}
+.reference-controls button:hover:not([aria-expanded="true"]) {
+  background: #283443;
+}
+
+/* Keep the toolbar independent of the browser's inline resize dimensions. */
+.reference:not([hidden]) {
+  position: absolute;
+  right: 7px;
+  top: 42px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: min(370px, calc(100% - 14px));
+  height: min(285px, 55%);
+  min-width: min(220px, calc(100% - 14px));
+  min-height: 96px;
+  max-width: calc(100% - 14px);
+  max-height: calc(100% - 132px);
+  background: #10192385;
+  backdrop-filter: blur(6px);
+  color: #deebf1;
+  border: 1px solid #465564;
+  border-radius: 7px;
+  font-size: 12px;
+  overflow: hidden;
+  resize: both;
+  /* Put the native grip on the free corner of a right-anchored panel. */
+  direction: rtl;
+}
+.reference > * {
+  direction: ltr;
+}
+.reference-heading {
+  order: -1;
+  background: #101923f7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 7px 5px 10px;
+  border-bottom: 1px solid #344350;
+}
+.reference-heading strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .reference-preview {
   position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+  contain: size;
+  color: #b3c3d4;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .reference-preview canvas {
@@ -12,15 +75,12 @@
 }
 .reference-mode {
   display: flex;
-  position: absolute;
-  left: 5px;
-  top: 3px;
-  background: #101923;
   border: 1px solid #455465;
   border-radius: 4px;
   overflow: hidden;
 }
 .reference-mode button {
+  color: inherit;
   font-size: 11px;
   padding: 2px 6px;
 }
@@ -28,22 +88,26 @@
   background: #414461;
   color: #faf8ff;
 }
-.reference-empty {
+.reference-viewport {
   position: absolute;
-  color: #b3c3d4;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgb(255 85 85 / 68%);
+}
+.reference-empty {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #101923bf;
+  position: absolute;
   text-align: center;
 }
-
-.reference[data-open="true"] {
-  container-type: inline-size;
-  min-width: min(208px, calc(100% - 14px));
+@container (max-width: 685px) {
+  .reference:not([hidden]) {
+    max-height: calc(100% - 162px);
+  }
 }
-.reference[data-open="true"] > button {
-  height: 27px;
-}
-@container (max-width: 270px) {
-  .reference > button > span,
-  .reference > button > svg:first-child {
-    display: none;
+@container (max-width: 540px) {
+  .model-overlays:has(.cloud-layers) ~ .reference:not([hidden]) {
+    top: 76px;
+    max-height: calc(100% - 196px);
   }
 }

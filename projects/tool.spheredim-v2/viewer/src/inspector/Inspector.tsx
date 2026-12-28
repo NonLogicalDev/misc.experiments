@@ -1,3 +1,4 @@
+import { AmendNode } from "./AmendNode";
 import { Lineage } from "./Lineage";
 import type { Selection } from "../model/types";
 import { nodeType } from "../model/registry";
@@ -5,6 +6,7 @@ import React from "react";
 import type { Attempt, Checkpoint, Node, Project } from "../model/types";
 import { MediaLabel, ArtifactBinding, AttemptBindings } from "./Bindings";
 type Props = {
+  selection?: Selection | null;
   select: (s: Selection) => void;
   attempts: Attempt[];
   result?: Checkpoint;
@@ -21,6 +23,7 @@ type Props = {
   nodeAttempts: Attempt[];
 };
 export function Inspector({
+  selection,
   select,
   attempts,
   result,
@@ -64,6 +67,9 @@ export function Inspector({
                 {t}
               </button>
             ))}
+            {node && project && selection?.kind === "node" && (
+              <AmendNode key={[selection.graph, selection.revision, node.id].join("/")} address={selection} node={node} project={project} />
+            )}
           </div>
           {inspectTab === "overview" ? (
             <>
@@ -87,6 +93,7 @@ export function Inspector({
                           <ArtifactBinding
                             key={port}
                             port={port}
+                            side="input"
                             id={inputIds?.[port] ?? dependency.artifactId!}
                             project={project}
                           />
@@ -110,6 +117,7 @@ export function Inspector({
                     Object.keys(attempt.outputs).length ? (
                     <AttemptBindings
                       title="Published outputs"
+                      side="output"
                       bindings={attempt.outputs}
                       project={project}
                     />
@@ -122,6 +130,7 @@ export function Inspector({
                             <ArtifactBinding
                               key={port}
                               port={port}
+                              side="output"
                               id={output.artifactId}
                               project={project}
                             />
@@ -140,6 +149,7 @@ export function Inspector({
               {node && nodeType(node) === "Loader" && (
                 <AttemptBindings
                   title="Saved outputs"
+                  side="output"
                   bindings={Object.fromEntries(
                     Object.entries(node.outputs || {}).map(([port, value]) => [
                       port,
@@ -152,6 +162,7 @@ export function Inspector({
               {checkpoint && (!node || nodeType(node) !== "Loader") && (
                 <AttemptBindings
                   title="Checkpoint outputs"
+                  side="output"
                   bindings={checkpoint.outputs}
                   project={project}
                 />
@@ -192,11 +203,13 @@ export function Inspector({
                   <pre>{JSON.stringify(attempt, null, 2)}</pre>
                   <AttemptBindings
                     title="Resolved inputs"
+                    side="input"
                     bindings={attempt.inputs}
                     project={project}
                   />
                   <AttemptBindings
                     title="Published outputs"
+                    side="output"
                     bindings={attempt.outputs}
                     project={project}
                   />

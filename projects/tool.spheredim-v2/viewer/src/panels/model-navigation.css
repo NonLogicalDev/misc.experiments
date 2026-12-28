@@ -169,6 +169,20 @@
   min-width: 4ch;
   text-align: right;
 }
+.model-tools .camera-options-trigger {
+  display: flex;
+  gap: 6px;
+  padding: 0 5px;
+}
+.fov-readout {
+  min-width: 7ch;
+  text-align: right;
+  color: #dce5ee;
+}
+.fov-readout span {
+  color: var(--muted);
+  font-size: 10px;
+}
 @container (max-width: 800px) {
   .model-tools {
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -191,7 +205,7 @@
 }
 @container (max-width: 685px) {
   .model-tools {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .camera-selection {
     display: contents;
@@ -211,8 +225,17 @@
   .camera-seek {
     grid-row: 3;
   }
-  .reference[data-open="true"] {
-    max-height: calc(100% - 162px);
+}
+@container (max-width: 485px) {
+  .model-tools .camera-options-trigger {
+    gap: 4px;
+    padding: 0 3px;
+  }
+  .fov-readout {
+    min-width: 4ch;
+  }
+  .fov-readout span {
+    display: none;
   }
 }
 @container (max-width: 445px) {
@@ -238,9 +261,23 @@
     margin-left: 4px;
   }
 }
-@container (max-width: 350px) {
+@container (max-width: 375px) {
+  .model-speed .camera-range {
+    width: 34px;
+  }
   .camera-mode button {
     padding: 0 4px;
+  }
+}
+@container (max-width: 345px) {
+  .camera-mode button {
+    padding: 0 2px;
+  }
+  .camera-stepper {
+    gap: 1px;
+  }
+  .pose-readout {
+    font-size: 10px;
   }
 }
 .model-help {
@@ -344,7 +381,8 @@
   inset: auto max(14px, env(safe-area-inset-right)) calc(100% + 14px)
     max(14px, env(safe-area-inset-left));
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
   pointer-events: none;
 }
 .touch-sticks [data-stick] {
@@ -378,4 +416,52 @@
 .touch-sticks [data-stick]:active span {
   background: #695799cd;
   border-color: #ebdaff;
+}
+.touch-sticks [data-stick="look"] {
+  margin-left: auto;
+}
+.touch-sticks [data-stick="height"] {
+  position: relative;
+  width: 44px;
+  height: 88px;
+  aspect-ratio: auto;
+  grid-template-rows: 1fr 1fr;
+  border-radius: 22px;
+  color: #fcfaff;
+  cursor: ns-resize;
+}
+.touch-sticks [data-stick="height"] span {
+  position: absolute;
+  width: 32px;
+  aspect-ratio: 1.25;
+  border-radius: 13px;
+}
+.touch-sticks [data-stick="height"] svg {
+  z-index: 1;
+  pointer-events: none;
+}
+.touch-sticks button[data-stick="faster"] {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: 44px;
+  width: auto;
+  aspect-ratio: auto;
+  border-radius: 22px;
+  background: #111923c9;
+  color: #fcfaff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.touch-sticks [data-stick="faster"]:is([data-held], [aria-pressed="true"]) {
+  background: #c6afff;
+  color: #161222;
+  border-color: #efe8ff;
+}
+.touch-sticks [data-stick="faster"][aria-pressed="true"]::after {
+  content: "4×";
 }

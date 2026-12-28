@@ -1,8 +1,8 @@
-import { poseCollection } from "./poseCollection";
+import { sceneCameras } from "./compose";
 import { useEffect, useState } from "react";
 import type { Checkpoint } from "../model/types";
 import { useCameraSelection } from "./useCameraSelection";
-import { cameraBytes } from "./assets";
+
 import "./camera.css";
 
 type Controls = ReturnType<typeof useCameraSelection>;
@@ -17,7 +17,7 @@ export function CameraPicker({
   return <CameraControls {...controls} />;
 }
 
-export function CameraControls({ layers, selection, send }: Controls) {
+export function CameraControls({ layers, selection, send, stage }: Controls) {
   const { index, artifact, follow, connected } = selection;
   const [data, setData] = useState<{ id: string; labels: string[] }>();
   const [error, setError] = useState("");
@@ -25,11 +25,10 @@ export function CameraControls({ layers, selection, send }: Controls) {
     if (!artifact) return;
     const abort = new AbortController();
     setError("");
-    cameraBytes(artifact)
-      .then((bytes) =>
-        poseCollection(JSON.parse(new TextDecoder().decode(bytes))),
-      )
-      .then(({ positions, cameraPoses }) => {
+    sceneCameras(stage, stage.get("/World/" + selection.layer)!)
+      .then((table) => {
+        if (!table) return;
+        const { positions, cameraPoses } = table;
         const labels = positions.map((_: unknown, i: number) => {
           const camera = cameraPoses?.[i];
           if (connected && Number.isFinite(camera?.timeSeconds))
@@ -46,7 +45,7 @@ export function CameraControls({ layers, selection, send }: Controls) {
         if (!abort.signal.aborted) setError(String(e));
       });
     return () => abort.abort();
-  }, [artifact, connected]);
+  }, [artifact, connected, stage, selection.layer]);
   if (!layers.length) return null;
   const labels = data?.id === artifact ? data.labels : [];
   const count = labels.length;

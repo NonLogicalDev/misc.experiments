@@ -17,10 +17,14 @@
   display: block;
 }
 .model-tools,
+.view-actions,
+.reference-controls {
+  position: absolute;
+}
+.model-tools,
 .model-status,
 .view-actions,
-.reference {
-  position: absolute;
+.reference-controls {
   background: #101923ed;
   color: #ccdae6;
   border: 1px solid #41505f;
@@ -29,7 +33,7 @@
   box-shadow: 0 1px 4px #0002;
 }
 .view-actions,
-.reference {
+.reference-controls {
   top: 7px;
 }
 .view-actions {
@@ -44,54 +48,16 @@
   min-width: 0;
   border-right: 1px solid #384858;
 }
-.splat-target > span {
-  align-self: center;
-  padding-left: 9px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.splat-target select {
-  appearance: none;
-  min-width: 0;
-  max-width: 235px;
-  text-overflow: ellipsis;
-  color: #e3d9ff;
-  background: #242539;
-  padding: 4px 25px 4px 9px;
-  border: 0;
-  border-radius: 4px 0 0 4px;
-}
-.splat-target select:hover {
-  background: #36324e;
-}
-.splat-target svg {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
 @container (max-width: 680px) {
   .view-actions:has(.splat-target) > button > span {
     display: none;
   }
-  .splat-target select {
-    max-width: 200px;
-  }
 }
-@container (max-width: 540px) {
-  .splat-target > span {
-    display: none;
-  }
-  .splat-target select {
-    max-width: 180px;
-  }
-}
-.reference {
+.reference-controls {
   right: 7px;
 }
 .view-actions button,
-.reference button {
+.reference-controls button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -108,58 +74,35 @@
   width: 240px;
   height: 130px;
 }
-.reference[data-open="true"] {
-  width: min(340px, 58%);
-  height: min(240px, 55%);
-  min-width: 145px;
-  min-height: 90px;
-  resize: both;
-  overflow: hidden;
-  max-width: calc(100% - 14px);
-  max-height: calc(100% - 85px);
-  z-index: 3;
-}
-.reference button {
-  margin-left: auto;
-}
-.reference-body {
-  height: calc(100% - 27px);
-  display: grid;
-  place-items: center;
-  background: #080c10;
-}
-.reference-body img {
-  height: 100%;
-  width: 100%;
-  object-fit: contain;
-  min-height: 0;
-}
-.model-status {
+.model-overlays {
+  position: absolute;
   top: 42px;
   left: 7px;
+  max-width: calc(100% - 14px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.model-status {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 3px 7px;
 }
 .model-message {
   padding: 10px;
   color: var(--muted);
 }
-@container (max-width: 540px) {
-  .reference[data-open="true"] {
-    top: 39px;
-    max-height: calc(100% - 146px);
-  }
-}
 
 .cloud-layers {
-  position: absolute;
-  top: 42px;
-  left: 7px;
+  pointer-events: auto;
   color: #dbe6ed;
   background: #101923ef;
   border: 1px solid #41505f;
   border-radius: 5px;
   font-size: 12px;
-  max-width: calc(100% - 14px);
+  max-width: 100%;
   z-index: 2;
 }
 .cloud-layers summary,
@@ -187,7 +130,20 @@
   height: 8px;
   border-radius: 50%;
 }
-.cloud-layers label:nth-last-child(2) {
+.cloud-layers .save-stage {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  color: #cbbaff;
+  background: none;
+  padding: 7px 9px;
+}
+.cloud-layers .save-stage:hover {
+  background: #283443;
+}
+.cloud-layers .save-stage,
+.cloud-layers .scan-tint {
   border-top: 1px solid #41505f;
 }
 .cloud-layers .camera-range {
@@ -196,4 +152,35 @@
 .cloud-layers input {
   margin: 0;
   accent-color: #baa3fa;
+}
+
+.usd-open {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-left: 1px solid #384858;
+  padding: 5px 8px;
+  text-decoration: none;
+  color: var(--accent, #cabaff);
+}
+.usd-open:hover {
+  background: #283443;
+}
+@container (max-width: 780px) {
+  .view-actions:has(.usd-open) > button > span,
+  .view-actions:has(.usd-open) .source-trigger > span {
+    display: none;
+  }
+}
+@container (max-width: 420px) {
+  .view-actions:has(.usd-open) > button {
+    padding-inline: 5px;
+  }
+  .usd-open {
+    padding-inline: 5px;
+  }
+  .usd-open img {
+    width: 0;
+    position: absolute;
+  }
 }

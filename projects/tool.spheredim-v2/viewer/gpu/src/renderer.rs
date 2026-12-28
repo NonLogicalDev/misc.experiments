@@ -58,7 +58,8 @@ pub struct Renderer {
     camera_bind_group: wgpu::BindGroup,
     point_pipeline: wgpu::RenderPipeline,
     track_pipeline: wgpu::RenderPipeline,
-    center: Vec3,
+    pub(crate) center: Vec3,
+    pub(crate) vertical_fov: Option<f32>,
     radius: f32,
 }
 
@@ -201,8 +202,17 @@ impl Renderer {
             point_pipeline,
             track_pipeline,
             center: scene.center,
+            vertical_fov: None,
             radius: scene.radius,
         }
+    }
+
+    pub(crate) fn orbit_offset(&self, yaw: f32, pitch: f32, zoom: f32) -> Vec3 {
+        Vec3::new(
+            yaw.sin() * pitch.cos(),
+            -yaw.cos() * pitch.cos(),
+            pitch.sin(),
+        ) * (self.radius * 3.0 * zoom)
     }
 
     /// Yaw and pitch are radians; zoom is a positive distance multiplier.
@@ -232,12 +242,7 @@ impl Renderer {
         } else {
             1.0
         };
-        let distance = self.radius * 3.0 * zoom;
-        let offset = Vec3::new(
-            yaw.sin() * pitch.cos(),
-            -yaw.cos() * pitch.cos(),
-            pitch.sin(),
-        ) * distance;
+        let offset = self.orbit_offset(yaw, pitch, zoom);
         let eye = self
             .selected
             .filter(|_| self.follow)
@@ -247,11 +252,11 @@ impl Renderer {
         } else {
             Mat4::look_at_rh(self.center + offset, self.center, Vec3::Z)
         };
-        let fov = if eye.is_some() {
+        let fov = self.vertical_fov.unwrap_or(if eye.is_some() {
             (55.0 * zoom).clamp(20., 110.)
         } else {
             50.
-        };
+        });
         let projection = Mat4::perspective_rh(
             fov.to_radians(),
             width as f32 / height as f32,

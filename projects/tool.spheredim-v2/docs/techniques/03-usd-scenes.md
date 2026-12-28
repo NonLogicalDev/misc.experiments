@@ -1,0 +1,87 @@
+# Compare reconstructions on one USD stage
+
+A stage describes where each result sits and which camera table belongs to it. SphereDim binds the stage's named ports to project artifacts. Two runs can reuse the same layout with different inputs.
+
+In **Blender · USD**, choose **Source** to see one result. Open **Layers** to show others at the same viewpoint. Use **Save layout (.usda)** to keep the transforms, visibility and point sizes. The USDZ button opens or downloads the packaged Blender model. The other scans stay in the project.
+
+## What viewers read
+
+The runtime model is a tree of named objects called prims. `SceneStage` stores their paths, types, local transforms, visibility, properties and relationships. The stage is independent of files and rendering. A caller can build it from in-memory prims, use `composeScene` with an asset provider, or pass a checkpoint through `checkpointScene`. A USDA layout is one input to this process.
+
+This example shows a house reconstructed from three scans. Each direct result under `/World` has its own transform. The house and splat share a camera set because the pose asset and transform match. A scan with a different alignment keeps its own camera set under its transform.
+
+```text
+/World
+  house                            Xform → cameras /World/_Cameras_house
+    Geometry                       Payload
+      Model/…                      Xforms, Mesh → materials
+      Looks/…                      Material
+  splat                            Xform → cameras /World/_Cameras_house
+    Splats                         GaussianSplat (paged RAD)
+  garden                           Xform
+    Geometry/Points                Points
+    Cameras/Set                    CameraSet
+      Pose_0                       Camera
+      Track_0                      Track → ordered poses
+  living                           Xform with points and cameras
+  rooms                            Xform with points and cameras
+  mesh                             Xform
+    Geometry/Mesh                  Mesh
+    Cameras/Set                    CameraSet
+  _Cameras_house/Set               CameraSet
+    Pose_0                         Camera
+    …
+    Track_0                        Track → ordered poses
+```
+
+Use relationships to discover the paths. Names assigned to imported objects and shared cameras may change across exports. A track has its own ID, title and ordered references to samples. Several tracks can use the same pose, or revisit it. Each sample can retain the source photo, timestamp, camera intrinsics and rig information. The camera table returned by `sceneCameras` is in world space.
+
+```ts
+import {
+  readStage, bindStage, composeScene, projectSource, sceneCameras, worldMatrix,
+} from "./viewer/src";
+
+const scene = composeScene(bindStage(readStage(layout), panel.inputs), projectSource);
+const garden = scene.get("/World/garden")!;
+const cameras = await sceneCameras(scene, garden);
+const [geometry] = scene.related(garden, "geometry");
+await scene.load(geometry);
+const [cloud] = scene.query("Points", garden);
+const xyz = cloud.data.geometry.attributes.position.values;
+const worldFromCloud = worldMatrix(cloud);
+```
+
+Queries inspect the currently loaded tree. `load` populates one payload and shares concurrent reads. Looking up a camera set leaves the geometry unloaded. Mesh and point primitives expose typed attribute buffers. Meshes can also have indices, groups and material relationships. The USD importer preserves the hierarchy decoded by Three.js, including material bindings. The splat primitive exposes an encoding, a reader and an optional streaming URL. Spark handles paging, sorting and drawing. Individual Gaussians and points stay in batches.
+
+For another backend, supply `read(artifactId, signal)` returning bytes, with optional `url(artifactId)` for streaming and `cameras(artifactId, signal)` for camera caching. For a new geometry encoding, pass a copy of `geometryReaders` with an importer returning prim descriptions. The runtime can query those prims without changes to the USDA layout vocabulary. The layout format still validates its own supported encodings.
+
+## Author a stage
+
+1. Export the model with embedded textures and a USD Preview Surface material. Bake procedural base colors to UV maps. Check the exported model's world bounds, axis and units against the evaluated Blender geometry. A matching bounding box alone cannot detect bad normals or missing textures.
+2. Use `writeStage` from `viewer/src/scene/usdStage.ts` to write a UTF-8 USDA asset with content type `model/vnd.usda`. Each primitive has a stable ID, a display title and a data port. For example, these two layers share a camera table.
+
+```ts
+import { identity, writeStage } from "./viewer/src/scene/usdStage";
+
+const layout = writeStage([
+  { id: "house", title: "Blender", format: "usdz", port: "model",
+    cameraPort: "cameras", visible: true, matrix: identity },
+  { id: "scan", title: "Reconstruction", format: "rad", port: "preview",
+    cameraPort: "cameras", visible: false, matrix: identity },
+]);
+```
+
+3. Configure a `/spheredim.viewer.v1.ModelPanel` with `format: "usda"` and `port: "stage"`. Bind `stage`, `model`, `preview` and `cameras` as viewer node dependencies, checkpoint outputs or pinned panel inputs. Use `model/vnd.usdz+zip` for the model. A single USDZ can also use a panel with `format: "usdz"` and `port: "model"`.
+4. Check a wall corner, doorframe and roofline from several viewpoints. A constant offset suggests a transform error. If the error changes across the building, inspect the scan and pose estimates before adjusting the entire layer.
+
+## Coordinates and interoperability
+
+The stage is a static Z-up `/World` in metres. Each direct child is a USD Xform with a visibility token, one transform and custom `spheredim:*` attributes. The TypeScript matrix is row-major and acts on column vectors. Translation occupies indices 3, 7 and 11. The writer transposes it for USD. The reader reverses that step. Rotation, translation and positive uniform scale affect geometry and camera centres together. Camera directions remain unit length.
+
+Supported data formats are `usdz`, `mesh-ply`, `points-ply`, `gaussian-ply`, `splat`, `spz`, `rad` and `poses`. The layer's optional `cameraPort` refers to a pose or track artifact in the same coordinate frame. Bind a world-space track only to geometry already in that frame.
+
+Standard USD tools can inspect the Xforms and metadata in the layout. SphereDim resolves the port names and renders the scan formats. Opening the layout alone in another app shows the transform hierarchy without those assets. Use the self-contained USDZ for the textured model. The layout reader rejects unsupported composition, animation and nested transforms. The packaged model can have its own internal hierarchy.
+
+## Verification
+
+Run `bun test tests/usd-stage.test.ts` from `viewer/`. With OpenUSD tools installed the tests also check a round trip through `usdcat`. For a package, run `usdchecker --arkit model.usdz` and inspect it in the actual target viewer. In particular, verify flat-shaded surfaces, texture boundaries and overlaid camera positions.

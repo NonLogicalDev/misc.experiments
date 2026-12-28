@@ -111,7 +111,7 @@ test("a panel opened on the raw fit selects its exact paged output", () => {
     />,
   );
   expect(html).toContain('aria-label="Splat source"');
-  expect(html).toMatch(/value="rad-a" selected="">Original/);
+  expect(html).toContain("<b>#3</b><strong>Original</strong>");
   expect(html).toContain('title="Inspect rad-a"');
   expect(html).not.toContain("ply-a");
 });
@@ -125,4 +125,20 @@ test("follow mode matches the same source after a resample and never substitutes
   expect(correspondingPose({ sourceFrame: 0 }, photos)).toBe(0);
   expect(correspondingPose({ sourceFrame: 12 }, photos)).toBe(-1);
   expect(correspondingPose({ name: "later" }, photos)).toBe(1);
+});
+
+test("eviction removes a paged alias without hiding the surviving original", () => {
+  const { choices, aliases } = splatTargets(
+    {
+      ...project,
+      artifacts: project.artifacts?.map((a) =>
+        a.id === "rad-a" ? { ...a, availability: "EVICTED" }
+          : a.id === "camera-a" ? { ...a, availability: "EXPIRED" } : a,
+      ),
+    },
+    [{ id: "page", status: "complete", inputs: { splat: "ply-a" }, outputs: { preview: "rad-a" } }],
+  );
+  expect(choices.find((t) => t.id === "ply-a")).toMatchObject({ cameraId: undefined });
+  expect(aliases.has("ply-a")).toBe(false);
+  expect(choices.some((t) => t.id === "rad-a")).toBe(false);
 });

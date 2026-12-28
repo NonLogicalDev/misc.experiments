@@ -73,7 +73,7 @@ type Props = {
   index: number;
   step: number;
   samples: PoseSample[];
-  choose: (index: number, follow: boolean, step?: number) => void;
+  go: (position: number) => void;
 };
 
 export function CameraTimeline({
@@ -82,16 +82,11 @@ export function CameraTimeline({
   index,
   step,
   samples,
-  choose,
+  go,
 }: Props) {
   const total = path?.indices.length ?? count;
   const current = path ? step : index;
   const seconds = samples[index]?.timeSeconds;
-  const go = (i: number) => {
-    if (i < 0 || i >= total) return;
-    if (path) choose(path.indices[i], true, i);
-    else choose(i, true);
-  };
   return (
     <div className="model-timeline" role="group" aria-label="Camera navigation">
       <div className="camera-stepper">

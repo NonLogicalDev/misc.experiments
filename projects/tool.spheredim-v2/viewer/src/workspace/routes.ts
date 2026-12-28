@@ -15,6 +15,40 @@ export function tabKeys(tabs: { root?: LayoutSpec; title?: string }[]) {
     return key;
   });
 }
+
+export const artifactPanelId = (id: string) => "asset-" + id;
+
+// A saved panel may itself be called "preview". Only links with an explicit
+// artifact address the temporary viewer, leaving saved model URLs untouched.
+export function selectedTab(
+  tabs: {
+    root?: LayoutSpec;
+    title?: string;
+    initial?: boolean;
+    group?: string;
+  }[],
+  route: URLSearchParams,
+) {
+  const keys = tabKeys(tabs);
+  const tab = route.get("tab");
+  const asset = tab === "preview" ? route.get("asset") : null;
+  const requested = asset
+    ? tabs.findIndex(
+        (t) =>
+          t.group === "temporary" &&
+          t.root?.panel?.id === artifactPanelId(asset),
+      )
+    : keys.indexOf(tab ?? "");
+  const index =
+    requested >= 0
+      ? requested
+      : Math.max(
+          0,
+          tabs.findIndex((t) => t.initial),
+        );
+  return { keys, index };
+}
+
 function subscribe(listener: () => void) {
   window.addEventListener("popstate", listener);
   window.addEventListener("workspacechange", listener);
@@ -45,12 +79,17 @@ export function tabRoute(current: URLSearchParams, tab: string) {
   for (const k of [
     "splat",
     "mesh",
+    "scene",
     "points",
     "hidden",
     "tint",
     "size",
     "panel",
     "camera",
+    "pose",
+    "track",
+    "follow",
+    "lens",
     "up",
     "asset",
     "port",

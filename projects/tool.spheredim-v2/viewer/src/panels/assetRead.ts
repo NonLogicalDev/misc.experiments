@@ -25,6 +25,24 @@ export async function readPrefix(
   return decoder.decode(await range(id, 0, limit - 1, signal));
 }
 
+export async function readHexPrefix(id: string, signal: AbortSignal) {
+  const bytes = await range(id, 0, 255, signal);
+  const rows: string[] = [];
+  for (let i = 0; i < bytes.length; i += 16) {
+    const row = bytes.subarray(i, i + 16);
+    const hex = Array.from(row, (v) => v.toString(16).padStart(2, "0")).join(
+      " ",
+    );
+    const ascii = Array.from(row, (v) =>
+      v >= 32 && v <= 126 ? String.fromCharCode(v) : ".",
+    ).join("");
+    rows.push(
+      i.toString(16).padStart(4, "0") + "  " + hex.padEnd(47) + "  " + ascii,
+    );
+  }
+  return rows.join("\n");
+}
+
 // Read only the directory. Never inflate members or fetch a whole capture for a preview.
 export async function archiveListing(
   id: string,
@@ -60,7 +78,6 @@ export async function archiveListing(
   for (
     let p = 0;
     p + 46 <= bytes.length && names.length < Math.min(total, 200);
-
   ) {
     if (directory.getUint32(p, true) !== 0x02014b50) break;
     const n = directory.getUint16(p + 28, true);

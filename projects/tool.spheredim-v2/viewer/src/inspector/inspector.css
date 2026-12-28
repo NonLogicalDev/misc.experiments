@@ -275,3 +275,43 @@
   border-radius: 50%;
   background: var(--media);
 }
+
+.tabs .amend-open {
+  color: var(--accent);
+  margin-left: auto;
+}
+dialog.amendment {
+  padding: 16px;
+}
+.amendment h2 { margin-right: 32px; }
+.amend-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.amendment input, .amendment textarea, .amendment pre {
+  background: #0b1219;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px;
+  color: inherit;
+}
+.amendment input { width: 7em; }
+.amendment textarea {
+  width: 100%;
+  height: clamp(120px, 36dvh, 460px);
+  margin: 10px 0 4px;
+  font: 12px/1.5 monospace;
+  resize: vertical;
+}
+.amendment p { color: var(--muted); }
+.amendment .amend-save {
+  background: #403956;
+  color: #ece7ff;
+  border-radius: 4px;
+  text-transform: none;
+  padding: 7px 10px;
+}

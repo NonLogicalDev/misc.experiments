@@ -1,13 +1,16 @@
+import { bindTouchLook, zoomFov } from "./touchLook";
 import type { CameraChoice } from "./useCameraSelection";
 
 type GpuViewer = {
+  beginLook(): void;
+  retarget(yaw0: number, pitch0: number, yaw: number, pitch: number): void;
   selectCamera(index: number, connected: boolean, follow: boolean): void;
   draw(
     width: number,
     height: number,
     yaw: number,
     pitch: number,
-    zoom: number,
+    fov: number,
     showTrack: boolean,
   ): void;
   free(): void;
@@ -39,14 +42,14 @@ export function setupGpu(
   viewer: GpuViewer,
   track: React.RefObject<boolean>,
   camera: React.RefObject<CameraChoice>,
+  onFov: (degrees: number) => void,
 ) {
   let yaw = 0.6,
     pitch = 0.45,
-    zoom = 1,
+    fov = 50,
     frame = 0,
     disposed = false;
   const pointers = new Map<number, { x: number; y: number }>();
-  let pinchDistance = 0;
   const invalidate = () => {
     if (!frame && !disposed)
       frame = requestAnimationFrame(() => {
@@ -56,17 +59,27 @@ export function setupGpu(
           height = Math.max(1, Math.round(el.clientHeight * dpr));
         const { index, connected, follow } = camera.current;
         viewer.selectCamera(index, connected, follow);
-        viewer.draw(width, height, yaw, pitch, zoom, track.current);
+        viewer.draw(width, height, yaw, pitch, fov, track.current);
       });
   };
-  const distance = () => {
-    const p = [...pointers.values()];
-    return p.length >= 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0;
-  };
+  const releaseTouch = bindTouchLook(canvas, () => {
+    const yaw0 = yaw,
+      pitch0 = pitch,
+      fov0 = fov;
+    const sensitivity = Math.min(1, fov / 50);
+    viewer.beginLook();
+    return (dx, dy, scale) => {
+      yaw = yaw0 + dx * sensitivity;
+      pitch = Math.max(-1.5, Math.min(1.5, pitch0 - dy * sensitivity));
+      fov = zoomFov(fov0, scale);
+      onFov(fov);
+      if (!camera.current.follow) viewer.retarget(yaw0, pitch0, yaw, pitch);
+      invalidate();
+    };
+  });
   const down = (e: PointerEvent) => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    pinchDistance = distance();
   };
   const move = (e: PointerEvent) => {
     const old = pointers.get(e.pointerId);
@@ -78,22 +91,11 @@ export function setupGpu(
         -1.5,
         Math.min(1.5, pitch + (e.clientY - old.y) * 0.007),
       );
-    } else {
-      const d = distance();
-      if (d && pinchDistance)
-        zoom = Math.max(0.1, Math.min(100, (zoom * pinchDistance) / d));
-      pinchDistance = d;
     }
     invalidate();
   };
   const up = (e: PointerEvent) => {
     pointers.delete(e.pointerId);
-    pinchDistance = distance();
-  };
-  const wheel = (e: WheelEvent) => {
-    e.preventDefault();
-    zoom = Math.max(0.1, Math.min(100, zoom * Math.exp(e.deltaY * 0.001)));
-    invalidate();
   };
   canvas.style.width = "100%";
   canvas.style.height = "100%";
@@ -103,7 +105,6 @@ export function setupGpu(
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointercancel", up);
-  canvas.addEventListener("wheel", wheel, { passive: false });
   const observer = new ResizeObserver(invalidate);
   observer.observe(el);
   window.addEventListener("resize", invalidate);
@@ -117,7 +118,7 @@ export function setupGpu(
     canvas.removeEventListener("pointermove", move);
     canvas.removeEventListener("pointerup", up);
     canvas.removeEventListener("pointercancel", up);
-    canvas.removeEventListener("wheel", wheel);
+    releaseTouch();
     viewer.free();
     canvas.remove();
   };

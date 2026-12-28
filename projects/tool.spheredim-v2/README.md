@@ -28,11 +28,17 @@ The [iOS scan](adapters/ios) and [X5 walk](adapters/walk) recipes use the same w
 - Open History in Graph to trace checkpoint parents and search by output, number, or local update time. Select a result to see the graph that produced it. Graph revisions also include definitions without a saved run.
 - Click any resolved input or output on the card or in the inspector. Its preview opens in a temporary tab. Click the node header to inspect it. The links below the ports open configured viewers. Drag the inspector divider or use the arrow keys to resize it. Double-click to reset it.
 - In Graph, zoom with the wheel and drag the background to pan. Hover over a wire to trace its endpoints and see the artifact type. Select an artifact to inspect its location and available previews. Open Logs for the selected attempt. New worker logs include a timestamp for each line.
-- In a point cloud, mesh or splat view, move with WASD, use E to rise and Q to descend, or use a gamepad. Hold either bumper to move faster. Press F or the top face button (Xbox Y) to jump to the nearest camera on the active track. Use Camera options to change the vertical field of view, show the track and adjust the camera cones. Fixed screen size keeps distant cones readable.
+- In a point cloud, mesh or splat view, move with WASD, use E to rise and Q to descend, or use a gamepad. Hold either bumper to move faster. Press F or the top face button (Xbox Y) to jump to the nearest camera on the active track.
+- Drag two fingers on the screen or trackpad to look around from the current position. Pinch to change the field of view in both Overview and Follow track. A mouse wheel does the same. The field of view slider in Camera options spans 1° to 170°.
+- In **Follow track**, press D-pad Left or Up for the previous pose, or Right or Down for the next. Hold to repeat. In **Overview**, the D-pad moves the camera.
+- Press **X** on the keyboard or Xbox controller, or **Square** on PlayStation, to hide and restore camera poses, the track and any open radar or reference image. If all are off, the first press shows the poses and track. Use Camera options to change the vertical field of view, show the track and adjust the camera cones. Fixed screen size keeps distant cones readable.
 - On a phone, enable **Camera options → Virtual joysticks**. The left stick moves the camera and the right stick looks around. Moving leaves Follow track. The viewer remembers the setting in the browser.
 - In a mesh or Gaussian splat tab, choose Source to compare results. The URL records the tab and selected source. Overview fits the recorded camera positions with a margin when they are available.
 - Select a pose or scrub an ordered track. Snap orientation uses the recorded direction once. Follow orientation applies it at each pose. For a rig, select the lens to follow. Copy view captures the current camera and source selection.
+- Open **Radar** beside **Reference** to find nearby cameras looking in the same direction. Your heading points up. Select a number or a row to jump to the recorded view. In Point clouds, the camera overlay and Radar include all visible layers with linked poses. Selecting a camera switches to its source.
 - Open Reference to see the source photo. Aligned projects it at the current viewing angle and leaves areas outside the photo empty. Source shows the whole photograph. A change in position can still shift nearby objects because the preview corrects rotation only.
+
+If a wall disappears or nearby objects look doubled, see [Repair a room in a Gaussian splat](docs/techniques/01-local-splat-repair.md). If an object moved between scans, see [Separate two door positions in aligned point clouds](docs/techniques/02-moving-doors.md).
 
 ## Extend the project
 
@@ -46,6 +52,35 @@ The [iOS scan](adapters/ios) and [X5 walk](adapters/walk) recipes use the same w
 The Go tools use the pure-Go SQLite driver and build with `CGO_ENABLED=0`. The project directory stores a SQLite manifest and attempt receipts as binary protobuf. Portable definitions use `*.proto.json`. A leading slash in an Any type URL is sufficient here. The suffix after the last slash identifies the message. Register the descriptor before importing new typed JSON. The binary store preserves unknown fields and extensions.
 
 Imported files in `assets/` keep their basename and extension after a 12-character SHA-256 prefix. The manifest retains the full digest. Resolve files by artifact ID with `spheredim locate PROJECT ID`. To name old imports, supply a JSON object mapping IDs to basenames, for example `{"raw":"scan.zip","program":"prepare.py"}`. Preview the changes with `spheredim assets-rename PROJECT --names=names.json` and add `--apply` to update the files and manifest. The migration uses hard links within the project and preserves artifact IDs.
+
+## Amend a graph node
+
+Use `amend-node` to edit a node in a new graph revision. Preview the change first. The report shows the source and target selectors and the node before and after the edit. In the demo project, try the following commands.
+
+```sh
+printf '%s\n' '{"title":"Compare edges","notes":"Lower error wins."}' > .local/compare.patch.json
+.local/bin/spheredim amend-node .local/demo evaluation@1/compare --revision 2 --patch .local/compare.patch.json
+.local/bin/spheredim amend-node .local/demo evaluation@1/compare --revision 2 --patch .local/compare.patch.json --apply
+.local/bin/spheredim plan .local/demo evaluation@2/compare
+```
+
+Use a partial [Node](proto/spheredim/project/v1/graph.proto) in ProtoJSON. Each supplied field replaces that entire field. Include the complete `dependencies` map to change an input or the complete `executor` to change command settings. Omit fields to keep them, or use `null` to clear an optional field. The node ID must stay the same.
+
+Applying appends a revision without running jobs. Earlier revisions, checkpoints and attempts keep their original bindings. To reuse a prior result, pin its artifact ID in `dependencies` or point an upstream checkpoint node at the saved checkpoint. Use `plan` to check that the new revision can resolve its input files before running it.
+
+## Collect artifact files and keep their history
+
+Open **Artifact → Eviction impact** in the viewer or run `spheredim impact PROJECT ID ...`. The report lists files, missing paths, checkpoints (including inherited ports), graph bindings, tabs, attempts and blockers. The viewer uses the read-only `GET /api/impact/{id}` endpoint under the project URL. SphereDim sees declared references. It cannot detect filenames embedded in scripts or links saved outside the project.
+
+All cleanup commands preview by default. Review the report before adding `--apply`. Each report describes the state **before** the action. Check `applied` and run `impact` again to see the result.
+
+1. Run `spheredim expire PROJECT ID ...` to preview. Add `--apply` to mark the selected artifacts **expired**. This immediately stops previews, downloads and new runs that need those files. The bytes stay on disk.
+2. To undo expiration while the files are intact, run `spheredim retain PROJECT ID ... --apply`.
+3. Run `spheredim gc PROJECT` to review all expired artifacts, or supply IDs to narrow the selection. Run `spheredim gc PROJECT ID ... --apply` to remove the selected files. The artifacts become **evicted**. Checkpoints, receipts, logs and downstream outputs stay intact. Each eviction records its time and former paths. Reimporting identical bytes with compatible types can restore a content-addressed asset.
+
+Collection only removes regular files under `attempts/<id>/outputs/`. Imported snapshots in `assets/` require `--include-imports` at both expiration and collection. Running inputs, the preferred checkpoint, current workspace bindings and shared paths can block cleanup. Historical references and graph bindings appear in the report even when they allow cleanup. There is no automatic expiration or cascading deletion.
+
+A blocker stops the batch before deletion. Applying a plan rechecks references and file identity. The reported `eligibleBytes` counts file sizes. Shared disk blocks can reduce actual space reclaimed. Filesystem deletion across multiple files is not atomic. After an interruption, preview again and check missing paths before retrying collection.
 
 ## Add a viewer
 
@@ -72,6 +107,8 @@ Use a [ViewerNode](proto/spheredim/project/v1/graph.proto) when a view combines 
 The module receives `input.baseline` and `input.candidate` as artifact IDs in its query string. Resolve each ID against the project’s `api/assets/` endpoint. The viewer waits until every input resolves. It has no executor and creates no attempt. For a built-in model view, bind the model and camera collection as dependencies and refer to their names in `ModelPanel.port` and `ModelPanel.cameraPort`.
 
 For several clouds, set `ModelPanel.format` to `points-ply` and supply `layers` instead of a single port. Give each layer a unique `id`, a `PointCloud` representation and a `sources` map with `points` and optional `poses` port names. Bind those ports through viewer node dependencies, checkpoint outputs or a pinned workspace panel’s `inputs` map. Each layer’s `worldFromLayer` is a row-major 4×4 matrix. Rotation, translation and positive uniform scale place both the points and the camera centers in the common scene. Omit the matrix for identity. Source selects the active track. Layers controls visibility, color by scan and point size.
+
+Use a [USD stage](docs/techniques/03-usd-scenes.md) to compare a Blender USDZ, splats, point clouds and meshes in one view. Choose **Source** for a single result and **Layers** to overlay results or save the layout.
 
 ## Execution and serving
 

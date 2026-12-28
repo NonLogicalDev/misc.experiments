@@ -1,3 +1,4 @@
+import { bindOrbitLook } from "./touchLook";
 import type { CameraChoice } from "./useCameraSelection";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -11,6 +12,8 @@ export function setupWebGL(
   pointSize: number,
   showTrack: RefObject<boolean>,
   choice: RefObject<CameraChoice>,
+  onFov: (degrees: number) => void,
+  transform?: number[],
 ) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -31,6 +34,8 @@ export function setupWebGL(
       sizeAttenuation: false,
     }),
   );
+  if (transform)
+    points.applyMatrix4(new THREE.Matrix4().fromArray(transform).transpose());
   scene.add(points);
   const json = JSON.parse(new TextDecoder().decode(poses));
   if (!Array.isArray(json.positions))
@@ -96,6 +101,17 @@ export function setupWebGL(
         camera.position.copy(orbit);
       });
   };
+  const releaseTouch = bindOrbitLook(
+    renderer.domElement,
+    camera,
+    controls,
+    (degrees) => {
+      camera.fov = degrees;
+      onFov(degrees);
+      camera.updateProjectionMatrix();
+      invalidate();
+    },
+  );
   controls.addEventListener("change", invalidate);
   const resize = () => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -118,6 +134,7 @@ export function setupWebGL(
       observer.disconnect();
       window.removeEventListener("resize", resize);
       controls.removeEventListener("change", invalidate);
+      releaseTouch();
       controls.dispose();
       geometry.dispose();
       (points.material as THREE.Material).dispose();

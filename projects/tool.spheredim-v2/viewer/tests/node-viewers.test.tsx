@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { withNodeViewers, checkpointNode } from "../src/workspace/nodeViewers";
+import { withNodeViewers, checkpointNode, linkedCheckpoint } from "../src/workspace/nodeViewers";
 import { Workspace, type PanelContext } from "../src/workspace";
 import { registerBuiltinPanels } from "../src/panels/register";
 import { defaultWorkspace } from "../src/app/defaultWorkspace";
@@ -70,4 +70,15 @@ test("mounted viewers receive explicit node, attempt and checkpoint identity", (
   expect(html).toContain(
     "/viewers/field/?checkpoint=c&amp;graph=g&amp;revision=1&amp;node=capture&amp;attempt=a",
   );
+});
+
+test("compact node viewer links recover only a unique producing checkpoint", () => {
+  const cp = { id: "cp", outputs: { preview: "rad" }, origins: [{nodeId: "page"}] };
+  const project = {id: "p", checkpoints: [cp]};
+  const route = new URLSearchParams("tab=node-page-0&splat=rad");
+  expect(linkedCheckpoint(project, route)).toEqual({kind:"checkpoint", id:"cp"});
+  expect(linkedCheckpoint({...project,checkpoints:[cp, {...cp,id:"dup"}]}, route)).toBeUndefined();
+  for (const query of ["tab=graph&splat=rad","tab=node-page-0&splat=unknown","tab=node-fit-0&splat=rad"]) {
+    expect(linkedCheckpoint(project,new URLSearchParams(query))).toBeUndefined();
+  }
 });

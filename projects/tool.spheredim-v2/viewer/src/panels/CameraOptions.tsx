@@ -1,3 +1,4 @@
+import { MIN_FOV, MAX_FOV } from "../scene/touchLook";
 import { useId, useRef } from "react";
 import { SlidersHorizontal } from "lucide-react";
 export type ConeOptions = { scale: number; fixed: boolean };
@@ -55,6 +56,7 @@ export function CameraOptions({
         className="camera-options-trigger"
         title="Camera options"
         aria-label="Camera options"
+        aria-description={`Vertical field of view ${Math.round(fov)}°`}
         popoverTarget={id}
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
@@ -65,6 +67,10 @@ export function CameraOptions({
           menu.current.style.bottom = innerHeight - rect.top + 4 + "px";
         }}
       >
+        <span className="fov-readout" title="Vertical field of view">
+          <span>FOV </span>
+          {Math.round(fov)}°
+        </span>
         <SlidersHorizontal size={15} />
       </button>
       <div
@@ -81,8 +87,8 @@ export function CameraOptions({
             <input
               type="range"
               aria-label="Field of view"
-              min={15}
-              max={110}
+              min={MIN_FOV}
+              max={MAX_FOV}
               step={1}
               value={Math.round(fov)}
               aria-valuetext={Math.round(fov) + "°"}

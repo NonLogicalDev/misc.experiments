@@ -1,98 +1,9 @@
-import { useEffect, useState } from "react";
-import { Layers } from "lucide-react";
-import type { Group, Points, PointsMaterial, BufferGeometry } from "three";
-import { assetUrl } from "../client/api";
-import type { Cloud } from "../scene/pointLayers";
+import { useState } from "react";
+import { writeStage } from "../scene/usdStage";
+import { Layers, Download } from "lucide-react";
+import type { BoundLayer as Cloud } from "../scene/layers";
 import { Range } from "./CameraTimeline";
-
-type Dots = Points<BufferGeometry, PointsMaterial>;
-export type CloudGroup = { group: Group; objects: Dots[]; layers: Cloud[] };
-
-// Keep decoded geometry when switching the active camera track.
-export function useCloudGroup(layers: Cloud[]) {
-  const [group, setGroup] = useState<CloudGroup>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    setError("");
-    if (!layers.length) return;
-    const abort = new AbortController();
-    const objects: Dots[] = [];
-    function release() {
-      abort.abort();
-      for (const dots of objects) {
-        dots.removeFromParent();
-        dots.geometry.dispose();
-        dots.material.dispose();
-      }
-    }
-    async function load() {
-      const [THREE, { coloredGeometry }] = await Promise.all([
-        import("three"),
-        import("./ply"),
-      ]);
-      const group = new THREE.Group();
-      for (const layer of layers) {
-        if (abort.signal.aborted) return;
-        const response = await fetch(assetUrl(layer.artifact), {
-          signal: abort.signal,
-        });
-        if (!response.ok)
-          throw Error(layer.title + " · HTTP " + response.status);
-        const bytes = await response.arrayBuffer();
-        if (abort.signal.aborted) return;
-        let geometry = coloredGeometry(bytes);
-        if (!geometry) {
-          const { PLYLoader } = await import(
-            "three/examples/jsm/loaders/PLYLoader.js"
-          );
-          if (abort.signal.aborted) return;
-          geometry = new PLYLoader().parse(bytes);
-        }
-        const dots = new THREE.Points(
-          geometry,
-          new THREE.PointsMaterial({
-            size: layer.size,
-            sizeAttenuation: false,
-            toneMapped: false,
-            vertexColors: geometry.hasAttribute("color"),
-          }),
-        );
-        dots.name = layer.id;
-        dots.matrixAutoUpdate = false;
-        dots.matrix.fromArray(layer.matrix).transpose();
-        dots.visible = layer.visible;
-        objects.push(dots);
-        group.add(dots);
-      }
-      if (!abort.signal.aborted) setGroup({ objects, layers, group });
-    }
-    load().catch((e) => {
-      if (!abort.signal.aborted) {
-        setError(String(e));
-        release();
-      }
-    });
-    return release;
-  }, [layers]);
-  return { clouds: group?.layers === layers ? group : undefined, error };
-}
-
-type Settings = { hidden: string[]; tint: boolean; size?: number };
-export function styleClouds(clouds: CloudGroup, settings: Settings) {
-  clouds.objects.forEach((dots, i) => {
-    const layer = clouds.layers[i],
-      mat = dots.material;
-    dots.visible = !settings.hidden.includes(layer.id);
-    mat.size = settings.size ?? layer.size;
-    const rgb = !settings.tint && dots.geometry.hasAttribute("color");
-    if (mat.vertexColors !== rgb) {
-      mat.vertexColors = rgb;
-      mat.needsUpdate = true;
-    }
-    mat.color.set(settings.tint ? layer.color : rgb ? "#ffffff" : "#a8c5cf");
-  });
-}
-
+import type { LayerSettings as Settings } from "../scene/renderStage";
 export function PointLayers({
   layers,
   settings,
@@ -102,7 +13,33 @@ export function PointLayers({
   settings: Settings;
   change: (next: Settings) => void;
 }) {
-  const size = settings.size ?? layers[0].size;
+  const size =
+    settings.size ?? layers.find((l) => l.format === "points-ply")?.size ?? 3;
+  const [exportError, setExportError] = useState("");
+  function downloadStage() {
+    try {
+      const data = writeStage(
+        layers.map((layer) => ({
+          ...layer,
+          visible: !settings.hidden.includes(layer.id),
+          size:
+            layer.format === "points-ply"
+              ? (settings.size ?? layer.size)
+              : undefined,
+        })),
+      );
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob([data], { type: "model/vnd.usda" }),
+      );
+      a.download = "scene.usda";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      setExportError("");
+    } catch (error) {
+      setExportError(String(error));
+    }
+  }
   return (
     <details className="cloud-layers">
       <summary>
@@ -128,28 +65,41 @@ export function PointLayers({
             {l.title}
           </label>
         ))}
-        <label>
-          <input
-            type="checkbox"
-            checked={settings.tint}
-            onChange={(e) =>
-              change({ ...settings, tint: e.currentTarget.checked })
-            }
-          />
-          Color by scan
-        </label>
-        <label>
-          Size{" "}
-          <Range
-            min={1}
-            max={10}
-            value={size}
-            label="Point size"
-            valueText={size + " px"}
-            onChange={(size) => change({ ...settings, size })}
-          />
-          {size} px
-        </label>
+        {layers.some((l) => l.format === "points-ply") && (
+          <>
+            <label className="scan-tint">
+              <input
+                type="checkbox"
+                checked={settings.tint}
+                onChange={(e) =>
+                  change({ ...settings, tint: e.currentTarget.checked })
+                }
+              />
+              Color by scan
+            </label>
+            <label>
+              Size{" "}
+              <Range
+                min={1}
+                max={10}
+                value={size}
+                label="Point size"
+                valueText={size + " px"}
+                onChange={(size) => change({ ...settings, size })}
+              />
+              {size} px
+            </label>
+          </>
+        )}
+        <button
+          type="button"
+          className="save-stage"
+          onClick={downloadStage}
+          title="Save layout and port names. The assets stay in the project."
+        >
+          <Download size={13} /> Save layout (.usda)
+        </button>
+        {exportError && <div role="alert">{exportError}</div>}
       </div>
     </details>
   );

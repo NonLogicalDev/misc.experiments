@@ -1,3 +1,4 @@
+import { unavailableReason } from "../model/types";
 import type { Artifact, Extension, Media } from "../model/types";
 
 export type Preview =
@@ -21,6 +22,8 @@ export function registerPreview(type: string, factory: Factory) {
 }
 
 export const modelFormats: Record<string, string> = {
+  "model/vnd.usdz+zip": "usdz",
+  "model/vnd.usda": "usda",
   "model/vnd.spheredim.mesh+ply": "mesh-ply",
   "model/vnd.spheredim.points+ply": "points-ply",
   "model/vnd.spheredim.splat+ply": "gaussian-ply",
@@ -52,6 +55,7 @@ registerPreview("application/zip", () => ({ kind: "archive" }));
 registerPreview("model/ply", () => ({ kind: "ply" }));
 
 export function previewFor(artifact: Artifact, port: string, hint?: Media) {
+  if (unavailableReason(artifact)) return;
   const types = [
     artifact.contentType,
     hint?.contentType,
@@ -71,6 +75,7 @@ export function previewFor(artifact: Artifact, port: string, hint?: Media) {
   if (types.some((t) => t.endsWith("+zip")))
     return { kind: "archive" } as Preview;
   const ext = artifact.locations?.[0]?.split(".").pop()?.toLowerCase();
+  if (ext === "usdz" || ext === "usda") return modelPreview(port, ext);
   if (ext === "rad" || ext === "spz" || ext === "splat")
     return modelPreview(port, ext);
   if (ext === "ply") return { kind: "ply" } as Preview;
@@ -92,6 +97,7 @@ export function plyFormat(header: string) {
 }
 
 export function modelSourceKey(format?: string) {
+  if (format === "usdz" || format === "usda") return "scene";
   return format === "points-ply"
     ? "points"
     : format === "mesh-ply"

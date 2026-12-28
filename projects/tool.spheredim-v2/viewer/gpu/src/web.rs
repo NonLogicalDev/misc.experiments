@@ -6,6 +6,7 @@ use wgpu::CurrentSurfaceTexture;
 #[wasm_bindgen]
 pub struct Viewer {
     renderer: Renderer,
+    look_center: glam::Vec3,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     device: wgpu::Device,
@@ -42,6 +43,7 @@ pub async fn create_viewer(
     let scene = Scene::parse(&ply, &poses).map_err(|e| JsError::new(&e))?;
     let renderer = Renderer::new(&device, config.format, &scene);
     Ok(Viewer {
+        look_center: renderer.center,
         renderer,
         surface,
         config,
@@ -58,13 +60,25 @@ impl Viewer {
         self.renderer
             .select_camera(Some(index as usize), connected, follow);
     }
+    #[wasm_bindgen(js_name = beginLook)]
+    pub fn begin_look(&mut self) {
+        self.look_center = self.renderer.center;
+    }
+
+    // Move the orbit pivot so the new heading passes through the same eye.
+    pub fn retarget(&mut self, yaw0: f32, pitch0: f32, yaw: f32, pitch: f32) {
+        let before = self.renderer.orbit_offset(yaw0, pitch0, 1.);
+        let after = self.renderer.orbit_offset(yaw, pitch, 1.);
+        self.renderer.center = self.look_center + (before - after);
+    }
+
     pub fn draw(
         &mut self,
         width: u32,
         height: u32,
         yaw: f32,
         pitch: f32,
-        zoom: f32,
+        vertical_fov: f32,
         track: bool,
     ) -> Result<(), JsError> {
         if width == 0 || height == 0 {
@@ -92,6 +106,8 @@ impl Viewer {
         };
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        // Browser zoom changes only the projection. Keep orbit distance fixed.
+        self.renderer.vertical_fov = Some(vertical_fov.clamp(1., 170.));
         self.renderer.draw(
             &self.queue,
             &mut encoder,
@@ -100,7 +116,7 @@ impl Viewer {
             height,
             yaw,
             pitch,
-            zoom,
+            1.,
             track,
         );
         self.queue.submit([encoder.finish()]);

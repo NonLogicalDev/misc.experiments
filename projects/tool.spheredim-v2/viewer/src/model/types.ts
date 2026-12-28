@@ -38,9 +38,15 @@ export type Graph = {
 export type Resource = { id: string; revision: string; content: Extension };
 export type Artifact = Media & {
   id: string;
+  availability?: "AVAILABLE" | "EXPIRED" | "EVICTED";
   locations?: string[];
   sizeBytes?: string;
 };
+export function unavailableReason(artifact?: Artifact) {
+  if (artifact?.availability === "EXPIRED") return "Expired";
+  if (artifact?.availability === "EVICTED") return "Evicted";
+}
+
 export type Project = {
   id: string;
   title?: string;

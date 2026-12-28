@@ -1,3 +1,4 @@
+import { unavailableReason } from "../model/types";
 import { typeLabel, mediaColor } from "../graph/media";
 import type { Media } from "../model/types";
 import { ArtifactButton } from "../panels/ArtifactPanel";
@@ -22,17 +23,23 @@ export function ArtifactBinding({
   port,
   id,
   project,
+  side,
 }: {
   port: string;
   id: string;
   project: Project | null;
+  side?: "input" | "output";
 }) {
   const artifact = project?.artifacts?.find((a) => a.id === id);
   return (
     <div className="binding">
-      <ArtifactButton port={port} id={id} />
+      <ArtifactButton port={port} id={id} side={side} />
       <MediaLabel info={artifact} />
-      <ArtifactLocation id={id} fallbackLocations={artifact?.locations} />
+      {unavailableReason(artifact) ? (
+        <code>{unavailableReason(artifact)} · {id}</code>
+      ) : (
+        <ArtifactLocation id={id} fallbackLocations={artifact?.locations} />
+      )}
     </div>
   );
 }
@@ -40,17 +47,25 @@ export function AttemptBindings({
   title,
   bindings,
   project,
+  side,
 }: {
   title: string;
   bindings?: Record<string, string>;
   project: Project | null;
+  side?: "input" | "output";
 }) {
   return (
     <>
       <h3>{title}</h3>
       {Object.entries(bindings || {}).length ? (
         Object.entries(bindings || {}).map(([port, id]) => (
-          <ArtifactBinding key={port} port={port} id={id} project={project} />
+          <ArtifactBinding
+            key={port}
+            port={port}
+            id={id}
+            project={project}
+            side={side}
+          />
         ))
       ) : (
         <p className="notes">No bindings recorded.</p>

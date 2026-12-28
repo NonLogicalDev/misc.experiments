@@ -26,7 +26,27 @@ type nodeArg struct {
 	Node    string `arg:"" help:"Node ID or graph@revision/node."`
 }
 
+type Selection struct {
+	Project string   `arg:"" type:"existingdir"`
+	IDs     []string `arg:"" name:"artifact" help:"One or more exact artifact IDs."`
+}
+
+type cleanupArg struct {
+	Selection      `embed:""`
+	Apply          bool `help:"Apply the changes. Omit to preview."`
+	IncludeImports bool `help:"Allow imported snapshots in assets/."`
+}
+
 var cli struct {
+	Impact Selection  `cmd:"" help:"Show the effects and blockers of expiring or collecting artifacts."`
+	Expire cleanupArg `cmd:"" help:"Mark artifacts unavailable for later garbage collection."`
+	Retain cleanupArg `cmd:"" help:"Restore access to expired artifacts before collection."`
+	GC     struct {
+		Project        string   `arg:"" type:"existingdir"`
+		IDs            []string `arg:"" name:"artifact" optional:"" help:"Limit collection to these expired IDs. Defaults to all expired artifacts."`
+		Apply          bool     `help:"Remove expired files and keep their records. Omit to preview."`
+		IncludeImports bool     `help:"Allow imported snapshots in assets/."`
+	} `cmd:"" name:"gc" help:"Preview or collect explicitly expired artifact files."`
 	AddAsset struct {
 		Project         string   `arg:"" type:"existingdir"`
 		File            string   `arg:"" type:"existingfile"`
@@ -39,6 +59,13 @@ var cli struct {
 		Names   string `required:"" type:"existingfile" help:"JSON map from artifact IDs to original basenames."`
 		Apply   bool   `help:"Apply the listed changes. Omit to preview."`
 	} `cmd:"" help:"Preview or apply readable, hash-prefixed asset filenames."`
+	AmendNode struct {
+		Project  string `arg:"" type:"existingdir"`
+		Node     string `arg:"" help:"Node ID or graph@revision/node."`
+		Revision string `required:"" help:"New revision ID for the same graph."`
+		Patch    string `required:"" type:"existingfile" help:"Partial Node ProtoJSON. Each supplied field replaces the entire field."`
+		Apply    bool   `help:"Publish the new revision. Omit to preview."`
+	} `cmd:"" help:"Amend a node in a new graph revision without running it."`
 	AddGraph struct {
 		Project  string `arg:"" type:"existingdir"`
 		Resource string `arg:"" type:"existingfile"`
@@ -90,6 +117,23 @@ func printJSON(data []byte, err error) error {
 
 func execute(c *kong.Context) error {
 	switch c.Args[0] {
+	case "impact", "expire", "retain", "gc":
+		args := cleanupArg{Selection: cli.Impact}
+		switch c.Args[0] {
+		case "expire":
+			args = cli.Expire
+		case "retain":
+			args = cli.Retain
+		case "gc":
+			args = cleanupArg{Selection: Selection{Project: cli.GC.Project, IDs: cli.GC.IDs}, Apply: cli.GC.Apply, IncludeImports: cli.GC.IncludeImports}
+		}
+		report, err := project.Cleanup(args.Project, project.CleanupOptions{Action: c.Args[0], IDs: args.IDs, Apply: args.Apply, IncludeImports: args.IncludeImports})
+		if report != nil {
+			if e := printJSON(json.MarshalIndent(report, "", "  ")); e != nil {
+				return e
+			}
+		}
+		return err
 	case "add-asset":
 		arg := cli.AddAsset
 		id, err := project.AddTypedAsset(arg.Project, arg.File, project.MediaTypes{
@@ -116,6 +160,17 @@ func execute(c *kong.Context) error {
 			return err
 		}
 		return printJSON(json.MarshalIndent(changes, "", "  "))
+	case "amend-node":
+		args := cli.AmendNode
+		patch, err := os.ReadFile(args.Patch)
+		if err != nil {
+			return err
+		}
+		change, err := engine.AmendNode(args.Project, args.Node, args.Revision, patch, args.Apply)
+		if err != nil {
+			return err
+		}
+		return printJSON(json.MarshalIndent(change, "", "  "))
 	case "add-graph":
 		return project.AddGraph(cli.AddGraph.Project, cli.AddGraph.Resource)
 	case "add-workspace":

@@ -174,3 +174,8 @@ test("an inspected legacy Gaussian uses its own paged result only after a receip
     "stream",
   );
 });
+
+test("unavailable files cannot start a preview by MIME or extension", () => {
+  for (const availability of ["EXPIRED", "EVICTED"] as const)
+    expect(previewFor({ id: "a", availability, mediaType: "image/png", locations: ["a.rad"] }, "preview")).toBeUndefined();
+});

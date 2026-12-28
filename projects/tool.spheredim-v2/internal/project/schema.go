@@ -56,6 +56,15 @@ func Validate(p *proto_project_v1.Project) error {
 		if !ValidID(a.Id) || assets[a.Id] {
 			return fmt.Errorf("invalid or duplicate artifact %q", a.Id)
 		}
+		switch a.Availability {
+		case proto_project_v1.Artifact_AVAILABLE, proto_project_v1.Artifact_EXPIRED:
+		case proto_project_v1.Artifact_EVICTED:
+			if len(a.Locations) > 0 {
+				return fmt.Errorf("evicted artifact %s still has locations", a.Id)
+			}
+		default:
+			return fmt.Errorf("unknown availability for artifact %s", a.Id)
+		}
 		assets[a.Id] = true
 	}
 	cps := map[string]*proto_project_v1.Checkpoint{}

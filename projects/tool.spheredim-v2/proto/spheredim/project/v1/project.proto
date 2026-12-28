@@ -5,6 +5,7 @@ package spheredim.project.v1;
 option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1;proto_project_v1";
 
 import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
 
 // A local instance name and an independently versioned configuration.
 // Dispatch by the expected role and typed_config.type_url, never by name.
@@ -45,6 +46,20 @@ message Artifact {
   repeated Extension metadata = 6;
   optional string content_type = 7; // Semantic MIME type, e.g. application/vnd.spheredim.poses+json.
   repeated string member_media_types = 8; // A nonempty list describes a collection's member types.
+
+  // Keep identity and provenance after reclaiming local storage.
+  enum Availability {
+    AVAILABLE = 0; // Default for existing manifests.
+    EXPIRED = 1; // No new consumers. Files may remain until eviction completes.
+    EVICTED = 2; // Local files removed, no locations.
+  }
+  Availability availability = 9;
+  // Historical locations never participate in lookup, even after reimport.
+  message Eviction {
+    google.protobuf.Timestamp at = 1;
+    repeated string locations = 2;
+  }
+  repeated Eviction evictions = 10;
 }
 
 message Checkpoint {

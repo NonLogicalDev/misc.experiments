@@ -73,10 +73,22 @@ func resolve(root, rel string) (string, error) {
 	return file, nil
 }
 
+var ErrUnavailable = errors.New("artifact unavailable")
+
+func available(a *proto_project_v1.Artifact) error {
+	if a.Availability != proto_project_v1.Artifact_AVAILABLE {
+		return fmt.Errorf("%w: %s is %s", ErrUnavailable, a.Id, strings.ToLower(a.Availability.String()))
+	}
+	return nil
+}
+
 func Locate(root string, p *proto_project_v1.Project, id string) (string, error) {
 	for _, a := range p.Artifacts {
 		if a.Id != id {
 			continue
+		}
+		if err := available(a); err != nil {
+			return "", err
 		}
 		var failures []error
 		for _, rel := range a.Locations {
@@ -129,6 +141,12 @@ func Init(source, root string) error {
 		return err
 	}
 	for _, a := range p.Artifacts {
+		if a.Availability != proto_project_v1.Artifact_AVAILABLE {
+			// A portable copy carries history, never paths to files we didn't copy.
+			a.Availability = proto_project_v1.Artifact_EVICTED
+			a.Locations = nil
+			continue
+		}
 		src, err := Locate(source, p, a.Id)
 		if err != nil {
 			return err

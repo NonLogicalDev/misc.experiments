@@ -1,7 +1,8 @@
 import { Vector3, type PerspectiveCamera } from "three";
 import { bindJoysticks } from "./joysticks";
-import { MovementRamp, sampleMovement, type Movement } from "./movement";
+import { MovementRamp, PoseStepper, sampleMovement, type Movement } from "./movement";
 
+const TRAVEL_SPEED = 2; // scene units per second at 1×
 const LOOK_SPEED = 2.2; // radians per second
 const MAX_PITCH = Math.PI / 2 - 0.001;
 
@@ -20,12 +21,16 @@ export class Flight {
   ) {
     const direction = camera.getWorldDirection(this.direction);
     const up = camera.up;
-    direction.applyAxisAngle(up, -input.yaw * dt * LOOK_SPEED);
+    // Heavy splats can pull mobile rendering below 20 fps. Count up to
+    // 100 ms of touch travel, but bound turn angles and hardware steps as before.
+    const lookDt = Math.min(dt, 0.05);
+    const travelDt = input.travelScale > 1 ? Math.min(dt, 0.1) : lookDt;
+    direction.applyAxisAngle(up, -input.yaw * lookDt * LOOK_SPEED);
     const right = this.right.crossVectors(direction, up).normalize();
     const pitch = Math.asin(Math.min(1, Math.max(-1, direction.dot(up))));
     const nextPitch = Math.max(
       -MAX_PITCH,
-      Math.min(MAX_PITCH, pitch + input.pitch * dt * LOOK_SPEED),
+      Math.min(MAX_PITCH, pitch + input.pitch * lookDt * LOOK_SPEED),
     );
     direction.applyAxisAngle(right, nextPitch - pitch);
     const offset = this.offset
@@ -34,7 +39,9 @@ export class Flight {
       .addScaledVector(right, input.right)
       .addScaledVector(up, input.up)
       .clampLength(0, 1);
-    camera.position.addScaledVector(offset, dt * speed * (input.boost ? 4 : 1));
+    const rate =
+      TRAVEL_SPEED * speed * input.travelScale * (input.boost ? 4 : 1);
+    camera.position.addScaledVector(offset, travelDt * rate);
     target.copy(camera.position).add(direction);
   }
 }
@@ -90,6 +97,7 @@ export function nearestPose(
 
 const navigationKeys = new Set([
   "KeyF",
+  "KeyX",
   "KeyW",
   "KeyA",
   "KeyS",
@@ -106,13 +114,16 @@ export function bindNavigation(
   settled: () => void,
   onPad: (status: PadStatus) => void,
   jumpToPose: () => void,
+  actions: () => { toggleOverlays: () => void; stepPose?: (delta: number) => void },
 ) {
   const keys = new Set<string>();
   const ramp = new MovementRamp();
+  const stepper = new PoseStepper();
   let frame = 0;
   let previous = 0;
   let moving = false;
   let northDown = false;
+  let westDown = false;
   function jump() {
     ramp.reset();
     finish();
@@ -150,19 +161,31 @@ export function bindNavigation(
     ramp.reset();
     keys.clear();
     sticks.reset();
+    stepper.sample(null, 0);
     finish();
   }
   function tick(now: number) {
     frame = 0;
     if (!ownsInput()) return stop();
-    const dt = previous ? Math.min((now - previous) / 1000, 0.05) : 1 / 60;
+    const dt = previous ? Math.max(0, (now - previous) / 1000) : 1 / 60;
     previous = now;
     const pad = controller(report);
     // North face button on standard controllers (Xbox Y, PlayStation Triangle).
     const north = pad?.buttons[3]?.pressed ?? false;
     if (north && !northDown) jump();
     northDown = north;
-    const input = ramp.update(sampleMovement(keys, pad, sticks.axes), dt);
+    // West face button on standard controllers (Xbox X, PlayStation Square).
+    const west = pad?.buttons[2]?.pressed ?? false;
+    const { toggleOverlays, stepPose } = actions();
+    if (west && !westDown) toggleOverlays();
+    westDown = west;
+    const delta = stepper.sample(stepPose ? pad : null, now);
+    if (delta) stepPose?.(delta);
+    const sampled = sampleMovement(keys, pad, sticks.axes, sticks.faster, !!stepPose);
+    const input = ramp.update(
+      sampled,
+      sampled.travelScale > 1 ? dt : Math.min(dt, 0.05),
+    );
     if (input.right || input.forward || input.up || input.pitch || input.yaw) {
       moving = true;
       move(input, dt);
@@ -185,6 +208,10 @@ export function bindNavigation(
     )
       return;
     if (event.code.startsWith("Key")) event.preventDefault();
+    if (event.code === "KeyX") {
+      if (!event.repeat) actions().toggleOverlays();
+      return;
+    }
     if (event.code === "KeyF") {
       if (!event.repeat) jump();
       return;

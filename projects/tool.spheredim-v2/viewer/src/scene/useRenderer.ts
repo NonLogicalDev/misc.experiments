@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { CameraChoice } from "./useCameraSelection";
+import { type SceneStage, worldMatrix } from "./stage";
+import { identity } from "./layers";
+import { sceneCameras } from "./compose";
 import { readAsset } from "../client/api";
 import { cameraBytes, type SceneAssets } from "./assets";
 import { loadGpu, setupGpu } from "./webgpu";
@@ -16,10 +19,12 @@ export function useRenderer(
   { points, pointSize }: SceneAssets,
   choice: CameraChoice,
   showTrack: boolean,
+  stage?: SceneStage,
 ) {
   const renderer = useRef<Renderer | null>(null);
   const [error, setError] = useState("");
   const [backend, setBackend] = useState("Loading…");
+  const [fov, setFov] = useState(50);
   const trackRef = useRef(showTrack);
   const camera = useRef(choice);
   const posesId = choice.artifact;
@@ -37,15 +42,39 @@ export function useRenderer(
     const { signal } = abort;
     setError("");
     setBackend("Loading…");
+    setFov(50);
     async function start(container: HTMLElement) {
       if (!points && !posesId)
         throw Error("No point cloud or camera positions in this checkpoint.");
+      // The original WASM viewer accepts packed PLY and world positions.
+      const cloud = stage
+        ?.query("Payload")
+        .find(
+          (p) =>
+            p.data.contents === "Geometry" &&
+            p.data.artifact === points &&
+            p.parent?.visible !== false,
+        );
+      const transform = cloud ? worldMatrix(cloud) : identity;
+      const cameraRoot = stage?.get("/World/" + choice.layer);
       const [ply, poses] = await Promise.all([
-        points ? readAsset(points, signal) : emptyPly,
-        posesId ? cameraBytes(posesId) : emptyPoses,
+        cloud
+          ? cloud.data.read(signal)
+          : points
+            ? readAsset(points, signal)
+            : emptyPly,
+        cameraRoot && stage
+          ? sceneCameras(stage, cameraRoot).then((table) =>
+              new TextEncoder().encode(
+                JSON.stringify({ positions: table?.positions ?? [] }),
+              ),
+            )
+          : posesId
+            ? cameraBytes(posesId)
+            : emptyPoses,
       ]);
       if (signal.aborted) return;
-      if ("gpu" in navigator) {
+      if ("gpu" in navigator && transform.every((n, i) => n === identity[i])) {
         const canvas = document.createElement("canvas");
         try {
           const module = await loadGpu();
@@ -63,6 +92,7 @@ export function useRenderer(
             viewer,
             trackRef,
             camera,
+            setFov,
           );
           setBackend("WebGPU");
           return;
@@ -81,6 +111,8 @@ export function useRenderer(
         pointSize,
         trackRef,
         camera,
+        setFov,
+        transform,
       );
       setBackend("WebGL");
     }
@@ -95,6 +127,6 @@ export function useRenderer(
       renderer.current?.dispose();
       renderer.current = null;
     };
-  }, [mount, points, pointSize, posesId]);
-  return { backend, error };
+  }, [mount, points, pointSize, posesId, stage, choice.layer]);
+  return { backend, error, fov };
 }

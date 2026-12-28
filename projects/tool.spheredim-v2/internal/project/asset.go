@@ -128,6 +128,17 @@ func AddTypedAsset(root, file string, types MediaTypes) (string, error) {
 				(len(types.MemberMediaTypes) > 0 && !slices.Equal(a.MemberMediaTypes, types.MemberMediaTypes)) {
 				return fmt.Errorf("artifact %s already exists with different metadata", id)
 			}
+			// Reimporting the same verified bytes restores an evicted content ID.
+			if a.Availability == proto_project_v1.Artifact_EVICTED {
+				rel, err := linkSnapshot(root, tmp, digest, filepath.Base(file))
+				if err != nil {
+					return err
+				}
+				created = filepath.Join(root, rel)
+				a.Locations = []string{rel}
+				a.Availability = proto_project_v1.Artifact_AVAILABLE
+				return nil
+			}
 			_, err := Locate(root, p, id)
 			return err
 		}

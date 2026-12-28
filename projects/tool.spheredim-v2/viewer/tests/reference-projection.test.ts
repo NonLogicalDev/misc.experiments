@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   projectFrame,
+  referenceFraming,
   uprightTurns,
   canProject,
 } from "../src/panels/referenceProjection";
@@ -97,4 +98,27 @@ test("a partial reference remains off-center at the viewer's angular scale", () 
   expect(frame.hits).toBeLessThan(5000);
   expect(frame.pixels[5050]).toBe(0);
   expect(frame.pixels[5090]).toBeGreaterThan(0);
+});
+
+test("aligned previews show photo content beyond a correctly proportioned viewport", () => {
+  for (const [width, height, aspect] of [
+    [240, 360, 2],
+    [360, 240, 0.5],
+    [320, 320, 1],
+  ]) {
+    const camera = { ...view, aspect, fov_degrees: 50 };
+    const preview = referenceFraming(camera, width, height);
+    const { frame } = preview;
+    expect(preview.view.aspect).toBeCloseTo(width / height);
+    expect((frame.width * width) / (frame.height * height)).toBeCloseTo(aspect);
+    expect(Math.max(frame.width, frame.height)).toBeCloseTo(0.92);
+    expect(
+      Math.tan((preview.view.fov_degrees * Math.PI) / 360) * frame.height,
+    ).toBeCloseTo(Math.tan((25 * Math.PI) / 180));
+  }
+  const preview = referenceFraming({ ...view, fov_degrees: 40 }, 180, 100);
+  const { pixels } = projectFrame(source, preview.view, 180, 100);
+  expect(pixels[50 * 180 + 1]).toBe(4);
+  expect(pixels[50 * 180 + 90]).toBe(5);
+  expect(pixels[50 * 180 + 178]).toBe(6);
 });

@@ -10,7 +10,12 @@ export {
   cameraLayers,
   type CameraChoice,
 } from "./scene/useCameraSelection";
-export { sceneAssets, cameraBytes, type SceneAssets } from "./scene/assets";
+export {
+  sceneAssets,
+  checkpointStage,
+  cameraBytes,
+  type SceneAssets,
+} from "./scene/assets";
 export {
   registerPanel,
   useViewer,
@@ -28,3 +33,26 @@ export {
   previewFor,
   type Preview,
 } from "./panels/previewRegistry";
+
+export { readStage, writeStage, type StagePrim } from "./scene/usdStage";
+export { bindStage } from "./scene/pointLayers";
+
+export {
+  SceneStage,
+  worldMatrix,
+  isVisible,
+  type Prim,
+  type PrimData,
+  type PrimSpec,
+  type Geometry,
+  type Surface,
+} from "./scene/stage";
+export {
+  composeScene,
+  sceneCameras,
+  geometryReaders,
+  type SceneSource,
+  type Importer,
+} from "./scene/compose";
+export { projectSource, checkpointScene } from "./scene/assets";
+export type { LayerSpec, BoundLayer } from "./scene/layers";

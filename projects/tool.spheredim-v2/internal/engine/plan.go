@@ -141,6 +141,36 @@ func resolveInput(
 	return "", nil, fmt.Errorf("no saved output for %s.%s, bind a checkpoint first", edge.GetNodeId(), edge.GetPort())
 }
 
+// commandJob checks port bindings and paths without requiring producer files.
+// A new graph revision can be valid before upstream jobs have run.
+func commandJob(n *proto_project_v1.Node, cmd *proto_compute_v1.Command) (worker.Job, error) {
+	job := worker.Job{Argv: cmd.Argv, Inputs: map[string]string{}}
+	if len(n.Dependencies) != len(cmd.Inputs) || len(n.Outputs) != len(cmd.Outputs) {
+		return job, errors.New("command ports must match node ports")
+	}
+	for _, port := range slices.Sorted(maps.Keys(n.Dependencies)) {
+		name := cmd.Inputs[port]
+		if _, duplicate := job.Inputs[name]; name == "" || duplicate {
+			return job, fmt.Errorf("missing or duplicate input binding %s", port)
+		}
+		job.Inputs[name] = ""
+	}
+	for _, port := range slices.Sorted(maps.Keys(n.Outputs)) {
+		name := cmd.Outputs[port]
+		if name == "" {
+			return job, fmt.Errorf("missing output binding %s", port)
+		}
+		job.Outputs = append(job.Outputs, name)
+	}
+	if cmd.StdoutPort != "" {
+		job.Stdout = cmd.Outputs[cmd.StdoutPort]
+		if job.Stdout == "" {
+			return job, errors.New("unknown stdout port")
+		}
+	}
+	return job, job.Validate()
+}
+
 func Resolve(root, selector string) (*Plan, error) {
 	p, err := project.Load(root)
 	if err != nil {
@@ -165,8 +195,9 @@ func Resolve(root, selector string) (*Plan, error) {
 	if err = cmd.GetEnvironment().GetTypedConfig().UnmarshalTo(env); err != nil {
 		return nil, fmt.Errorf("expected native environment: %w", err)
 	}
-	if len(n.Dependencies) != len(cmd.Inputs) || len(n.Outputs) != len(cmd.Outputs) {
-		return nil, errors.New("command ports must match node ports")
+	job, err := commandJob(n, cmd)
+	if err != nil {
+		return nil, err
 	}
 	plan := &Plan{
 		workspace:   root,
@@ -180,10 +211,7 @@ func Resolve(root, selector string) (*Plan, error) {
 		Outputs:     map[string]string{},
 		OutputTypes: map[string]project.MediaTypes{},
 		Tools:       env.Tools,
-		Job: worker.Job{
-			Argv:   cmd.Argv,
-			Inputs: map[string]string{},
-		},
+		Job:         job,
 	}
 	for _, port := range slices.Sorted(maps.Keys(n.Dependencies)) {
 		dep := n.Dependencies[port]
@@ -199,9 +227,6 @@ func Resolve(root, selector string) (*Plan, error) {
 			return nil, fmt.Errorf("input %s: %w", port, err)
 		}
 		name := cmd.Inputs[port]
-		if name == "" || plan.Job.Inputs[name] != "" {
-			return nil, fmt.Errorf("missing or duplicate input binding %s", port)
-		}
 		in := Input{
 			MediaTypes: project.TypesOf(dep),
 			Artifact:   id,
@@ -216,21 +241,8 @@ func Resolve(root, selector string) (*Plan, error) {
 	}
 	for _, port := range slices.Sorted(maps.Keys(n.Outputs)) {
 		name := cmd.Outputs[port]
-		if name == "" {
-			return nil, fmt.Errorf("missing output binding %s", port)
-		}
 		plan.Outputs[port] = filepath.ToSlash(filepath.Join("attempts", "{attempt}", "outputs", name))
 		plan.OutputTypes[port] = project.TypesOf(n.Outputs[port])
-		plan.Job.Outputs = append(plan.Job.Outputs, name)
-		if cmd.StdoutPort == port {
-			plan.Job.Stdout = name
-		}
-	}
-	if cmd.StdoutPort != "" && plan.Job.Stdout == "" {
-		return nil, errors.New("unknown stdout port")
-	}
-	if err = plan.Job.Validate(); err != nil {
-		return nil, err
 	}
 	return plan, nil
 }

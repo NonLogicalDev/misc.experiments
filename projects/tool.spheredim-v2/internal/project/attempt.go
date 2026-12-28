@@ -31,6 +31,27 @@ func SaveReceipt(dir string, r *proto_compute_v1.Receipt) error {
 	}
 	defer db.Close()
 
+	// Serialize new consumers with expiration, including plans resolved before it.
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if r.State.GetStatus() == "running" && len(r.Inputs) > 0 {
+		p, err := readProject(tx)
+		if err != nil {
+			return err
+		}
+		index := artifactIndex(p)
+		for _, id := range r.Inputs {
+			if a := index[id]; a != nil {
+				if err := available(a); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
 	r.State.Sequence++
 	r.State.ObservedAt = timestamppb.Now()
 	data, err := binaryProto.Marshal(r)
@@ -45,8 +66,10 @@ func SaveReceipt(dir string, r *proto_compute_v1.Receipt) error {
 			observed_ns = excluded.observed_ns,
 			receipt = excluded.receipt`
 	observed := r.State.ObservedAt.AsTime().UnixNano()
-	_, err = db.Exec(upsert, id, r.State.GetStatus(), observed, data)
-	return err
+	if _, err = tx.Exec(upsert, id, r.State.GetStatus(), observed, data); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // The viewer gets a compact projection. Keep the protobuf for other clients.
@@ -98,4 +121,23 @@ func Attempts(root string) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(history)
+}
+
+// Attempt returns one persisted receipt, including the exact inputs consumed
+// by the run. Later graph revisions may point at different artifacts.
+func Attempt(root, id string) (*proto_compute_v1.Receipt, error) {
+	db, err := openDB(root, "ro")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var data []byte
+	if err := db.QueryRow("SELECT receipt FROM attempts WHERE id = ?", id).Scan(&data); err != nil {
+		return nil, err
+	}
+	var rec proto_compute_v1.Receipt
+	if err := proto.Unmarshal(data, &rec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
 }

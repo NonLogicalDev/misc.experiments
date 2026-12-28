@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/compute/v1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 )
@@ -60,6 +61,26 @@ func TestCameraReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A solve may publish only refined poses. Reordering them must preserve
+	// the exact source photo by name, regardless of subsequent repackaging.
+	derive := func(id string, inputs map[string]string) string {
+		t.Helper()
+		poses := track(`{"run":"` + id + `","cameraPoses":[{"name":"frame_00042.jpg"}]}`)
+		origin := &proto_project_v1.Origin{AttemptId: id}
+		out := map[string]string{"poses": poses}
+		rec := &proto_compute_v1.Receipt{State: &proto_compute_v1.AttemptState{Origin: origin, Outputs: out}, Inputs: inputs}
+		if err := project.SaveReceipt(filepath.Join(root, "attempts", id), rec); err != nil {
+			t.Fatal(err)
+		}
+		if err := project.Publish(root, &proto_project_v1.Checkpoint{Id: id, Origins: []*proto_project_v1.Origin{origin}, Outputs: out}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return poses
+	}
+	refined := derive("fit", map[string]string{"colmap": cp.Outputs["colmap"]})
+	repacked := derive("repack", map[string]string{"poses": refined})
+	unrelated := derive("unrelated", nil)
+
 	rig := track(`{"cameraPoses":[{"sourceFrame":42,"lenses":[[],[]]},{"sourceFrame":60}]}`)
 	folder := filepath.Join(root, "references", rig)
 	if err := os.MkdirAll(folder, 0700); err != nil {
@@ -86,6 +107,9 @@ func TestCameraReferences(t *testing.T) {
 		want []byte
 	}{
 		{photos + "/1", original},
+		{refined + "/0", original},
+		{repacked + "/0", original},
+		{unrelated + "/0", nil},
 		{rig + "/0", pair},
 		{rig + "/1", nil},
 		{photos + "/2", nil},

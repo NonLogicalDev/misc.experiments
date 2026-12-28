@@ -349,3 +349,20 @@ a.file-button:hover {
 .workspace-artifact .model-panel {
   min-height: 180px;
 }
+
+.artifact-impact {
+  flex: none;
+  max-height: 35vh;
+  overflow: auto;
+  margin: 4px 0;
+  font-size: 12px;
+}
+.artifact-impact summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding: 4px 0;
+}
+.artifact-impact details,
+.artifact-impact code {
+  padding-left: 12px;
+}

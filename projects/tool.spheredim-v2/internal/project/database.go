@@ -110,6 +110,10 @@ func Publish(root string, cp *proto_project_v1.Checkpoint, assets []*proto_proje
 }
 
 func updateManifest(root string, edit func(*proto_project_v1.Project) error) error {
+	return editManifest(root, func(_ *sql.Tx, p *proto_project_v1.Project) error { return edit(p) })
+}
+
+func editManifest(root string, edit func(*sql.Tx, *proto_project_v1.Project) error) error {
 	db, err := openDB(root, "rw")
 	if err != nil {
 		return err
@@ -124,7 +128,7 @@ func updateManifest(root string, edit func(*proto_project_v1.Project) error) err
 	if err != nil {
 		return err
 	}
-	if err := edit(p); err != nil {
+	if err := edit(tx, p); err != nil {
 		return err
 	}
 	if err := Validate(p); err != nil {

@@ -49,3 +49,18 @@ export async function readArtifactLocation(
     throw new Error("Invalid artifact location");
   return location;
 }
+
+export type ArtifactImpact = {
+  bytes: number;
+  blockers?: string[];
+  checkpoints?: string[];
+  tabs?: string[];
+  graphs?: string[];
+  attempts?: string[];
+  missing?: string[];
+};
+export const readImpact = (id: string, signal: AbortSignal) =>
+  getJson<ArtifactImpact>(
+    projectBase + "/api/impact/" + encodeURIComponent(id),
+    signal,
+  );

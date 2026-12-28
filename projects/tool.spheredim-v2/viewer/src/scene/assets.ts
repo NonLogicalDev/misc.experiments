@@ -1,5 +1,8 @@
-import { readAsset } from "../client/api";
+import { assetUrl, readAsset } from "../client/api";
 import type { Checkpoint } from "../model/types";
+import { bindStage, identity, type LayerSpec as StagePrim } from "./layers";
+import { composeScene, type SceneSource } from "./compose";
+import type { SceneStage } from "./stage";
 import { matchesType, types } from "../model/registry";
 
 export type SceneAssets = {
@@ -7,31 +10,55 @@ export type SceneAssets = {
   poses?: string;
   pointSize: number;
 };
-export function sceneAssets(checkpoint: Checkpoint): SceneAssets {
-  const config = checkpoint.views?.find((v) =>
-    matchesType(v.typedConfig?.["@type"], types.scene),
+// Adapt the original SceneView to the same named primitives as ModelPanel.
+// Its WebGPU backend consumes one point set and one selected camera at a time.
+export function checkpointStage(checkpoint: Checkpoint, name?: string) {
+  const config = checkpoint.views?.find(
+    (v) =>
+      (!name || v.name === name) &&
+      matchesType(v.typedConfig?.["@type"], types.scene),
   )?.typedConfig;
-  const layers: Array<any> = (config?.layers || []).filter(
-    (layer: any) => layer.visible !== false,
-  );
-  const points = layers.find((l) =>
-    matchesType(l.representation?.typedConfig?.["@type"], types.points),
-  );
-  const path = layers.find(
-    (l) =>
-      matchesType(l.representation?.typedConfig?.["@type"], types.path) ||
-      matchesType(l.representation?.typedConfig?.["@type"], types.poses),
-  );
-  const pointPort =
-    points?.sources?.points ||
-    points?.sources?.pointCloud ||
-    points?.sources?.cloud;
+  const inputs = checkpoint.outputs ?? {};
+  const paths = new Set<string>();
+  const prims: StagePrim[] = [];
+  for (const layer of config?.layers ?? []) {
+    const rep = layer.representation?.typedConfig;
+    const type = rep?.["@type"];
+    const connected = matchesType(type, types.path);
+    const points = matchesType(type, types.points);
+    if (!points && !connected && !matchesType(type, types.poses)) continue;
+    const source = layer.sources;
+    const port = points
+      ? source?.points || source?.pointCloud || source?.cloud
+      : source?.poses;
+    if (!port || !Object.hasOwn(inputs, port) || !inputs[port]) continue;
+    const id = layer.id || "layer_" + prims.length;
+    if (connected) paths.add(id);
+    prims.push({
+      id,
+      title:
+        layer.title ||
+        (points ? "Points" : connected ? "Camera track" : "Photos"),
+      format: points ? "points-ply" : "poses",
+      port,
+      visible: layer.visible !== false,
+      matrix: layer.worldFromLayer?.length ? layer.worldFromLayer : identity,
+      ...(points ? { size: Number(rep.pointSizePx) || 3 } : {}),
+    });
+  }
+  return bindStage(prims, inputs).map((p) => ({
+    ...p,
+    connected: paths.has(p.id),
+  }));
+}
+
+export function sceneAssets(checkpoint: Checkpoint): SceneAssets {
+  const visible = checkpointStage(checkpoint).filter((p) => p.visible);
+  const points = visible.find((p) => p.format === "points-ply");
   return {
-    points: pointPort ? checkpoint.outputs?.[pointPort] : undefined,
-    poses: path?.sources?.poses
-      ? checkpoint.outputs?.[path.sources.poses]
-      : undefined,
-    pointSize: Number(points?.representation?.typedConfig?.pointSizePx) || 3,
+    points: points?.artifact,
+    poses: visible.find((p) => p.format === "poses")?.artifact,
+    pointSize: points?.size ?? 3,
   };
 }
 
@@ -48,4 +75,20 @@ export function cameraBytes(id: string) {
   });
   cameras.set(id, request);
   return request;
+}
+
+export const projectSource: SceneSource = {
+  url: assetUrl,
+  read: readAsset,
+  cameras: cameraBytes,
+};
+export function checkpointScene(checkpoint: Checkpoint, name?: string) {
+  return composeCheckpoint(checkpointStage(checkpoint, name));
+}
+export function composeCheckpoint(
+  layers: ReturnType<typeof checkpointStage>,
+): SceneStage {
+  return composeScene(layers, projectSource, {
+    ordered: new Set(layers.filter((l) => l.connected).map((l) => l.artifact)),
+  });
 }

@@ -74,7 +74,7 @@ func RenameAssets(root string, names map[string]string, apply bool) ([]AssetRena
 			return nil, fmt.Errorf("expected a basename for %s, got %q", id, name)
 		}
 		a := index[id]
-		if a == nil || len(a.Locations) != 1 || a.Locations[0] != "assets/"+filepath.Base(a.Locations[0]) {
+		if a == nil || a.Availability != proto_project_v1.Artifact_AVAILABLE || len(a.Locations) != 1 || a.Locations[0] != "assets/"+filepath.Base(a.Locations[0]) {
 			return nil, fmt.Errorf("expected a single snapshot in assets/ for %q", id)
 		}
 		old := a.Locations[0]

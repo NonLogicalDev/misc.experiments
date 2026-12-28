@@ -1,3 +1,4 @@
+import { unavailableReason } from "../model/types";
 import { modelFormats, modelSourceKey } from "./previewRegistry";
 import { resolveCheckpoint } from "../model/checkpoints";
 import { matchesType } from "../model/registry";
@@ -6,16 +7,20 @@ import type { LayoutSpec, WorkspaceSpec } from "../workspace";
 import type { PoseSample } from "../scene/poseCollection";
 
 type SplatFormat = "gaussian-ply" | "splat" | "spz" | "rad";
-export type ModelFormat = SplatFormat | "mesh-ply" | "points-ply" | "poses";
+export type ModelFormat =
+  SplatFormat | "mesh-ply" | "points-ply" | "poses" | "usdz" | "usda";
 export type SplatTarget = {
   id: string;
   checkpoint: string;
   title: string;
   port: string;
-  format: SplatFormat | "mesh-ply" | "points-ply";
+  format: Exclude<ModelFormat, "poses">;
   cameraId?: string;
   tracks?: unknown;
   scene?: string;
+  number?: number;
+  published?: number;
+  origin?: string;
 };
 
 // Only compare viewpoints when both results descend from the same capture.
@@ -43,12 +48,13 @@ export function splatTargets(project: Project, attempts: Attempt[]) {
 export function modelTargets(
   project: Project,
   attempts: Attempt[],
-  family: "splat" | "mesh" | "points",
+  family: ReturnType<typeof modelSourceKey>,
   verifiedGaussian?: string,
 ) {
   const formats = Object.fromEntries(
     Object.entries(modelFormats).filter(
-      ([, fmt]) => fmt !== "poses" && modelSourceKey(fmt) === family,
+      ([, fmt]) =>
+        fmt !== "poses" && fmt !== "usda" && modelSourceKey(fmt) === family,
     ),
   ) as Record<string, SplatTarget["format"]>;
   const checkpoints = new Map(project.checkpoints?.map((cp) => [cp.id, cp]));
@@ -144,6 +150,15 @@ export function modelTargets(
     }
   }
 
+  // Historical bindings remain inspectable but cannot be preview targets.
+  for (const asset of project.artifacts ?? []) {
+    if (!unavailableReason(asset)) continue;
+    targets.delete(asset.id);
+    names.delete(asset.id);
+    for (const target of targets.values())
+      if (target.cameraId === asset.id) target.cameraId = undefined;
+  }
+
   // A paging receipt, unlike inherited outputs or similar names, proves exactly
   // which full-size model the browser can replace with a streamed preview.
   const aliases = new Map<string, string>();
@@ -171,18 +186,25 @@ export function modelTargets(
     const name = names.get(t.id);
     if (name && counts.get(name) === 1) t.title = name;
   }
-  const labels = choices.map((t) => t.title);
+  // The picker shows the number separately. Only ports within one checkpoint
+  // need extra detail when their titles match.
+  const labels = choices.map(t => t.checkpoint + "\n" + t.title);
+  choices.forEach((t, i) => {
+    if (labels.indexOf(labels[i]) !== labels.lastIndexOf(labels[i]))
+      t.title += " · " + t.port;
+  });
+  // Keep default selection independent of the sort order in the picker.
+  const numbers = new Map(project.checkpoints?.map((cp, i) => [cp.id, i + 1]));
   for (const t of choices) {
-    if (labels.indexOf(t.title) !== labels.lastIndexOf(t.title)) {
-      const n =
-        project.checkpoints?.findIndex((c) => c.id === t.checkpoint) ?? -1;
-      t.title += n >= 0 ? " · #" + (n + 1) : " · " + t.port;
-      if (
-        choices.some(
-          (other) => other !== t && other.checkpoint === t.checkpoint,
-        )
-      )
-        t.title += " · " + t.port;
+    const job = attempts.find((a) =>
+      a.status === "complete" && a.checkpoint_id === t.checkpoint &&
+      Object.values(a.outputs ?? {}).includes(t.id)
+    );
+    t.number = numbers.get(t.checkpoint);
+    if (job) {
+      const stamp = Date.parse(job.updated_at ?? "");
+      if (Number.isFinite(stamp)) t.published = stamp;
+      t.origin = job.graph_id + "@" + job.revision + "/" + job.node_id;
     }
   }
   return { choices, aliases };
@@ -196,4 +218,44 @@ export function correspondingPose(sample: PoseSample, photos: PoseSample[]) {
   if (sample.name)
     return photos.findIndex((other) => other.name === sample.name);
   return -1;
+}
+
+// A stage artifact describes named inputs. A raw file preview can borrow
+// its pinned panel's bindings only when the document identifies one set.
+export function stageInputs(project: Project, id: string) {
+  const bindings = new Map<string, Record<string, string>>();
+  function visit(root?: LayoutSpec) {
+    if (root?.split) {
+      visit(root.split.first);
+      visit(root.split.second);
+    }
+    const panel = root?.panel,
+      config = panel?.component?.typedConfig;
+    if (
+      !panel?.inputs ||
+      config?.format !== "usda" ||
+      panel.inputs[config.port] !== id ||
+      !matchesType(config["@type"], "spheredim.viewer.v1.ModelPanel")
+    )
+      return;
+    bindings.set(
+      JSON.stringify(
+        Object.entries(panel.inputs).sort(([a], [b]) => a.localeCompare(b)),
+      ),
+      panel.inputs,
+    );
+  }
+  for (const r of project.resources ?? []) {
+    if (
+      !matchesType(
+        r.content.typedConfig?.["@type"],
+        "spheredim.viewer.v1.Workspace",
+      )
+    )
+      continue;
+    const workspace = r.content.typedConfig as WorkspaceSpec;
+    for (const win of workspace.windows ?? [])
+      for (const tab of win.tabs ?? []) visit(tab.root);
+  }
+  return bindings.size === 1 ? bindings.values().next().value : undefined;
 }

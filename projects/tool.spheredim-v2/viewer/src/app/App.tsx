@@ -6,7 +6,7 @@ import {
   routeSelection,
 } from "../workspace/routes";
 import { recordedAttempts } from "../model/lineage";
-import { checkpointNode, previewWorkspace } from "../workspace/nodeViewers";
+import { checkpointNode, linkedCheckpoint, previewWorkspace } from "../workspace/nodeViewers";
 import React, { useEffect, useMemo, useState } from "react";
 import type { Selection, Node } from "../model/types";
 import { matchesType, types } from "../model/registry";
@@ -27,8 +27,8 @@ export default function App() {
   const route = useRoute();
   const selection = useMemo(
     () =>
-      routeSelection(route) ?? (route.has("graph") ? null : defaultSelection),
-    [route.toString(), defaultSelection],
+      routeSelection(route) ?? linkedCheckpoint(project, route) ?? (route.has("graph") ? null : defaultSelection),
+    [route.toString(), defaultSelection, project],
   );
   const [inspectTab, setInspectTab] = useState<"overview" | "state">(
       "overview",
@@ -133,6 +133,7 @@ export default function App() {
   );
   const inspector = (
     <Inspector
+      selection={selection}
       select={select}
       attempts={attempts}
       result={result}

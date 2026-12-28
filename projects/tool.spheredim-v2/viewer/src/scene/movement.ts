@@ -5,6 +5,7 @@ export type Movement = {
   yaw: number;
   pitch: number;
   boost: boolean;
+  travelScale: number;
 };
 
 const DEAD_ZONE = 0.15;
@@ -12,12 +13,20 @@ const clamp = (value: number, low = -1, high = 1) =>
   Math.max(low, Math.min(high, value));
 const finite = (value: number | undefined) =>
   typeof value === "number" && Number.isFinite(value) ? clamp(value) : 0;
-function stick(x: number | undefined, y: number | undefined): [number, number] {
+function stick(
+  x: number | undefined,
+  y: number | undefined,
+  touchGain?: number,
+  initialGain = 0.25,
+): [number, number] {
   const sx = finite(x),
     sy = finite(y),
     length = Math.hypot(sx, sy);
   if (length <= DEAD_ZONE) return [0, 0];
-  const magnitude = clamp((length - DEAD_ZONE) / (1 - DEAD_ZONE), 0, 1);
+  let magnitude = clamp((length - DEAD_ZONE) / (1 - DEAD_ZONE), 0, 1);
+  // Ease into small thumb movements without making the center feel unresponsive.
+  if (touchGain !== undefined)
+    magnitude *= touchGain * (initialGain + (1 - initialGain) * magnitude);
   return [(sx / length) * magnitude, (sy / length) * magnitude];
 }
 function button(pad: Gamepad | null | undefined, index: number): number {
@@ -43,8 +52,13 @@ function normalize(
     : [right, forward, up];
 }
 
-/** Two thumbsticks share the gamepad axes and radial dead zone. */
-export type StickAxes = [number, number, number, number];
+export type StickAxes = [
+  moveX: number,
+  moveY: number,
+  lookX: number,
+  lookY: number,
+  height: number,
+];
 export function stickOffset(
   dx: number,
   dy: number,
@@ -55,29 +69,61 @@ export function stickOffset(
   return [dx / length, dy / length];
 }
 
+// D-pad arrows follow the timeline in pose mode. A held direction repeats
+// without replaying missed steps after a slow render.
+export class PoseStepper {
+  private direction = 0;
+  private repeatAt = 0;
+
+  sample(pad: Gamepad | null, now: number) {
+    const previous = button(pad, 14) > 0.5 || button(pad, 12) > 0.5;
+    const next = button(pad, 15) > 0.5 || button(pad, 13) > 0.5;
+    const direction = Number(next) - Number(previous);
+    const changed = direction !== this.direction;
+    this.direction = direction;
+    if (!direction || (!changed && now < this.repeatAt)) return 0;
+    this.repeatAt = now + (changed ? 400 : 125);
+    return direction;
+  }
+}
+
 export function sampleMovement(
   keys: ReadonlySet<string>,
   pad?: Gamepad | null,
   touch?: StickAxes,
+  faster = false,
+  following = false,
 ): Movement {
   const gamepad =
     pad?.mapping === "standard" && pad.connected !== false ? pad : null;
-  const axis = (i: number) => finite(gamepad?.axes?.[i]) + finite(touch?.[i]);
-  const [leftX, leftY] = stick(axis(0), axis(1));
-  const [rightX, rightY] = stick(axis(2), axis(3));
+  const dpad = following ? null : gamepad;
+  const axes = gamepad?.axes;
+  const [leftX, leftY] = stick(axes?.[0], axes?.[1]);
+  const [rightX, rightY] = stick(axes?.[2], axes?.[3]);
+  // Keep fine motion near center. Apply extra speed after direction normalization.
+  const [moveX, moveY] = stick(touch?.[0], touch?.[1], 1, 0.15);
+  const [lookX, lookY] = stick(touch?.[2], touch?.[3], 0.45);
+  const [height] = stick(touch?.[4], 0, 1, 0.0875);
+  const travel = Math.hypot(moveX, moveY);
+  const lift = Math.abs(height);
+  const travelScale =
+    1 + Math.max(2 * Math.min(1, travel / 0.4), 0.75 * Math.min(1, lift / 0.4));
   const [right, forward, up] = normalize(
     Number(keys.has("KeyD")) -
       Number(keys.has("KeyA")) +
       leftX +
-      button(gamepad, 15) -
-      button(gamepad, 14),
+      moveX +
+      button(dpad, 15) -
+      button(dpad, 14),
     Number(keys.has("KeyW")) -
       Number(keys.has("KeyS")) -
-      leftY +
-      button(gamepad, 12) -
-      button(gamepad, 13),
+      leftY -
+      moveY +
+      button(dpad, 12) -
+      button(dpad, 13),
     Number(keys.has("KeyE")) -
       Number(keys.has("KeyQ")) +
+      height +
       button(gamepad, 7) -
       button(gamepad, 6),
   );
@@ -85,9 +131,11 @@ export function sampleMovement(
     right,
     forward,
     up,
-    yaw: rightX,
-    pitch: -rightY,
+    yaw: clamp(rightX + lookX),
+    pitch: -clamp(rightY + lookY),
+    travelScale,
     boost:
+      (faster && (travel > 0 || lift > 0)) ||
       keys.has("ShiftLeft") ||
       keys.has("ShiftRight") ||
       button(gamepad, 4) > 0.5 ||
@@ -116,14 +164,7 @@ export class MovementRamp {
     this.right = right;
     this.forward = forward;
     this.up = up;
-    return {
-      right,
-      forward,
-      up,
-      yaw: input.yaw,
-      pitch: input.pitch,
-      boost: input.boost,
-    };
+    return { ...input, right, forward, up };
   }
 
   reset(): void {

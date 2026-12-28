@@ -17,17 +17,19 @@ export default function Scene({
   const [showTrack, setShowTrack] = useState(true);
   const controls = useCameraSelection(checkpoint);
   const choice = controls.selection;
-  const { backend, error } = useRenderer(
+  const { backend, error, fov } = useRenderer(
     mount,
     sceneAssets(checkpoint),
     choice,
     showTrack,
+    controls.stage,
   );
   return (
     <div className="scene-wrap">
       <div className="scene" ref={mount} />
       <div className="scene-help">
-        Drag to orbit · scroll or pinch to zoom · {backend}{" "}
+        FOV {Math.round(fov)}° · Drag to orbit · Two fingers to look · Pinch or
+        wheel to zoom · {backend}{" "}
         <label>
           <input
             type="checkbox"

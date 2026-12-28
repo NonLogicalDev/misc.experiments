@@ -1,5 +1,6 @@
 import { usePanelChannel } from "../workspace";
-import { canonicalType, types } from "../model/registry";
+import { useMemo } from "react";
+import { checkpointStage, composeCheckpoint } from "./assets";
 import type { Checkpoint } from "../model/types";
 
 export type CameraChoice = {
@@ -11,36 +12,31 @@ export type CameraChoice = {
 };
 
 export function cameraLayers(cp: Checkpoint, name?: string) {
-  const scene = cp.views?.find(
-    (view) =>
-      (!name || view.name === name) &&
-      canonicalType(view.typedConfig?.["@type"]) === types.scene,
-  );
-  return (scene?.typedConfig?.layers ?? []).flatMap((layer: any) => {
-    const type = canonicalType(layer.representation?.typedConfig?.["@type"]);
-    const artifact = cp.outputs?.[layer.sources?.poses];
-    if (
-      !artifact ||
-      layer.visible === false ||
-      (type !== types.path && type !== types.poses)
-    )
-      return [];
-    const connected = type === types.path;
-    return [
-      {
-        artifact,
-        layer: layer.id,
-        connected,
-        title: layer.title || (connected ? "Camera track" : "Photos"),
-      },
-    ];
-  }) as (Pick<CameraChoice, "layer" | "artifact" | "connected"> & {
-    title: string;
-  })[];
+  return checkpointStage(cp, name)
+    .filter((p) => p.visible && p.format === "poses")
+    .map((p) => ({
+      artifact: p.artifact,
+      layer: p.id,
+      connected: p.connected,
+      title: p.title,
+    }));
 }
 
 export function useCameraSelection(cp: Checkpoint, name?: string) {
-  const layers = cameraLayers(cp, name);
+  const key = JSON.stringify(checkpointStage(cp, name));
+  const { stage, layers } = useMemo(() => {
+    const spec: ReturnType<typeof checkpointStage> = JSON.parse(key);
+    const stage = composeCheckpoint(spec);
+    const layers = spec
+      .filter((l) => l.visible && l.cameraId)
+      .map((l) => ({
+        artifact: l.cameraId!,
+        layer: l.id,
+        connected: l.connected,
+        title: l.title,
+      }));
+    return { stage, layers };
+  }, [key]);
   const [value, send] = usePanelChannel<CameraChoice>("camera");
   const layer =
     layers.find(
@@ -58,5 +54,5 @@ export function useCameraSelection(cp: Checkpoint, name?: string) {
     index: active ? value.index : 0,
     follow: active ? value.follow : false,
   };
-  return { layers, selection, send };
+  return { layers, selection, send, stage };
 }

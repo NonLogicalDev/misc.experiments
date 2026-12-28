@@ -1,3 +1,4 @@
+import { artifactPanelId } from "./routes";
 import { nodeType } from "../model/registry";
 import { isViewer } from "../model/ports";
 import { graphMedia } from "../graph/media";
@@ -33,6 +34,20 @@ export function checkpointNode(
   );
   if (original.length === 1) return original[0];
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+// Compact camera links omit the selected checkpoint. Recover its viewer from
+// the exact artifact and originating node instead of opening the first graph.
+export function linkedCheckpoint(project: Project | null, route: URLSearchParams) {
+  const tab = route.get("tab");
+  if (!tab?.startsWith("node-")) return;
+  const id = route.get("splat") ?? route.get("mesh") ?? route.get("points") ?? route.get("scene");
+  if (!id) return;
+  const candidates = project?.checkpoints?.filter((cp) =>
+    Object.values(cp.outputs ?? {}).includes(id) &&
+    cp.origins?.some((o) => o.nodeId && tab.startsWith("node-" + o.nodeId + "-"))
+  );
+  if (candidates?.length === 1) return { kind: "checkpoint" as const, id: candidates[0].id };
 }
 
 export function nodeViewerId(id: string, index: number) {
@@ -78,11 +93,13 @@ export function viewersFor(node: Node, project?: Project) {
       continue;
     viewers.push({
       name:
-        format === "points-ply"
-          ? "Points"
-          : format === "mesh-ply"
-            ? "Mesh"
-            : "Splats",
+        format === "usdz" || format === "usda"
+          ? format.toUpperCase()
+          : format === "points-ply"
+            ? "Points"
+            : format === "mesh-ply"
+              ? "Mesh"
+              : "Splats",
       typedConfig: {
         "@type": "/spheredim.viewer.v1.ModelPanel",
         format,
@@ -124,7 +141,7 @@ export function previewWorkspace(
   if (key === "preview") {
     const port = route.get("port") || "artifact",
       id = route.get("asset");
-    if (!id || !project.artifacts?.some((a) => a.id === id)) return base;
+    if (!id) return base;
     const side = route.get("side");
     const hint =
       graph && owner && (side === "input" || side === "output")
@@ -134,7 +151,8 @@ export function previewWorkspace(
           )
         : undefined;
     panel = {
-      id: key,
+      // Keep channel state separate from permanent viewers and other artifacts.
+      id: artifactPanelId(id),
       inputs: { [port]: id },
       hint,
       component: {

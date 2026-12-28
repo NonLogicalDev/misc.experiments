@@ -30,17 +30,43 @@ func appendResource(root, file string, kind proto.Message) error {
 	if err := protojson.Unmarshal(data, &resource); err != nil {
 		return err
 	}
+	return appendRevision(root, &resource, kind, true)
+}
+
+// AppendGraph validates a proposed graph revision against the current manifest.
+// Applying repeats the same checks under the writer lock.
+func AppendGraph(root string, resource *proto_project_v1.Resource, apply bool) error {
+	return appendRevision(root, resource, &proto_project_v1.Graph{}, apply)
+}
+
+func appendRevision(root string, resource *proto_project_v1.Resource, kind proto.Message, apply bool) error {
 	if !resource.GetContent().GetTypedConfig().MessageIs(kind) {
 		return fmt.Errorf("expected a %s resource", kind.ProtoReflect().Descriptor().Name())
 	}
 	if err := resource.Content.TypedConfig.UnmarshalTo(kind); err != nil {
 		return err
 	}
-	return updateManifest(root, func(p *proto_project_v1.Project) error {
+	edit := func(p *proto_project_v1.Project) error {
 		if g, ok := kind.(*proto_project_v1.Graph); ok {
 			describeLoaderAssets(p, g)
 		}
-		p.Resources = append(p.Resources, &resource)
+		p.Resources = append(p.Resources, resource)
 		return nil
-	})
+	}
+	if apply {
+		return updateManifest(root, edit)
+	}
+	p, err := Load(root)
+	if err != nil {
+		return err
+	}
+	if err := edit(p); err != nil {
+		return err
+	}
+	return Validate(p)
+}
+
+// NodeJSON projects stored fields only, without filling inferred media hints.
+func NodeJSON(n *proto_project_v1.Node) ([]byte, error) {
+	return projection.Marshal(n)
 }
