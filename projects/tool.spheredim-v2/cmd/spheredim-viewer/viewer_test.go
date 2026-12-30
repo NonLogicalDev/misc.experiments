@@ -109,6 +109,7 @@ func TestMountViewers(t *testing.T) {
 		{"/viewers/photos/", http.StatusOK, "images"},
 		{"/viewers/photos/gpu/view.wasm", http.StatusOK, "module"},
 		{"/viewers/gpu-debug/", http.StatusOK, "diagnostic"},
+		{"/viewers/thumbnails/manifest.json", http.StatusOK, "{}"},
 		{"/viewers/unknown/", http.StatusNotFound, ""},
 		{"/viewers/unknown/index.html", http.StatusNotFound, ""},
 		{"/api/assets/missing", http.StatusNotFound, ""},

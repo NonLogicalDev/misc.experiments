@@ -102,5 +102,11 @@ func mountViewers(mux *http.ServeMux, bindings []string) error {
 		prefix := "/viewers/" + name
 		mux.Handle("GET "+prefix+"/", http.StripPrefix(prefix, viewer))
 	}
+	if !seen["thumbnails"] {
+		mux.HandleFunc("GET /viewers/thumbnails/manifest.json", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte("{}"))
+		})
+	}
 	return nil
 }

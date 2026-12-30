@@ -60,7 +60,7 @@ If SphereDim is already serving projects, give the viewer the server URL. For a 
 .local/bin/spheredim-viewer --server http://127.0.0.1:5189
 ```
 
-Open [the local viewer](http://127.0.0.1:5190/). The project picker calls `ProjectService.ListProjects` and falls back to `/api/projects` on older servers. It refreshes every 30 seconds and when the browser window regains focus. Selecting a project opens `/projects/<id>/`. Use that path to bookmark a specific project.
+Open [the local viewer](http://127.0.0.1:5190/). Select the project name to open the project picker. Each card shows the project ID and an optional [thumbnail from an image or saved camera view](../cmd/spheredim-viewer/tools/thumbnails). The picker calls `ProjectService.ListProjects` and falls back to `/api/projects` on older servers. It refreshes every 30 seconds and when the browser window regains focus. Selecting a project opens `/projects/<id>/`. Use that path to bookmark a specific project.
 
 The launcher serves the interface and plugins you built locally. It forwards read requests for project data and scene features to the configured server. Mount named viewers on the launcher with `--viewer NAME=PATH`. You do not need the project directories on the viewer machine. Connect only to a trusted server. The viewer listens on loopback by default. Anyone who can reach the viewer can read the projects available through it.
 
