@@ -112,7 +112,7 @@ var cli struct {
 		Also    []string `type:"existingdir" help:"Additional project directory in the viewer picker. Repeat to add more."`
 		Machine string   `help:"Host name for artifact locations. Defaults to the system hostname."`
 		Addr    string   `default:"127.0.0.1:5189"`
-		Web     string   `default:"viewer/dist" type:"path" help:"Viewer directory or trusted ZIP with index.html at its root."`
+		Web     string   `default:"addons/viewer/dist" type:"path" help:"Viewer directory or trusted ZIP with index.html at its root."`
 		Viewer  []string `sep:"none" placeholder:"NAME=PATH" help:"Mount a trusted ZIP or directory at /viewers/NAME/. Repeat for additional viewers."`
 	} `cmd:"" help:"Serve the project and viewer read-only."`
 }

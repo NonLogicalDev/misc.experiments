@@ -6,7 +6,7 @@ In one interior scan, the next room showed through the wall beside a tiled stove
 
 Use **Copy view** before moving the camera. Keep the selected splat artifact, the camera track artifact, the viewport dimensions and the camera link. The graph checkpoint can be newer than the visible splat.
 
-The [camera link](../../viewer/src/panels/cameraLink.ts) encodes the eye position, target and vertical field of view in degrees as `camera=x,y,z,tx,ty,tz,fov`. Keep the up axis and aspect ratio fixed when comparing renders. A free camera can move indoors while the selected track still says “garden”.
+The [camera link](../../addons/viewer/src/panels/cameraLink.ts) encodes the eye position, target and vertical field of view in degrees as `camera=x,y,z,tx,ty,tz,fov`. Keep the up axis and aspect ratio fixed when comparing renders. A free camera can move indoors while the selected track still says “garden”.
 
 Save one view of the defect, one across its edge and one of nearby detail worth protecting. For each, move the eye and target together 25 cm left and right along the camera’s horizontal axis. This changes which surfaces are visible while keeping the viewing direction fixed. A patch that looks solid head-on can open up from the side.
 
@@ -14,7 +14,7 @@ Save one view of the defect, one across its edge and one of nearby detail worth 
 
 Search all registered cameras. For this room, sorting by `angle_degrees + 32 × distance_metres` gave useful starting frames. The angle is between the two viewing directions. The weight is a heuristic. Inspect different visits and check the opposite side of the wall too.
 
-Use **Reference → Source** to check the door state and physical details. [Aligned](../../viewer/src/panels/referenceProjection.ts) compensates for rotation only. A nearby object can shift relative to the background when the camera moves. That shift alone is weak evidence of a pose error.
+Use **Reference → Source** to check the door state and physical details. [Aligned](../../addons/viewer/src/panels/referenceProjection.ts) compensates for rotation only. A nearby object can shift relative to the background when the camera moves. That shift alone is weak evidence of a pose error.
 
 For a more direct visibility check, pick a world point `X` on the suspected surface. With a camera-to-world rotation `R`, camera centre `C` and intrinsics `K` in the OpenCV convention, compute
 

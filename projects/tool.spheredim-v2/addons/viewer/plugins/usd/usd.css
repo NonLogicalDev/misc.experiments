@@ -1,0 +1,44 @@
+.cloud-layers .save-stage {
+  display: flex;
+  border-top: 1px solid #41505f;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  color: #cbbaff;
+  background: none;
+  padding: 7px 9px;
+}
+.cloud-layers .save-stage:hover {
+  background: #283443;
+}
+
+.usd-open {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-left: 1px solid #384858;
+  padding: 5px 8px;
+  text-decoration: none;
+  color: var(--accent, #cabaff);
+}
+.usd-open:hover {
+  background: #283443;
+}
+@container (max-width: 780px) {
+  .view-actions:has(.usd-open) > button > span,
+  .view-actions:has(.usd-open) .source-trigger > span {
+    display: none;
+  }
+}
+@container (max-width: 420px) {
+  .view-actions:has(.usd-open) > button {
+    padding-inline: 5px;
+  }
+  .usd-open {
+    padding-inline: 5px;
+  }
+  .usd-open img {
+    width: 0;
+    position: absolute;
+  }
+}

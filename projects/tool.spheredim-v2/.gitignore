@@ -1,6 +1,6 @@
 /.local/
 /gen/
-/viewer/node_modules/
-/viewer/dist/
+/addons/viewer/node_modules/
+/addons/viewer/dist/
 *.tsbuildinfo
 .DS_Store

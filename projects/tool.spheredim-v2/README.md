@@ -34,14 +34,15 @@ The [synthetic example](examples/walk) contains a **point cloud**, a set of colo
 
 ### Build the command-line tools and browser viewer
 
-Install [Go](https://go.dev/dl/) 1.24 or later, [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh/) and [jq](https://jqlang.org/). The example uses jq to read the camera positions. The first build downloads dependencies.
+Install [Go](https://go.dev/dl/) 1.24 or later, [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh/), [Node.js](https://nodejs.org/) and [jq](https://jqlang.org/). The example uses jq to read the camera positions. The first build downloads dependencies.
 
-Run these commands from `projects/tool.spheredim-v2` in a checkout of this repository. The first command builds the command-line tools. The second builds the viewer with WebGL support.
+Run the build from `projects/tool.spheredim-v2` in a checkout of this repository. The default viewer includes Graph, Activity and logs. For this example, enable the point cloud viewer and media previews.
 
 ```sh
-go run build.go build --headless
-(cd viewer && bun install --frozen-lockfile && bun --bun vite build --base ./)
+go run build.go build --plugins=points,media
 ```
+
+You can [choose other plugins](docs/reference.md#build-options) as your project grows.
 
 ### Open the scene
 
@@ -73,10 +74,10 @@ The **graph** shows how the steps connect. In this example, a line connects the 
 
 ## Reconstruct your own scan
 
-The [reconstruction recipes](adapters) are starting points for two types of recordings. Each lists the additional software and data it needs.
+The [reconstruction recipes](addons/adapters) are starting points for two types of recordings. Each lists the additional software and data it needs.
 
-- The [3D Scanner App recipe for iOS](adapters/ios-3d-scanner) takes a 3D Scanner App backup ZIP with original photos, depth maps and camera poses. A depth map records distances from the camera. A camera pose records its position and orientation. You can combine the depth maps into a triangle mesh, a surface made of connected triangles. You can also use 3D Gaussian Splatting to render new views from the photos.
-- The [Insta360 X5 recipe](adapters/insta-360) takes a dual-stream recording and an existing calibration and camera trajectory for that recording. It assumes you have already estimated how the camera moved.
+- The [3D Scanner App recipe for iOS](addons/adapters/ios-3d-scanner) takes a 3D Scanner App backup ZIP with original photos, depth maps and camera poses. A depth map records distances from the camera. A camera pose records its position and orientation. You can combine the depth maps into a triangle mesh, a surface made of connected triangles. You can also use 3D Gaussian Splatting to render new views from the photos.
+- The [Insta360 X5 recipe](addons/adapters/insta-360) takes a dual-stream recording and an existing calibration and camera trajectory for that recording. It assumes you have already estimated how the camera moved.
 
 If you have only a folder of photos, neither recipe can reconstruct it directly. You can [define a project](docs/reference.md#extend-the-project) that runs your own photogrammetry tools.
 

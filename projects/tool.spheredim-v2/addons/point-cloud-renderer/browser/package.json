@@ -1,0 +1,14 @@
+{
+  "name": "@spheredim/point-cloud-renderer",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./points.ts",
+    "./webgl": "./webgl.ts",
+    "./webgpu": "./webgpu.ts"
+  },
+  "peerDependencies": {
+    "three": "0.188.0"
+  }
+}

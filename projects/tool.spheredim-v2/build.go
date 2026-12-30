@@ -14,30 +14,40 @@ import (
 )
 
 const (
-	gpuDir         = "viewer/gpu"
+	viewerDir      = "addons/viewer"
+	rendererDir    = "addons/point-cloud-renderer"
 	wasmTarget     = "wasm32-unknown-unknown"
 	bindgenVersion = "0.2.131"
 )
 
+type ViewerOptions struct {
+	Plugins string `help:"Comma-separated viewer plugins (media, models, points, scene, usd, web)."`
+	WebGPU  bool   `name:"webgpu" help:"Include the Rust WebGPU point renderer and the points plugin."`
+}
+
 var cli struct {
 	Bundle struct {
-		Name string `arg:"" help:"An interface under viewer/interfaces, or default for the project viewer."`
+		ViewerOptions
+		Name string `arg:"" help:"An interface under addons/viewer/interfaces, or default for the project viewer."`
 	} `cmd:"" help:"Package a web viewer with its assets as a standalone ZIP."`
-	Desktop struct{} `cmd:"" help:"Build the Go tools and standalone GPUI viewer for this host."`
-	Web     struct{} `cmd:"" help:"Build the browser client and WebGPU module."`
-	Fmt     struct{} `cmd:"" help:"Format handwritten Go and Rust sources."`
+	Desktop struct{}      `cmd:"" help:"Build the Go tools and standalone GPUI viewer for this host."`
+	Web     ViewerOptions `cmd:"" help:"Build the browser client."`
+	Fmt     struct{}      `cmd:"" help:"Format handwritten Go and Rust sources."`
 	Probe   struct {
 		Points string `arg:"" type:"existingfile"`
 		Poses  string `arg:"" type:"existingfile"`
 	} `cmd:"" help:"Measure the native GPU renderer offscreen."`
 	Generate struct{} `cmd:"" help:"Generate versioned Go bindings from proto/."`
 	Build    struct {
+		ViewerOptions
 		Headless bool `help:"Skip the browser client."`
 	} `cmd:"" help:"Build the CLI, standalone worker and viewer."`
 	Test struct {
+		ViewerOptions
 		Headless bool `help:"Skip browser build and tests."`
 	} `cmd:"" help:"Build and test the local workflow."`
 	Serve struct {
+		ViewerOptions
 		Project string `arg:"" help:"Initialized project folder."`
 		Addr    string `default:"127.0.0.1:5189"`
 	} `cmd:"" help:"Build and serve one project read-only."`
@@ -122,7 +132,10 @@ func pruneBindings(gen, source string) error {
 	})
 }
 
-func build(headless bool) error {
+func build(headless bool, options ViewerOptions) error {
+	if headless && options != (ViewerOptions{}) {
+		return fmt.Errorf("viewer options cannot be used with --headless")
+	}
 	if err := generate(); err != nil {
 		return err
 	}
@@ -135,26 +148,42 @@ func build(headless bool) error {
 	if headless {
 		return nil
 	}
-	return web()
+	return web(options)
 }
 
-func web() error { return buildWeb(".", "viewer/dist") }
+func web(options ViewerOptions) error { return buildWeb(".", viewerDir+"/dist", options) }
 
-func buildWeb(root, out string) error {
+func buildWeb(root, out string, options ViewerOptions) error {
 	abs, err := filepath.Abs(out)
 	if err != nil {
 		return err
 	}
-	if err := runIn("viewer", "bun", "install", "--frozen-lockfile"); err != nil {
+	if err := runIn(viewerDir, "bun", "install", "--frozen-lockfile"); err != nil {
 		return err
 	}
-	if err := runIn("viewer", "bun", "--bun", "tsc", "--noEmit"); err != nil {
+	if err := runIn(viewerDir, "bun", "--bun", "tsc", "--noEmit"); err != nil {
 		return err
 	}
-	if err := runIn("viewer", "bun", "--bun", "vite", "build", root, "--outDir", abs, "--base", "./"); err != nil {
-		return err
+	mode := "production"
+	if options.WebGPU {
+		mode = "webgpu"
+		options.Plugins += ",points"
 	}
-	if err := runIn(gpuDir, "cargo", "build", "--locked", "--lib", "--release", "--target-dir", "target", "--target", wasmTarget); err != nil {
+	cmd := exec.Command("bun", "run", "vite", "build", root, "--outDir", abs, "--base", "./", "--mode", mode)
+	cmd.Dir = viewerDir
+	cmd.Env = append(os.Environ(), "SPHEREDIM_PLUGINS="+options.Plugins)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("build viewer: %w", err)
+	}
+	if !options.WebGPU {
+		return nil
+	}
+	return buildRenderer(out)
+}
+
+func buildRenderer(out string) error {
+	if err := runIn(rendererDir, "cargo", "build", "--locked", "--lib", "--release", "--target-dir", "target", "--target", wasmTarget); err != nil {
 		return err
 	}
 
@@ -167,12 +196,12 @@ func buildWeb(root, out string) error {
 			return err
 		}
 	}
-	wasm := filepath.Join(gpuDir, "target", wasmTarget, "release", "spheredim_view.wasm")
+	wasm := filepath.Join(rendererDir, "target", wasmTarget, "release", "spheredim_view.wasm")
 	return run(bindgen, "--target", "web", "--out-dir", filepath.Join(out, "gpu"), wasm)
 }
 
 // Only package the fresh build output. Project data and source files stay local.
-func bundle(name string) error {
+func bundle(name string, options ViewerOptions) error {
 	if !filepath.IsLocal(name) || name == "." || filepath.Base(name) != name {
 		return fmt.Errorf("expected one interface name, got %q", name)
 	}
@@ -180,7 +209,7 @@ func bundle(name string) error {
 	if name == "default" {
 		root = "."
 	}
-	if _, err := os.Stat(filepath.Join("viewer", root, "index.html")); err != nil {
+	if _, err := os.Stat(filepath.Join(viewerDir, root, "index.html")); err != nil {
 		return err
 	}
 	const dest = ".local/viewers"
@@ -193,7 +222,7 @@ func bundle(name string) error {
 	}
 	defer os.RemoveAll(buildDir)
 	out := filepath.Join(buildDir, "dist")
-	if err := buildWeb(root, out); err != nil {
+	if err := buildWeb(root, out, options); err != nil {
 		return err
 	}
 	tmp := filepath.Join(buildDir, "viewer.zip")
@@ -223,17 +252,17 @@ func bundle(name string) error {
 }
 
 func desktop() error {
-	if err := build(true); err != nil {
+	if err := build(true, ViewerOptions{}); err != nil {
 		return err
 	}
 	const name = "spheredim-view"
-	if err := runIn(gpuDir, "cargo", "build", "--locked", "--features", "desktop",
+	if err := runIn(rendererDir, "cargo", "build", "--locked", "--features", "desktop",
 		"--target-dir", "target", "--bin", name); err != nil {
 		return err
 	}
 	// Keep the installed viewer usable after cargo clean.
 	bin := filepath.Join(".local", "bin", name)
-	target := filepath.Join(gpuDir, "target", "debug", name)
+	target := filepath.Join(rendererDir, "target", "debug", name)
 	dir, err := os.MkdirTemp(filepath.Dir(bin), ".install-")
 	if err != nil {
 		return err
@@ -246,8 +275,8 @@ func desktop() error {
 	return os.Rename(staged, bin)
 }
 
-func test(headless bool) error {
-	if err := build(headless); err != nil {
+func test(headless bool, options ViewerOptions) error {
+	if err := build(headless, options); err != nil {
 		return err
 	}
 	if err := run("go", "vet", "./..."); err != nil {
@@ -259,10 +288,12 @@ func test(headless bool) error {
 	if headless {
 		return nil
 	}
-	if err := runIn(gpuDir, "cargo", "test", "--locked", "--lib"); err != nil {
-		return err
+	if options.WebGPU {
+		if err := runIn(rendererDir, "cargo", "test", "--locked", "--lib"); err != nil {
+			return err
+		}
 	}
-	return runIn("viewer", "bun", "test", "tests")
+	return runIn(viewerDir, "bun", "test", "tests")
 }
 
 func execute(command string) error {
@@ -271,23 +302,23 @@ func execute(command string) error {
 		if err := run("gofmt", "-w", "build.go", "build_test.go", "cmd", "internal"); err != nil {
 			return err
 		}
-		return runIn(gpuDir, "cargo", "fmt")
+		return runIn(rendererDir, "cargo", "fmt")
 	case "bundle <name>":
-		return bundle(cli.Bundle.Name)
+		return bundle(cli.Bundle.Name, cli.Bundle.ViewerOptions)
 	case "web":
-		return web()
+		return web(cli.Web)
 	case "desktop":
 		return desktop()
 	case "probe <points> <poses>":
-		return runIn(gpuDir, "cargo", "run", "--locked", "--bin", "probe", "--", cli.Probe.Points, cli.Probe.Poses)
+		return runIn(rendererDir, "cargo", "run", "--locked", "--bin", "probe", "--", cli.Probe.Points, cli.Probe.Poses)
 	case "generate":
 		return generate()
 	case "build":
-		return build(cli.Build.Headless)
+		return build(cli.Build.Headless, cli.Build.ViewerOptions)
 	case "test":
-		return test(cli.Test.Headless)
+		return test(cli.Test.Headless, cli.Test.ViewerOptions)
 	case "serve <project>":
-		if err := build(false); err != nil {
+		if err := build(false, cli.Serve.ViewerOptions); err != nil {
 			return err
 		}
 		return run(".local/bin/spheredim", "serve", cli.Serve.Project, "--addr", cli.Serve.Addr)

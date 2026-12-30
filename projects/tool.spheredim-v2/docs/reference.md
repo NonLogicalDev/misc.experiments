@@ -25,16 +25,28 @@ The [reconstruction techniques index](techniques/README.md) links diagnostics fo
 
 ## Build options
 
-For WebGPU support in the point cloud viewer, install Rust with Cargo and add the WebAssembly target. The full build includes the command-line tools and web viewer.
+Run `go run build.go build` for the command-line tools and a viewer with Graph, Activity and logs. Use `--headless` to build just the command-line tools. Choose plugins at build time to view specific kinds of artifacts.
 
 ```sh
-rustup target add wasm32-unknown-unknown
-go run build.go build
+go run build.go build --plugins=media,points,usd,web
 ```
 
-Use `go run build.go test` to build and run the Go, Rust and browser tests. Use `go run build.go test --headless` to run just the Go build and tests.
+| Plugin | What it adds |
+| --- | --- |
+| `media` | Previews for images, video, text and other media |
+| `points` | A point cloud viewport and camera picker using the [point cloud renderer](../addons/point-cloud-renderer) |
+| `models` | Meshes, point clouds, Gaussian splats and camera tracks in the model panel |
+| `scene` | The scene graph, camera poses, tracks and PLY importers shared by the 3D plugins |
+| `usd` | [USD scenes](techniques/03-usd-scenes.md), layer controls and USDA layout export |
+| `web` | Panels for web pages and custom viewer interfaces |
 
-`go run build.go build --headless` builds the CLI and worker without the browser toolchain. `go run build.go desktop` adds the GPUI point viewer. Open the example with `.local/bin/spheredim view .local/demo`. The Rust renderer uses Metal on macOS, Vulkan on Linux and WebGPU on the web. The browser also has a WebGL fallback for points. Its mesh and Gaussian panels currently use Three.js and Spark with WebGL2.
+The build includes dependencies automatically. For example, `usd` includes `models` and `scene`. To add a plugin, export a named `register` function from `addons/viewer/plugins/<name>/index.tsx`. It can call `registerPanel`, `registerPreview` or `registerNodeViewers` from `../../src`. If it needs the scene graph, put `{"requires":["scene"]}` in a sibling `plugin.json`. Only the local build selects plugin code. Projects describe the panels and inputs they use.
+
+The browser uses WebGL by default. For the optional WebGPU point renderer, install Rust, Cargo and the `wasm32-unknown-unknown` target. With rustup, run `rustup target add wasm32-unknown-unknown`. Then use `go run build.go build --webgpu`. This includes `points`. The mesh and Gaussian panels use Three.js and Spark with WebGL2.
+
+Run `go run build.go test` for Go and browser tests. Add `--webgpu` to build the WebAssembly module and run the Rust library tests. Use `--headless` for Go alone.
+
+For the native GPUI point viewer, run `go run build.go desktop`, then `.local/bin/spheredim view .local/demo`. The native renderer uses Metal on macOS and Vulkan on Linux.
 
 ## Extend the project
 
@@ -44,7 +56,7 @@ A graph describes the processing steps and their dependencies. Each node represe
 - [Capture](../proto/spheredim/capture/v1/poses.proto) defines a collection of camera poses. Add tracks to order the poses or specify fixed lens transforms once per rig. Ports and artifacts can describe the file format with `mediaType`, its meaning with `contentType` and collection members with `memberMediaTypes`.
 - [Compute](../proto/spheredim/compute/v1) describes commands, environments and attempts. The CLI runs one explicitly selected node at a time. Use `graph@revision/node` to disambiguate a name. A downstream node can consume an earlier result by port. After multiple successful runs, pin an artifact in the graph to choose between them.
 - [Viewer](../proto/spheredim/viewer/v1) defines layouts, optional panels and scene layers. The default workspace offers Graph and Activity. Nodes can add several views or none. Pin a panel to a checkpoint or let it follow the selection. Link the `modelCamera` channel on two model panels that use the same camera asset to keep a shared track position and heading.
-- [Browser components](../viewer/src/index.ts) expose the project client, renderer, panel registry and message channels. Register an implementation by its versioned protobuf type. A custom interface can also replace the whole workspace.
+- [Browser components](../addons/viewer/src/index.ts) expose the project client, renderer, panel registry and message channels. Register an implementation by its versioned protobuf type. A custom interface can also replace the whole workspace.
 - `spheredim add-asset PROJECT FILE --media-type application/json` imports an independent file and prints its content ID. `spheredim add-workspace PROJECT layout.proto.json` appends a workspace revision. The last published workspace opens by default.
 
 The Go tools use the pure-Go SQLite driver and build with `CGO_ENABLED=0`. The project directory stores a SQLite manifest and attempt receipts as binary protobuf. Portable definitions use `*.proto.json`. A leading slash in an Any type URL is sufficient here. The suffix after the last slash identifies the message. Register the descriptor before importing new typed JSON. The binary store preserves unknown fields and extensions.
@@ -107,9 +119,9 @@ A blocker stops the batch before deletion. Applying a plan rechecks references a
 
 ## Add a viewer
 
-The workspace controls permanent tabs. Opening a port creates a local preview and leaves the workspace untouched. [registerPreview](../viewer/src/panels/previewRegistry.ts) maps a content type or transport MIME type to a preview. A factory receives the port name and can return a registered panel. Unknown formats still show the artifact location and an explicit download link.
+The workspace controls permanent tabs. Opening a port creates a local preview and leaves the workspace untouched. [registerPreview](../addons/viewer/src/panels/previewRegistry.ts) maps a content type or transport MIME type to a preview. A factory receives the port name and can return a registered panel. Unknown formats still show the artifact location and an explicit download link.
 
-Use a [ViewerNode](../proto/spheredim/project/v1/graph.proto) when a view combines inputs. For example, mount the [metrics viewer](../viewer/interfaces/metrics) with `--viewer metrics=viewer/interfaces/metrics` and add this node to a graph where `initial` and `refined` each publish a `metrics` port. The two runs must use the same evaluation images in the same order for the chart to be meaningful.
+Enable the `web` plugin to embed a custom interface in the workspace. Use a [ViewerNode](../proto/spheredim/project/v1/graph.proto) when a view combines inputs. For example, mount the [metrics viewer](../addons/viewer/interfaces/metrics) with `--viewer metrics=addons/viewer/interfaces/metrics` and add this node to a graph where `initial` and `refined` each publish a `metrics` port. The two runs must use the same evaluation images in the same order for the chart to be meaningful.
 
 ```json
 {
@@ -144,4 +156,4 @@ go run build.go bundle field
 .local/bin/spheredim serve .local/demo --web .local/viewers/field.zip
 ```
 
-To keep the main explorer and mount the [field interface](../viewer/interfaces/field) alongside it, use `--viewer field=.local/viewers/field.zip` instead of `--web`. Open `/viewers/field/` or reference the module from a ViewerPanel.
+To keep the main explorer and mount the [field interface](../addons/viewer/interfaces/field) alongside it, use `--viewer field=.local/viewers/field.zip` instead of `--web`. Open `/viewers/field/` or enable the `web` plugin and reference the module from a ViewerPanel.

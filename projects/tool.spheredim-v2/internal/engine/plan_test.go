@@ -12,9 +12,9 @@ import (
 )
 
 func TestReconstructionGraphs(t *testing.T) {
-	for _, name := range []string{"ios", "walk"} {
+	for _, name := range []string{"ios-3d-scanner", "insta-360"} {
 		t.Run(name, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join("../../adapters", name, "project.proto.json"))
+			data, err := os.ReadFile(filepath.Join("../../addons/adapters", name, "project.proto.json"))
 			if err != nil {
 				t.Fatal(err)
 			}
