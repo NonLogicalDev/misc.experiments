@@ -1,6 +1,6 @@
 /.local/
 /gen/
-/addons/viewer/node_modules/
-/addons/viewer/dist/
+/cmd/spheredim-viewer/node_modules/
+/cmd/spheredim-viewer/dist/
 *.tsbuildinfo
 .DS_Store

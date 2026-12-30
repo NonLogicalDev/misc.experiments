@@ -18,10 +18,10 @@ func TestCatalog(t *testing.T) {
 		}
 		roots = append(roots, root)
 	}
-	if _, err := Catalog([]string{roots[0], roots[0]}, "", ""); err == nil {
+	if _, err := Catalog([]string{roots[0], roots[0]}, nil, ""); err == nil {
 		t.Fatal("accepted duplicate ID")
 	}
-	mux, err := Catalog(roots, "", "")
+	mux, err := Catalog(roots, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

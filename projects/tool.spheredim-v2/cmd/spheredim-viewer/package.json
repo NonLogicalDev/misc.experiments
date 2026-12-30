@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "dependencies": {
-    "@spheredim/point-cloud-renderer": "file:../point-cloud-renderer/browser",
+    "@spheredim/point-cloud-renderer": "file:../../addons/point-cloud-renderer/browser",
     "@sparkjsdev/spark": "2.4.0",
     "elkjs": "^0.12.2",
     "lucide-react": "0.562.0",

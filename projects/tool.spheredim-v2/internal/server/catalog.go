@@ -16,7 +16,7 @@ type entry struct {
 
 // Catalog mounts only the projects named by the operator. The first project
 // keeps its original URLs so existing clients can still use /api/project.
-func Catalog(roots []string, web, machine string, viewers ...string) (http.Handler, error) {
+func Catalog(roots []string, viewer http.Handler, machine string, viewers ...string) (http.Handler, error) {
 	mux := http.NewServeMux()
 	var entries []entry
 	seen := map[string]bool{}
@@ -30,7 +30,7 @@ func Catalog(roots []string, web, machine string, viewers ...string) (http.Handl
 			return nil, fmt.Errorf("invalid or duplicate project ID %q", p.Id)
 		}
 		seen[p.Id] = true
-		handler, err := HandlerForMachine(root, web, machine, viewers...)
+		handler, err := HandlerForMachine(root, viewer, machine, viewers...)
 		if err != nil {
 			return nil, err
 		}

@@ -19,7 +19,7 @@ cp "$SCAN" .local/scan-input/scan.zip
 .local/bin/spheredim run .local/scan fuse
 .local/bin/spheredim run .local/scan train
 .local/bin/spheredim run .local/scan page
-.local/bin/spheredim serve .local/scan
+.local/bin/spheredim-viewer .local/scan
 ```
 
 To compare with photos projected directly onto the measured surface, run `surface` and then `page-surface` after `fuse`. This branch can run independently of `train`.
@@ -38,7 +38,7 @@ uv run --script addons/adapters/insta-360/walk.py pack --reference "$REFERENCE" 
 .local/bin/spheredim init .local/walk-input .local/walk
 .local/bin/spheredim run .local/walk train
 .local/bin/spheredim run .local/walk page
-.local/bin/spheredim serve .local/walk
+.local/bin/spheredim-viewer .local/walk
 ```
 
 For a separate camera track, run `uv run --script addons/adapters/insta-360/track.py "$RIG/sparse/0/images.txt" .local/track.json`. Import it with `add-asset` and set a ModelPanel's `cameraArtifactId` to the resulting ID. The track contains the midpoint and both physical camera poses at each timestamp.

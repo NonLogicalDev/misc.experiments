@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"os/signal"
-	"time"
 
 	"github.com/alecthomas/kong"
 
@@ -107,14 +105,7 @@ var cli struct {
 		Checkpoint  string `help:"Checkpoint ID. Defaults to the project's preferred checkpoint."`
 		CameraLayer string `help:"Layer ID of a camera track or a set of photo poses."`
 	} `cmd:"" help:"Open the point cloud and cameras in the native viewer."`
-	Serve struct {
-		Project string   `arg:"" type:"existingdir"`
-		Also    []string `type:"existingdir" help:"Additional project directory in the viewer picker. Repeat to add more."`
-		Machine string   `help:"Host name for artifact locations. Defaults to the system hostname."`
-		Addr    string   `default:"127.0.0.1:5189"`
-		Web     string   `default:"addons/viewer/dist" type:"path" help:"Viewer directory or trusted ZIP with index.html at its root."`
-		Viewer  []string `sep:"none" placeholder:"NAME=PATH" help:"Mount a trusted ZIP or directory at /viewers/NAME/. Repeat for additional viewers."`
-	} `cmd:"" help:"Serve the project and viewer read-only."`
+	Serve server.Options `cmd:"" help:"Serve the project and viewer read-only."`
 }
 
 func printJSON(data []byte, err error) error {
@@ -240,18 +231,7 @@ func execute(c *kong.Context) error {
 		}
 		return err
 	case "serve":
-		s := cli.Serve
-		handler, err := server.Catalog(append([]string{s.Project}, s.Also...), s.Web, s.Machine, s.Viewer...)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "SphereDim v2 at http://%s/\n", s.Addr)
-		srv := &http.Server{
-			Addr:              s.Addr,
-			Handler:           handler,
-			ReadHeaderTimeout: 5 * time.Second,
-		}
-		return srv.ListenAndServe()
+		return cli.Serve.Serve(nil)
 	default:
 		return fmt.Errorf("unsupported command %q", c.Command())
 	}

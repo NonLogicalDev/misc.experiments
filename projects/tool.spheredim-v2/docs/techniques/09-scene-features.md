@@ -36,7 +36,7 @@ Use `aliases` to keep existing links working when controls merge. Here, `omit=le
 3. Use the same pose to inspect the enabled, hidden and restored results. Test a free view and a source camera. Cross a page boundary, return to the same camera, and verify that the setting still affects the intended object. Check any inferred masks against nearby frames, especially the jambs and sill of a moving door.
 4. Repeat after re-encoding. A matching row count alone cannot establish identity.
 
-The [manifest reader](../../addons/viewer/src/scene/features.ts) accepts 1 to 254 as feature codes and limits a mask to 67,108,864 rows. The [GPU filter](../../addons/viewer/src/scene/featureFilter.ts) translates Spark's resident page indices back to source chunks. The [controls](../../addons/viewer/src/panels/SceneFeatures.tsx) request the compressed labels only when a feature is hidden. Keep project-specific names and data out of the shared renderer.
+The [manifest reader](../../cmd/spheredim-viewer/src/scene/features.ts) accepts 1 to 254 as feature codes and limits a mask to 67,108,864 rows. The [GPU filter](../../cmd/spheredim-viewer/src/scene/featureFilter.ts) translates Spark's resident page indices back to source chunks. The [controls](../../cmd/spheredim-viewer/src/panels/SceneFeatures.tsx) request the compressed labels only when a feature is hidden. Keep project-specific names and data out of the shared renderer.
 
 ## Bake a reconstructed surface into the Gaussian model
 

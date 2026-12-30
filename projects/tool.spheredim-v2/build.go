@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	viewerDir      = "addons/viewer"
+	viewerDir      = "cmd/spheredim-viewer"
 	rendererDir    = "addons/point-cloud-renderer"
 	wasmTarget     = "wasm32-unknown-unknown"
 	bindgenVersion = "0.2.131"
@@ -28,7 +28,7 @@ type ViewerOptions struct {
 var cli struct {
 	Bundle struct {
 		ViewerOptions
-		Name string `arg:"" help:"An interface under addons/viewer/interfaces, or default for the project viewer."`
+		Name string `arg:"" help:"An interface under cmd/spheredim-viewer/interfaces, or default for the project viewer."`
 	} `cmd:"" help:"Package a web viewer with its assets as a standalone ZIP."`
 	Desktop struct{}      `cmd:"" help:"Build the Go tools and standalone GPUI viewer for this host."`
 	Web     ViewerOptions `cmd:"" help:"Build the browser client."`
@@ -142,13 +142,13 @@ func build(headless bool, options ViewerOptions) error {
 	if err := os.MkdirAll(".local/bin", 0755); err != nil {
 		return err
 	}
-	if err := run("go", "build", "-o", ".local/bin/", "./cmd/..."); err != nil {
+	if headless {
+		return run("go", "build", "-o", ".local/bin/", "./cmd/spheredim", "./cmd/spheredim-worker")
+	}
+	if err := web(options); err != nil {
 		return err
 	}
-	if headless {
-		return nil
-	}
-	return web(options)
+	return run("go", "build", "-tags=viewer_embed", "-o", ".local/bin/", "./cmd/...")
 }
 
 func web(options ViewerOptions) error { return buildWeb(".", viewerDir+"/dist", options) }
@@ -321,7 +321,7 @@ func execute(command string) error {
 		if err := build(false, cli.Serve.ViewerOptions); err != nil {
 			return err
 		}
-		return run(".local/bin/spheredim", "serve", cli.Serve.Project, "--addr", cli.Serve.Addr)
+		return run(".local/bin/spheredim-viewer", cli.Serve.Project, "--addr", cli.Serve.Addr)
 	default:
 		return fmt.Errorf("unhandled command %s", command)
 	}

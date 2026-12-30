@@ -25,7 +25,9 @@ The [reconstruction techniques index](techniques/README.md) links diagnostics fo
 
 ## Build options
 
-Run `go run build.go build` for the command-line tools and a viewer with Graph, Activity and logs. Use `--headless` to build just the command-line tools. Choose plugins at build time to view specific kinds of artifacts.
+Run `go run build.go build` for the CLI, worker and [Go viewer launcher](../cmd/spheredim-viewer/main.go). The launcher embeds the browser interface with Graph, Activity and logs. You can copy `.local/bin/spheredim-viewer` to another directory and run `spheredim-viewer PROJECT` there. The project stays on disk.
+
+Use `--headless` to build just the CLI and worker. Choose plugins at build time to view specific kinds of artifacts.
 
 ```sh
 go run build.go build --plugins=media,points,usd,web
@@ -40,7 +42,7 @@ go run build.go build --plugins=media,points,usd,web
 | `usd` | [USD scenes](techniques/03-usd-scenes.md), layer controls and USDA layout export |
 | `web` | Panels for web pages and custom viewer interfaces |
 
-The build includes dependencies automatically. For example, `usd` includes `models` and `scene`. To add a plugin, export a named `register` function from `addons/viewer/plugins/<name>/index.tsx`. It can call `registerPanel`, `registerPreview` or `registerNodeViewers` from `../../src`. If it needs the scene graph, put `{"requires":["scene"]}` in a sibling `plugin.json`. Only the local build selects plugin code. Projects describe the panels and inputs they use.
+The build includes dependencies automatically. For example, `usd` includes `models` and `scene`. To add a plugin, export a named `register` function from `cmd/spheredim-viewer/plugins/<name>/index.tsx`. It can call `registerPanel`, `registerPreview` or `registerNodeViewers` from `../../src`. If it needs the scene graph, put `{"requires":["scene"]}` in a sibling `plugin.json`. Only the local build selects plugin code. Projects describe the panels and inputs they use.
 
 The browser uses WebGL by default. For the optional WebGPU point renderer, install Rust, Cargo and the `wasm32-unknown-unknown` target. With rustup, run `rustup target add wasm32-unknown-unknown`. Then use `go run build.go build --webgpu`. This includes `points`. The mesh and Gaussian panels use Three.js and Spark with WebGL2.
 
@@ -56,7 +58,7 @@ A graph describes the processing steps and their dependencies. Each node represe
 - [Capture](../proto/spheredim/capture/v1/poses.proto) defines a collection of camera poses. Add tracks to order the poses or specify fixed lens transforms once per rig. Ports and artifacts can describe the file format with `mediaType`, its meaning with `contentType` and collection members with `memberMediaTypes`.
 - [Compute](../proto/spheredim/compute/v1) describes commands, environments and attempts. The CLI runs one explicitly selected node at a time. Use `graph@revision/node` to disambiguate a name. A downstream node can consume an earlier result by port. After multiple successful runs, pin an artifact in the graph to choose between them.
 - [Viewer](../proto/spheredim/viewer/v1) defines layouts, optional panels and scene layers. The default workspace offers Graph and Activity. Nodes can add several views or none. Pin a panel to a checkpoint or let it follow the selection. Link the `modelCamera` channel on two model panels that use the same camera asset to keep a shared track position and heading.
-- [Browser components](../addons/viewer/src/index.ts) expose the project client, renderer, panel registry and message channels. Register an implementation by its versioned protobuf type. A custom interface can also replace the whole workspace.
+- [Browser components](../cmd/spheredim-viewer/src/index.ts) expose the project client, renderer, panel registry and message channels. Register an implementation by its versioned protobuf type. A custom interface can also replace the whole workspace.
 - `spheredim add-asset PROJECT FILE --media-type application/json` imports an independent file and prints its content ID. `spheredim add-workspace PROJECT layout.proto.json` appends a workspace revision. The last published workspace opens by default.
 
 The Go tools use the pure-Go SQLite driver and build with `CGO_ENABLED=0`. The project directory stores a SQLite manifest and attempt receipts as binary protobuf. Portable definitions use `*.proto.json`. A leading slash in an Any type URL is sufficient here. The suffix after the last slash identifies the message. Register the descriptor before importing new typed JSON. The binary store preserves unknown fields and extensions.
@@ -119,9 +121,9 @@ A blocker stops the batch before deletion. Applying a plan rechecks references a
 
 ## Add a viewer
 
-The workspace controls permanent tabs. Opening a port creates a local preview and leaves the workspace untouched. [registerPreview](../addons/viewer/src/panels/previewRegistry.ts) maps a content type or transport MIME type to a preview. A factory receives the port name and can return a registered panel. Unknown formats still show the artifact location and an explicit download link.
+The workspace controls permanent tabs. Opening a port creates a local preview and leaves the workspace untouched. [registerPreview](../cmd/spheredim-viewer/src/panels/previewRegistry.ts) maps a content type or transport MIME type to a preview. A factory receives the port name and can return a registered panel. Unknown formats still show the artifact location and an explicit download link.
 
-Enable the `web` plugin to embed a custom interface in the workspace. Use a [ViewerNode](../proto/spheredim/project/v1/graph.proto) when a view combines inputs. For example, mount the [metrics viewer](../addons/viewer/interfaces/metrics) with `--viewer metrics=addons/viewer/interfaces/metrics` and add this node to a graph where `initial` and `refined` each publish a `metrics` port. The two runs must use the same evaluation images in the same order for the chart to be meaningful.
+Enable the `web` plugin to embed a custom interface in the workspace. Use a [ViewerNode](../proto/spheredim/project/v1/graph.proto) when a view combines inputs. For example, mount the [metrics viewer](../cmd/spheredim-viewer/interfaces/metrics) with `--viewer metrics=cmd/spheredim-viewer/interfaces/metrics` and add this node to a graph where `initial` and `refined` each publish a `metrics` port. The two runs must use the same evaluation images in the same order for the chart to be meaningful.
 
 ```json
 {
@@ -149,11 +151,13 @@ Use a [USD stage](techniques/03-usd-scenes.md) to compare a Blender USDZ, splats
 
 Run trusted commands only. The native worker inherits its host's permissions. Each attempt has `inputs/`, `scratch/`, `outputs/` and `run.log`. Published files stay in `outputs/`. Copy the complete project when moving it. The separate `spheredim-worker` accepts one resolved job over stdin. The local CLI runs the same worker code directly. Dispatch across machines and environment provisioning are still external.
 
-Use `spheredim serve path/to/project --also path/to/second` to switch projects in the header. Repeat `--also` for more projects. Each project needs a distinct ID. The first project keeps the root URL. `/api/projects` lists the available projects and `/projects/<id>/` opens one directly. It supports byte ranges for large artifacts and log tails. The default listener is loopback. Anyone who can reach the listener can read the selected projects’ inputs, outputs, artifact locations and logs.
+For development, `go run build.go web` builds the browser interface in `cmd/spheredim-viewer/dist`. From the v2 root, `spheredim serve PROJECT` reads that directory. Run the full build again to embed interface changes in the standalone launcher. Both commands accept `--web` to use a trusted directory or ZIP instead.
+
+Use `spheredim-viewer path/to/project --also path/to/second` to switch projects in the header. Repeat `--also` for more projects. Each project needs a distinct ID. The first project keeps the root URL. `/api/projects` lists the available projects and `/projects/<id>/` opens one directly. It supports byte ranges for large artifacts and log tails. The default listener is loopback. Anyone who can reach the listener can read the selected projects’ inputs, outputs, artifact locations and logs.
 
 ```sh
 go run build.go bundle field
-.local/bin/spheredim serve .local/demo --web .local/viewers/field.zip
+.local/bin/spheredim-viewer .local/demo --web .local/viewers/field.zip
 ```
 
-To keep the main explorer and mount the [field interface](../addons/viewer/interfaces/field) alongside it, use `--viewer field=.local/viewers/field.zip` instead of `--web`. Open `/viewers/field/` or enable the `web` plugin and reference the module from a ViewerPanel.
+To keep the main explorer and mount the [field interface](../cmd/spheredim-viewer/interfaces/field) alongside it, use `--viewer field=.local/viewers/field.zip` instead of `--web`. Open `/viewers/field/` or enable the `web` plugin and reference the module from a ViewerPanel.

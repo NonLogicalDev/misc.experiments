@@ -39,9 +39,9 @@ This example shows a house reconstructed from three scans. Each direct result un
 Use relationships to discover the paths. Names assigned to imported objects and shared cameras may change across exports. A track has its own ID, title and ordered references to samples. Several tracks can use the same pose, or revisit it. Each sample can retain the source photo, timestamp, camera intrinsics and rig information. The camera table returned by `sceneCameras` is in world space.
 
 ```ts
-import { projectSource } from "./addons/viewer/src";
-import { bindStage, composeScene, sceneCameras, worldMatrix, register as registerScene } from "./addons/viewer/plugins/scene";
-import { readStage, register as registerUsd } from "./addons/viewer/plugins/usd";
+import { projectSource } from "./cmd/spheredim-viewer/src";
+import { bindStage, composeScene, sceneCameras, worldMatrix, register as registerScene } from "./cmd/spheredim-viewer/plugins/scene";
+import { readStage, register as registerUsd } from "./cmd/spheredim-viewer/plugins/usd";
 
 // Standalone entry point. The workspace registers selected plugins automatically.
 registerScene();
@@ -64,10 +64,10 @@ For another backend, supply `read(artifactId, signal)` returning bytes, with opt
 ## Author a stage
 
 1. Export the model with embedded textures and a USD Preview Surface material. Bake procedural base colors to UV maps. Check the exported model's world bounds, axis and units against the evaluated Blender geometry. A matching bounding box alone cannot detect bad normals or missing textures.
-2. Use `writeStage` from `addons/viewer/plugins/usd/usdStage.ts` to write a UTF-8 USDA asset with content type `model/vnd.usda`. Each primitive has a stable ID, a display title and a data port. For example, these two layers share a camera table.
+2. Use `writeStage` from `cmd/spheredim-viewer/plugins/usd/usdStage.ts` to write a UTF-8 USDA asset with content type `model/vnd.usda`. Each primitive has a stable ID, a display title and a data port. For example, these two layers share a camera table.
 
 ```ts
-import { identity, writeStage } from "./addons/viewer/plugins/usd/usdStage";
+import { identity, writeStage } from "./cmd/spheredim-viewer/plugins/usd/usdStage";
 
 const layout = writeStage([
   { id: "house", title: "Blender", format: "usdz", port: "model",
@@ -90,4 +90,4 @@ Standard USD tools can inspect the Xforms and metadata in the layout. SphereDim 
 
 ## Verification
 
-Run `bun test tests/usd-stage.test.ts` from `addons/viewer/`. With OpenUSD tools installed the tests also check a round trip through `usdcat`. For a package, run `usdchecker --arkit model.usdz` and inspect it in the actual target viewer. In particular, verify flat-shaded surfaces, texture boundaries and overlaid camera positions.
+Run `bun test tests/usd-stage.test.ts` from `cmd/spheredim-viewer/`. With OpenUSD tools installed the tests also check a round trip through `usdcat`. For a package, run `usdchecker --arkit model.usdz` and inspect it in the actual target viewer. In particular, verify flat-shaded surfaces, texture boundaries and overlaid camera positions.

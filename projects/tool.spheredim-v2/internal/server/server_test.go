@@ -136,7 +136,7 @@ func TestLocationFollowsLocalProject(t *testing.T) {
 	if err := project.Init("../../examples/walk", root); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := HandlerForMachine(root, "", "worker.test")
+	handler, err := HandlerForMachine(root, nil, "worker.test")
 	if err != nil {
 		t.Fatal(err)
 	}

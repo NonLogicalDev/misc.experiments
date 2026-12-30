@@ -17,12 +17,20 @@ import (
 // Handler serves the latest published state without reopening the viewer.
 // The project package resolves artifact IDs. Named viewers live under /viewers/.
 func Handler(root, web string, viewers ...string) (http.Handler, error) {
-	return HandlerForMachine(root, web, "", viewers...)
+	var viewer http.Handler
+	if web != "" {
+		var err error
+		viewer, err = viewerFiles(web)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return HandlerForMachine(root, viewer, "", viewers...)
 }
 
 // HandlerForMachine lets the operator advertise a reachable machine name even
 // when the server is reached through localhost or a forwarding proxy.
-func HandlerForMachine(root, web, machine string, viewers ...string) (http.Handler, error) {
+func HandlerForMachine(root string, viewer http.Handler, machine string, viewers ...string) (http.Handler, error) {
 	if machine == "" {
 		var err error
 		machine, err = os.Hostname()
@@ -68,11 +76,7 @@ func HandlerForMachine(root, web, machine string, viewers ...string) (http.Handl
 	if err := mountViewers(mux, viewers); err != nil {
 		return nil, err
 	}
-	if web != "" {
-		viewer, err := viewerFiles(web)
-		if err != nil {
-			return nil, err
-		}
+	if viewer != nil {
 		mux.Handle("GET /", viewer)
 	}
 	return mux, nil

@@ -46,11 +46,11 @@ You can [choose other plugins](docs/reference.md#build-options) as your project 
 
 ### Open the scene
 
-Use a new directory for the demo. The server runs until you stop it with Ctrl+C.
+Use a new directory for the demo. The Go launcher includes the browser interface. It serves the project locally until you stop it with Ctrl+C.
 
 ```sh
 .local/bin/spheredim init examples/walk .local/demo
-.local/bin/spheredim serve .local/demo
+.local/bin/spheredim-viewer .local/demo
 ```
 
 Open [SphereDim](http://127.0.0.1:5189/) in your browser. In **Graph**, select **Points** under **Input scene**. Drag to orbit the knot. Choose **Follow track** and step through the camera positions.
@@ -65,7 +65,7 @@ Stop the server, then run the following commands. Only run project definitions y
 .local/bin/spheredim add-graph .local/demo examples/track.proto.json
 .local/bin/spheredim plan .local/demo measure
 .local/bin/spheredim run .local/demo measure
-.local/bin/spheredim serve .local/demo
+.local/bin/spheredim-viewer .local/demo
 ```
 
 Refresh the browser. In **Graph**, open **Track report** under **Measure camera track**. The camera traveled about 23.44 scene units over 81 samples. The distance between its first and last positions is zero, so the track forms a closed loop.
