@@ -28,6 +28,7 @@ extension Video: MovieReader {
 
 actor LRV: MovieReader {
     nonisolated let duration: Double
+    nonisolated let frameRate: Double
     nonisolated let dual: Bool
     private let asset: AVURLAsset
     private let track: AVAssetTrack
@@ -38,7 +39,7 @@ actor LRV: MovieReader {
 
     init(url: URL) async throws {
         var options: [String: Any] = [:]
-        if #available(macOS 14, *) { options[AVURLAssetOverrideMIMETypeKey] = "video/mp4" }
+        if #available(macOS 14, iOS 17, *) { options[AVURLAssetOverrideMIMETypeKey] = "video/mp4" }
         let asset = AVURLAsset(url: url, options: options)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let length = try await asset.load(.duration)
@@ -48,7 +49,8 @@ actor LRV: MovieReader {
         self.asset = asset
         self.track = track
         duration = length.seconds
-        let size = try await track.load(.naturalSize)
+        let (size, rate) = try await track.load(.naturalSize, .nominalFrameRate)
+        frameRate = rate > 0 && rate.isFinite ? Double(rate) : 30
         dual = size == CGSize(width: 1664, height: 832)
         transform = try await track.load(.preferredTransform)
     }

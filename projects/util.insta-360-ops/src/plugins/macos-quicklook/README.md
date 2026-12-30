@@ -79,28 +79,28 @@ and supported playback, directional controls and seeking on an actual X5 clip.
 | Folder | Contents |
 | --- | --- |
 | [host](host/) | App that registers the two Finder extensions. |
-| [preview](preview/) | Interactive preview controller and LRV reader. |
-| [thumbnail](thumbnail/) | Finder thumbnail provider. |
-| [shared](shared/) | Poster decoder, sandbox entitlements and the video and Metal code also used by Viewer. |
-| [bridge](bridge/) | Rust library and its C header. Swift extensions link the static library. Viewer links the Rust crate. |
+| [preview](preview/) | Interactive preview controller and Mac playback controls. |
+| [thumbnail](thumbnail/) | Finder thumbnail extension declaration. |
+| [shared](shared/) | Sandbox entitlements for the Mac host and extensions. |
+| [Apple core](../../core/apple/) | Shared poster decoder, thumbnail provider, video readers, Metal renderer and Rust bridge. |
 | [tests](tests/) | Standalone Swift checks for poster, photo, video and LRV. |
 
 Each bundle keeps its own `Info.plist` beside its Swift entry point.
 
 ## Implementation
 
-[Poster.swift](shared/Poster.swift) seeks directly to record 2. It assumes full-range BT.601 for the NV12 poster.
+[Poster.swift](../../core/apple/Poster.swift) seeks directly to record 2. It assumes full-range BT.601 for the NV12 poster.
 [PreviewProvider.swift](preview/PreviewProvider.swift) presents a view-based Quick Look controller and uses a monotonic clock.
-[Video.swift](shared/Video.swift) reads both lens tracks with AVAssetReader and checks that timestamps agree. Metal samples
+[Video.swift](../../core/apple/Video.swift) reads both lens tracks with AVAssetReader and checks that timestamps agree. Metal samples
 the original full-resolution luma and chroma planes directly. Playback needs no temporary files or FFmpeg subprocess.
 
-[LRV.swift](preview/LRV.swift) reads one H.264 track. On the sample card, 44 single-lens clips contained 1280×720 or
+[LRV.swift](../../core/apple/LRV.swift) reads one H.264 track. On the sample card, 44 single-lens clips contained 1280×720 or
 720×1280 frames. After applying the track transform, 32 were landscape and 12 were portrait. The other 11 clips
 contained two 832×832 lenses side by side. Their right half matches the first INSV track. The reader restores
 track order before handing the pair to the existing 360° renderer.
 
-The [Rust bridge](bridge/lib.rs) loads the same calibration, exposure timestamps and motion estimate as the CLI.
-[Viewport.swift](shared/Viewport.swift) projects each display pixel through the selected view and the camera rotation.
+The [Rust bridge](../../core/apple/bridge/lib.rs) loads the same calibration, exposure timestamps and motion estimate as the CLI.
+[Viewport.swift](../../core/apple/Viewport.swift) projects each display pixel through the selected view and the camera rotation.
 It samples both lenses near the seam. It retains the last frame so navigation works while paused.
 
 For INSP, ImageIO decodes the original JPEG once in the background. The front lens is on the right side of that
@@ -108,7 +108,7 @@ image. Metal samples the calibrated lens pair for each displayed pixel, includin
 maps page-aligned RGBX pixels directly into a texture and falls back to a copy for other alignments. The original
 texture takes about 270 MiB. ImageIO can use additional memory during decoding.
 
-[ThumbnailProvider.swift](thumbnail/ThumbnailProvider.swift) scales the embedded poster into the requested thumbnail rectangle.
+[ThumbnailProvider.swift](../../core/apple/ThumbnailProvider.swift) scales the embedded poster into the requested thumbnail rectangle.
 A 256-point system request at 2× scale returned a 512×256 thumbnail for all 38 originals. All 55 proxies returned
 a thumbnail with a 512-pixel long edge and the same aspect ratio as the camera poster.
 

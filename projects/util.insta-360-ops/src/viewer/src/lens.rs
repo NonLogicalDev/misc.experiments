@@ -218,6 +218,16 @@ impl Lens {
         self.warp.position() + self.offset
     }
 
+    pub fn adjacent(self, step: i32) -> Option<Warp> {
+        let position = self.position();
+        let index = if step > 0 {
+            position.floor()
+        } else {
+            position.ceil()
+        } as i32;
+        Warp::SLIDER.get((index + step) as usize).copied()
+    }
+
     pub fn set_position(&mut self, value: f32) {
         if !value.is_finite() {
             return;
@@ -249,6 +259,15 @@ impl Lens {
     fn ball_weight(self) -> f32 {
         let t = (self.position() - 4.).clamp(0., 1.);
         t * t * (3. - 2. * t)
+    }
+
+    pub fn controller_stop(mut self, snap: bool) -> Self {
+        let p = self.position();
+        // Snap only on release so small per-frame deltas can leave a preset.
+        if p > 4. || (snap && (p - p.round()).abs() <= 0.09) {
+            self.set_position(p.round());
+        }
+        self
     }
 
     pub fn settled(mut self) -> Self {
@@ -292,6 +311,36 @@ impl Lens {
         })
     }
 
+    /// Source samples per display pixel at the center, before export limits.
+    pub fn center_detail(&self, span: f32, source_width: u32) -> f64 {
+        let [a, b] = self.scales();
+        let angular_span = lerp(a, b, Segment::new(self.position()).t);
+        f64::from(source_width) * f64::from(angular_span)
+            / (std::f64::consts::TAU * f64::from(span))
+    }
+
+    /// Blends interpolate the two lens scales at a shared relative zoom. Invert
+    /// that same monotone mapping so intermediate slider positions work too.
+    pub fn native_fov(&self, span: f32, source_width: u32) -> (f32, &'static str) {
+        let (_, mut lo, mut hi) = Segment::new(self.position()).bounds();
+        let detail = |fov| Self { fov, ..*self }.center_detail(span, source_width);
+        if detail(lo) > 1. {
+            return (lo, "<");
+        }
+        if detail(hi) < 1. {
+            return (hi, ">");
+        }
+        for _ in 0..20 {
+            let mid = (lo + hi) * 0.5;
+            if detail(mid) < 1. {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        (hi, "")
+    }
+
     /// Match angular sampling at the optical center, independent of the display's
     /// pixel density. Extreme polar views can compress a whole sphere into a few
     /// pixels. Stop at the source pixel count and the renderer's dimension limit.
@@ -302,12 +351,10 @@ impl Lens {
             let half = (source * 0.5 * f64::from(crop)).round().clamp(1., 8192.) as u32;
             return (2 * half, half);
         }
-        let segment = Segment::new(self.position());
-        let [a, b] = self.scales();
-        let angular_span = f64::from(lerp(a, b, segment.t));
-        let span = f64::from(self.span(w as f32, h as f32));
+        let span = self.span(w as f32, h as f32);
         let (w, h) = (f64::from(w), f64::from(h));
-        let scale = (source * angular_span / (std::f64::consts::TAU * span))
+        let scale = self
+            .center_detail(span, source_width)
             .min(source / (2. * w * h).sqrt())
             .min(16384. / w.max(h));
         let size = |edge: f64| (edge * scale).round().max(1.) as u32;
@@ -331,6 +378,10 @@ impl Lens {
         self.adjustments = None;
         self.yaw = (self.yaw + horizontal + PI).rem_euclid(TAU) - PI;
         self.pitch = (self.pitch + vertical).clamp(-FRAC_PI_2, FRAC_PI_2);
+    }
+
+    pub fn roll_by(&mut self, radians: f32) {
+        self.roll = (self.roll + radians + PI).rem_euclid(TAU) - PI;
     }
 
     pub fn turn_screen(&mut self, dx: f32, dy: f32) {
@@ -520,6 +571,54 @@ mod tests {
         let (sy, cy) = lens.yaw.sin_cos();
         let z = f * cp - u * sp;
         [r * cy + z * sy, u * cp + f * sp, z * cy - r * sy].map(|v| v / r.hypot(u).hypot(f))
+    }
+
+    #[test]
+    fn roll_wraps_without_moving_the_aim_or_zoom() {
+        let mut lens = Lens::default();
+        lens.rotate(0.4, -0.3);
+        let aim = (lens.yaw, lens.pitch, lens.fov);
+        lens.roll_by(PI + 0.125);
+        assert!((lens.roll + PI - 0.125).abs() < 1e-6);
+        assert_eq!(aim, (lens.yaw, lens.pitch, lens.fov));
+    }
+
+    #[test]
+    fn stick_can_leave_a_preset_and_settles_only_on_release() {
+        let mut lens = Lens::default();
+        for _ in 0..52 {
+            lens.set_position(lens.position() + 0.02);
+        }
+        assert!((lens.controller_stop(false).position() - 1.04).abs() < 1e-5);
+        assert_eq!(lens.controller_stop(true).position(), 1.);
+        lens.set_position(2.4);
+        assert_eq!(lens.controller_stop(true).position(), 2.4);
+        for p in [4.2_f32, 4.7] {
+            lens.set_position(p);
+            assert_eq!(lens.controller_stop(false).position(), p.round());
+        }
+    }
+
+    #[test]
+    fn controller_steps_follow_slider_order_and_stop_at_the_ends() {
+        let mut lens = Lens::default();
+        assert_eq!(lens.adjacent(-1), None);
+        for next in [
+            Warp::Dewarp,
+            Warp::MegaView,
+            Warp::UltraWide,
+            Warp::TinyPlanet,
+            Warp::CrystalBall,
+        ] {
+            assert_eq!(lens.adjacent(1), Some(next));
+            let previous = lens.warp;
+            lens.set_warp(next);
+            assert_eq!(lens.adjacent(-1), Some(previous));
+        }
+        assert_eq!(lens.adjacent(1), None);
+        lens.set_position(2.7);
+        assert_eq!(lens.adjacent(-1), Some(Warp::MegaView));
+        assert_eq!(lens.adjacent(1), Some(Warp::UltraWide));
     }
 
     #[test]
@@ -770,6 +869,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn native_zoom_inverts_the_center_scale_including_blends() {
+        for i in 0..=20 {
+            let mut lens = Lens::default();
+            lens.set_position(i as f32 / 4.);
+            let span = lens.span(2800., 1900.);
+            let (fov, bound) = lens.native_fov(span, 6000);
+            lens.fov = fov;
+            let detail = lens.center_detail(span, 6000);
+            match bound {
+                "" => assert!((detail - 1.).abs() < 0.00001),
+                "<" => assert!(detail > 1.),
+                ">" => assert!(detail < 1.),
+                _ => unreachable!(),
+            }
+        }
+        let lens = Lens::default();
+        assert_eq!(lens.native_fov(300., 11904).1, "<");
+        assert_eq!(lens.native_fov(4000., 2048).1, ">");
+        let angle = |w| lens.native_fov(w, 11904).0.to_degrees();
+        assert!((angle(3789.) - 90.).abs() < 0.02);
+        assert!(angle(2200.) > angle(1100.));
     }
 
     #[test]

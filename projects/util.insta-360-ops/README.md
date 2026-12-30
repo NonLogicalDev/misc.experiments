@@ -5,6 +5,8 @@ A fast, simple, reliable way to explore 360° photos and videos directly from yo
 
 - **[Viewer for macOS](src/viewer/README.md)** — Look around while a video plays, pause to frame a shot, adjust
   light and color, then save a JPEG or export the full sphere.
+- **[Viewer for iPhone and iPad](src/viewer/ios/README.md)** — Browse an SD card or open media from Files.
+  Pan and zoom in the app or use the bundled Quick Look preview and thumbnail extensions.
 - **[Finder integrations](src/plugins/macos-quicklook/README.md)** — Browse thumbnails for INSP, INSV and LRV files.
   Press **Space** to pan, zoom and scrub through a clip in Quick Look.
 - **[Cross-platform batch CLI](docs/CLI.md)** — Stitch a folder of recordings into 360° JPEGs and MP4s, extract

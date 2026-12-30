@@ -26,8 +26,8 @@ pub enum Panel {
     Lens,
     Export,
 }
-struct Tip(&'static str);
-impl Render for Tip {
+struct Tip<T>(T);
+impl<T: Into<gpui::SharedString> + Clone + 'static> Render for Tip<T> {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .rounded_md()
@@ -37,7 +37,7 @@ impl Render for Tip {
             .px_2()
             .py_1()
             .shadow_md()
-            .child(self.0)
+            .child(Into::<gpui::SharedString>::into(self.0.clone()))
     }
 }
 
@@ -327,6 +327,11 @@ impl Viewer {
             move |_, _, window, _| {
                 let drag = move |x: gpui::Pixels, end: bool, cx: &mut gpui::App| {
                     let Some(view) = view.upgrade() else { return };
+                    if view.read(cx).scrubbing.is_some() {
+                        cx.stop_propagation();
+                        view.update(cx, |this, cx| this.scrub_to(x.into(), end, cx));
+                        return;
+                    }
                     if let Some(track) = view.read(cx).adjust.drag {
                         cx.stop_propagation();
                         view.update(cx, |this, cx| {
@@ -698,7 +703,7 @@ impl Viewer {
                     (Orientation::Full, false) => ("globe", "Look Around · Full Lock"),
                     (Orientation::Full, true) => ("pano", "Panorama · Full Lock"),
                 };
-                ("orientation", glyph, title, "Camera settings  ·  V")
+                ("orientation", glyph, title, "Camera settings  ·  ⇧V")
             }
             Panel::Lens => {
                 let name = if self.view.overview {
@@ -767,12 +772,15 @@ impl Viewer {
             })
     }
 
-    fn toolbar(&self, width: f32, cx: &mut Context<Self>) -> Div {
-        let pos = self.browser.read(cx).position();
+    fn toolbar(&self, width: f32, scale: f32, cx: &mut Context<Self>) -> Div {
+        let browser = self.browser.read(cx);
+        let pos = browser.position();
+        let prev = browser.neighbor(-1).is_some();
+        let next = browser.neighbor(1).is_some();
         let active = self.path.is_some();
         // Reserve the projection controls in Raw mode, keeping the orientation
         // dropdown fixed when switching back and forth between camera views.
-        let space = width - 34. + if self.has_lenses() { 0. } else { 120. };
+        let space = width - 82. + if self.has_lenses() { 0. } else { 120. };
         let slider = active && !self.flat && space >= 960.;
         let track = (270. + (space - 960.) * 0.4).clamp(270., 390.);
         let available = space - if slider { track } else { 0. };
@@ -813,12 +821,8 @@ impl Viewer {
             .border_color(rgb(0x101216))
             .when(active, |el| {
                 el.child(
-                    tool("sidebar.left", "Thumbnails  ·  B", self.sidebar).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.sidebar = !this.sidebar;
-                            cx.notify();
-                        },
-                    )),
+                    tool("sidebar.left", "Thumbnails  ·  V", self.sidebar)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_filmstrip(cx))),
                 )
             })
             .child(
@@ -829,15 +833,19 @@ impl Viewer {
                 el.when(available >= 710., |el| el.child(divider()))
                     .child(
                         tool("chevron.left", "Previous file  ·  [", false)
-                            .opacity(if current > 1 { 1. } else { 0.35 })
+                            .opacity(if prev { 1. } else { 0.35 })
                             .on_click(cx.listener(|this, _, _, cx| this.browse(-1, cx))),
                     )
                     .when(available >= 990., |el| {
-                        el.child(label(format!("{current} of {total}")))
+                        el.child(label(if current == 0 {
+                            format!("{total} files")
+                        } else {
+                            format!("{current} of {total}")
+                        }))
                     })
                     .child(
                         tool("chevron.right", "Next file  ·  ]", false)
-                            .opacity(if current < total { 1. } else { 0.35 })
+                            .opacity(if next { 1. } else { 0.35 })
                             .on_click(cx.listener(|this, _, _, cx| this.browse(1, cx))),
                     )
             })
@@ -871,28 +879,51 @@ impl Viewer {
                     tool("minus.magnifyingglass", "Zoom out  ·  −", false)
                         .on_click(cx.listener(|this, _, _, cx| this.zoom(1.15, cx))),
                 )
-                .child(
-                    row()
+                .child({
+                    let detail = self.detail_zoom(scale);
+                    let enlarged = detail.as_ref().is_some_and(|d| d.percent > 100);
+                    let readout = match detail.as_ref() {
+                        Some(d) if self.planar() => format!("{}%", d.percent),
+                        Some(d) => {
+                            format!("{:.0}° · {}%", self.view.lens.fov.to_degrees(), d.percent)
+                        }
+                        None => "—".to_owned(),
+                    };
+                    div()
                         .id("fov")
                         .cursor_pointer()
-                        .w(px(44.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
                         .justify_center()
-                        .text_color(rgb(MUTED))
-                        .tooltip(|_, cx| cx.new(|_| Tip("Reset view  ·  R")).into())
-                        .child(if self.planar() {
-                            format!("{:.0}%", 100. / self.view.crop.span)
-                        } else {
-                            format!("{:.0}°", self.view.lens.fov.to_degrees())
+                        .w(px(92.))
+                        .h(px(30.))
+                        .rounded(px(5.))
+                        .hover(|s| s.bg(rgb(0x353b45)))
+                        .text_color(rgb(if enlarged { 0xffbf75 } else { FG }))
+                        .tooltip(move |_, cx| {
+                            let tip = match detail.as_ref() {
+                                None => "Reset view  ·  R".to_owned(),
+                                Some(d) if d.limited => {
+                                    format!("{}  ·  Click for closest fit", d.target)
+                                }
+                                Some(d) => format!("{}  ·  Click to match center detail", d.target),
+                            };
+                            cx.new(|_| Tip(tip)).into()
                         })
-                        .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
-                )
+                        .text_size(px(12.))
+                        .child(readout)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.match_detail(window.scale_factor(), cx);
+                        }))
+                })
                 .child(
                     tool("plus.magnifyingglass", "Zoom in  ·  +", false)
                         .on_click(cx.listener(|this, _, _, cx| this.zoom(1. / 1.15, cx))),
                 )
                 .when(available >= 744., |el| {
                     el.child(
-                        tool("scope", "Reset view  ·  R", false)
+                        tool("scope", "Reset view  ·  R     Reset at 100%  ·  R R", false)
                             .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
                     )
                 })
@@ -942,7 +973,7 @@ impl Viewer {
 
     fn playback(&self, width: f32, cx: &mut Context<Self>) -> Div {
         let duration = self.duration.unwrap_or(0.);
-        let current = self.scrubbing.unwrap_or(self.seconds);
+        let current = self.jog.as_ref().map(|j| j.target).unwrap_or(self.seconds);
         let progress = if duration > 0. {
             (current / duration).clamp(0., 1.) as f32
         } else {
@@ -950,10 +981,33 @@ impl Viewer {
         };
         let left = 184.;
         let length = (width - left - 86.).max(50.);
-        let fraction = move |x: gpui::Pixels| {
-            duration * f64::from(((f32::from(x) - left) / length).clamp(0., 1.))
-        };
-        let (glyph, tip) = if self.playing {
+        let start = cx.listener(move |this, &(x, origin, width): &(f32, f32, f32), _, cx| {
+            if duration > 0. && width > 0. {
+                this.scrubbing = Some((origin, width));
+                this.scrub_to(x, false, cx);
+                cx.stop_propagation();
+            }
+        });
+        let input = gpui::canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |bounds, hitbox, window, _| {
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                    if phase.bubble() && e.button == MouseButton::Left && hitbox.is_hovered(window)
+                    {
+                        start(
+                            &(
+                                e.position.x.into(),
+                                bounds.origin.x.into(),
+                                bounds.size.width.into(),
+                            ),
+                            window,
+                            cx,
+                        );
+                    }
+                });
+            },
+        );
+        let (glyph, tip) = if self.jog.as_ref().map_or(self.playing, |j| j.resume) {
             ("pause.fill", "Pause  ·  Space")
         } else if self.ended {
             ("arrow.counterclockwise", "Replay  ·  Space")
@@ -1018,37 +1072,7 @@ impl Viewer {
                             .rounded_full()
                             .bg(rgb(0xf4f6fb)),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            if duration > 0. {
-                                this.scrubbing = Some(fraction(e.position.x));
-                                cx.notify();
-                            }
-                        }),
-                    )
-                    .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                        if this.scrubbing.is_some() {
-                            this.scrubbing = Some(fraction(e.position.x));
-                            cx.notify();
-                        }
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(move |this, e: &MouseUpEvent, _, cx| {
-                            if this.scrubbing.take().is_some() {
-                                this.load(fraction(e.position.x), this.playing, cx);
-                            }
-                        }),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(move |this, e: &MouseUpEvent, _, cx| {
-                            if this.scrubbing.take().is_some() {
-                                this.load(fraction(e.position.x), this.playing, cx);
-                            }
-                        }),
-                    ),
+                    .child(input.absolute().size_full()),
             )
             .child(
                 label(clock(duration))
@@ -1151,6 +1175,7 @@ impl Viewer {
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.advance_transition(window);
+        self.preview_timeline(window, cx);
         let width = f32::from(window.viewport_size().width);
         let left = if self.show_browser(window) { 196. } else { 0. };
         let inspector = self.metadata.visible && !self.clean && self.path.is_some();
@@ -1266,7 +1291,7 @@ impl Render for Viewer {
                         .items_center()
                         .gap_3()
                         .child(icon("pano", 48., ACCENT))
-                        .child(div().text_xl().child("Open a 360° photo or video"))
+                        .child(div().text_xl().child("Open a photo or video"))
                         .child(label("Drop a file here or choose one from your Mac."))
                         .child(
                             row()
@@ -1311,6 +1336,39 @@ impl Render for Viewer {
                     )
                 },
             );
+        let canvas = if let Some(path) = &self.scan_target {
+            let browser = self.browser.read(cx);
+            let preview = browser.preview();
+            let (position, count) = browser.position().unwrap_or_default();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            div()
+                .w(px(w))
+                .h(px(h))
+                .flex_none()
+                .relative()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when_some(preview, |el, image| {
+                    el.child(img(image).size_full().object_fit(gpui::ObjectFit::Contain))
+                })
+                .when(!self.clean, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .bottom(px(14.))
+                            .max_w(px((w - 24.).max(1.)))
+                            .truncate()
+                            .rounded_md()
+                            .bg(rgba(0x10141cde))
+                            .px_3()
+                            .py_2()
+                            .child(format!("{position} / {count}   ·   {name}")),
+                    )
+                })
+        } else {
+            canvas
+        };
         div()
             .relative()
             .size_full()
@@ -1326,11 +1384,7 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &Export, _, cx| this.panel(cx, Panel::Export)))
             .on_action(cx.listener(|this, _: &Adjust, _, cx| this.toggle_adjustments(cx)))
             .on_action(cx.listener(|this, _: &Inspector, _, cx| this.toggle_metadata(cx)))
-            .on_action(cx.listener(|this, _: &ToggleBrowser, _, cx| {
-                this.sidebar = !this.sidebar;
-                this.clean = false;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &ToggleBrowser, _, cx| this.toggle_filmstrip(cx)))
             .on_action(cx.listener(|this, _: &ResetView, _, cx| this.reset(cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(1. / 1.16, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(1.16, cx)))
@@ -1359,12 +1413,23 @@ impl Render for Viewer {
             .on_action(cx.listener(|_, _: &FullScreen, window, _| window.toggle_fullscreen()))
             .on_action(cx.listener(|_, _: &Close, window, _| window.remove_window()))
             .on_key_down(cx.listener(Self::key))
+            .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
+                if this
+                    .held_key
+                    .as_ref()
+                    .is_some_and(|(key, _)| *key == event.keystroke.key)
+                {
+                    this.end_browse(cx);
+                }
+            }))
             .on_drop(cx.listener(|this, files: &ExternalPaths, _, cx| {
                 if let Some(path) = files.paths().first() {
                     this.open(path.clone(), cx);
                 }
             }))
-            .when(!self.clean, |el| el.child(self.toolbar(width, cx)))
+            .when(!self.clean, |el| {
+                el.child(self.toolbar(width, window.scale_factor(), cx))
+            })
             .child(
                 row()
                     .gap_0()
@@ -1383,7 +1448,7 @@ impl Render for Viewer {
             .when(self.panel == Some(Panel::Export), |el| {
                 el.child(self.export_popover(cx))
             })
-            .when(!matches!(self.export, Status::Idle), |el| {
+            .when(!self.clean && !matches!(self.export, Status::Idle), |el| {
                 let message = match &self.export {
                     Status::Busy(m) | Status::Error(m) => m.clone(),
                     Status::Saved(_) => "Saved".into(),
@@ -1534,6 +1599,11 @@ pub fn menus(cx: &mut gpui::App) {
         },
     ]);
     sync_snap_menu(SNAP_DEFAULT);
+    unsafe extern "C" {
+        fn iv_install_settings();
+    }
+    // SAFETY: GPUI has installed the main menu on the AppKit thread.
+    unsafe { iv_install_settings() };
 }
 
 #[cfg(test)]

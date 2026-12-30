@@ -169,7 +169,7 @@ impl Drag {
                 if pos[0].hypot(pos[1]) < 8. {
                     return;
                 }
-                lens.roll = wrap(lens.roll + wrap(angle(pos) - angle(self.last)));
+                lens.roll_by(wrap(angle(pos) - angle(self.last)));
             }
             Action::Orbit(_) if shift => lens.rotate(dx * PI / 180., 0.),
             Action::Orbit(_) => lens.turn_screen(dx * PI / 180., -dy * PI / 180.),

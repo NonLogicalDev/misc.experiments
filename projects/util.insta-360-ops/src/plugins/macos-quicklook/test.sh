@@ -2,18 +2,19 @@
 set -euo pipefail
 plugin="$(cd "$(dirname "$0")" && pwd)"
 cd "$plugin/../../.."
+apple="$PWD/src/core/apple"
 out="$PWD/build/quicklook"
 mkdir -p "$out/swift-cache"
 xcrun swiftc -O -module-cache-path "$out/swift-cache" "$plugin"/preview/Controls.swift "$plugin"/tests/ControlsTests.swift -o "$out/ControlsTests"
 "$out/ControlsTests"
-xcrun swiftc -O -module-cache-path "$out/swift-cache" "$plugin"/shared/Poster.swift "$plugin"/tests/PosterTests.swift -o "$out/PosterTests"
+xcrun swiftc -O -module-cache-path "$out/swift-cache" "$apple"/Poster.swift "$plugin"/tests/PosterTests.swift -o "$out/PosterTests"
 "$out/PosterTests" "$@"
 
 build_video_test() {
     if [[ -n "${video_test_built:-}" ]]; then return; fi
     CARGO_HOME="${CARGO_HOME:-$PWD/build/cargo}" cargo build --locked --release -p insta360-quicklook
-    xcrun swiftc -O -module-cache-path "$out/swift-cache" -import-objc-header "$plugin"/bridge/x5.h \
-        "$plugin"/shared/Video.swift "$plugin"/tests/VideoTests.swift build/target/release/libinsta360_quicklook.a \
+    xcrun swiftc -O -module-cache-path "$out/swift-cache" -import-objc-header "$apple"/bridge/x5.h \
+        "$apple"/Video.swift "$plugin"/tests/VideoTests.swift build/target/release/libinsta360_quicklook.a \
         -Xlinker -dead_strip -o "$out/VideoTests"
     video_test_built=1
 }
@@ -41,8 +42,8 @@ for path in "$@"; do
     if [[ "$path" == *.[iI][nN][sS][pP] ]]; then
         if [[ -z "${photo_test_built:-}" ]]; then
             CARGO_HOME="${CARGO_HOME:-$PWD/build/cargo}" cargo build --locked --release -p insta360-quicklook
-            xcrun swiftc -O -module-cache-path "$out/swift-cache" -import-objc-header "$plugin"/bridge/x5.h \
-                "$plugin"/shared/{Poster,Video,Viewport}.swift "$plugin"/preview/{LRV,Controls,PreviewProvider}.swift \
+            xcrun swiftc -O -module-cache-path "$out/swift-cache" -import-objc-header "$apple"/bridge/x5.h \
+                "$apple"/{Poster,Video,Viewport}.swift "$apple"/{LRV,Camera}.swift "$plugin"/preview/{Controls,PreviewProvider}.swift \
                 "$plugin"/tests/PhotoTests.swift build/target/release/libinsta360_quicklook.a \
                 -Xlinker -dead_strip -o "$out/PhotoTests"
             photo_test_built=1
@@ -57,8 +58,8 @@ done
 
 if (( ${#proxies[@]} )); then
     CARGO_HOME="${CARGO_HOME:-$PWD/build/cargo}" cargo build --locked --release -p insta360-quicklook
-    xcrun swiftc -O -module-cache-path "$out/swift-cache" -import-objc-header "$plugin"/bridge/x5.h \
-        "$plugin"/shared/{Poster,Video}.swift "$plugin"/preview/LRV.swift "$plugin"/tests/LRVTests.swift build/target/release/libinsta360_quicklook.a \
+    xcrun swiftc -O -module-cache-path "$out/swift-cache" -import-objc-header "$apple"/bridge/x5.h \
+        "$apple"/{Poster,Video}.swift "$apple"/LRV.swift "$plugin"/tests/LRVTests.swift build/target/release/libinsta360_quicklook.a \
         -Xlinker -dead_strip -o "$out/LRVTests"
     "$out/LRVTests" "${proxies[@]}"
 fi

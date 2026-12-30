@@ -50,17 +50,21 @@ struct Poster {
         throw invalid
     }
 
-    func image() throws -> CGImage {
-        var rgb = Data(count: width * height * 4)
+    func image(maxWidth: Int? = nil) throws -> CGImage {
+        let w = min(width, max(1, maxWidth ?? width))
+        let h = max(1, height * w / width)
+        var rgb = Data(count: w * h * 4)
         // Approximate full-range BT.601. Each 2×2 block shares one interleaved Cb/Cr pair.
         rgb.withUnsafeMutableBytes { (destination: UnsafeMutableRawBufferPointer) in
             nv12.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
-                for row in 0..<height {
+                for yOut in 0..<h {
+                    let row = yOut * height / h
                     let chroma = width * (height + row / 2)
-                    for col in 0..<width {
-                        let i = row * width + col
+                    for xOut in 0..<w {
+                        let col = xOut * width / w
+                        let i = yOut * w + xOut
                         let uv = chroma + (col & ~1)
-                        let y = Int(source[i]) * 256 + 128
+                        let y = Int(source[row * width + col]) * 256 + 128
                         let u = Int(source[uv]) - 128
                         let v = Int(source[uv + 1]) - 128
                         destination[i * 4] = UInt8(clamping: (y + 359 * v) >> 8)
@@ -73,7 +77,7 @@ struct Poster {
         }
         guard let data = CGDataProvider(data: rgb as CFData),
               let image = CGImage(
-                  width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                  width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
                   space: CGColorSpaceCreateDeviceRGB(),
                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                   provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent

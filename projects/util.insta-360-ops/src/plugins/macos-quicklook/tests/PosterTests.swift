@@ -40,7 +40,11 @@ struct PosterTests {
         data.append(contentsOf: "8db42d694ccc418790edff439fe026bf".utf8)
 
         try data.write(to: path)
-        let image = try Poster(url: path).image()
+        let poster = try Poster(url: path)
+        let image = try poster.image()
+        let small = try poster.image(maxWidth: 2)
+        let sampled = small.dataProvider!.data! as Data
+        precondition(small.width == 2 && small.height == 1 && sampled[0] == 0 && sampled[4] > 250)
         precondition(image.width == 4 && image.height == 2)
         let rgb = image.dataProvider!.data! as Data
         precondition(rgb.prefix(8) == Data([0, 0, 0, 255, 255, 255, 255, 255]))

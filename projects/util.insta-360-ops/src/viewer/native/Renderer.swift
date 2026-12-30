@@ -39,6 +39,7 @@ private final class Renderer {
     var size = (0, 0)
 
     var video: Video?
+    var timeline: Timeline?
     var rig: UnsafeMutableRawPointer?
     var calibration = [Float](repeating: 0, count: 23)
     var rotation = identity
@@ -74,6 +75,7 @@ private final class Renderer {
         flowReady = false
         textures = []
         source = nil
+        timeline = nil
         video = nil
         if let rig { x5_close(rig) }
         rig = nil
@@ -134,17 +136,34 @@ private final class Renderer {
         return clip.duration
     }
 
+    func preview(_ seconds: Double, speed: Double) throws -> (Double, Double) {
+        guard let video, let rig else { throw CocoaError(.fileReadUnknown) }
+        let cache = timeline ?? Timeline(video)
+        timeline = cache
+        let (pair, limit) = try Pending.wait {
+            let frame = try await cache.frame(at: seconds, speed: speed)
+            return (frame, await cache.speedLimit)
+        }
+        try install(pair, rig: rig)
+        return (pair.time, limit)
+    }
+
     func next(_ seconds: Double) throws -> Double? {
+        if seconds >= 0, let timeline { Task { await timeline.expireWhenIdle() } }
         guard let video, let rig, seconds.isFinite else { throw CocoaError(.fileReadUnknown) }
         let seek = seconds < 0 ? nil : seconds
         guard let pair = try Pending.wait({ try await video.nextPair(seek: seek) }) else { return nil }
+        try install(pair, rig: rig)
+        return pair.time
+    }
+
+    private func install(_ pair: LensPair, rig: UnsafeMutableRawPointer) throws {
         let mapped = try LensTextures(pair, cache: cache)
         source = mapped
         flowReady = false
         textures = mapped.textures
         matrix = mapped.matrix
         x5_rotation(rig, pair.time, &rotation)
-        return pair.time
     }
 
     private func surface(_ w: Int, _ h: Int) throws -> CVPixelBuffer {
@@ -280,6 +299,29 @@ public func openPhoto(_ handle: UnsafeMutableRawPointer, _ path: UnsafePointer<C
 @_cdecl("iv_open")
 public func openClip(_ handle: UnsafeMutableRawPointer, _ path: UnsafePointer<CChar>) -> Double {
     autoreleasepool { (try? renderer(handle).open(path)) ?? -1 }
+}
+
+@_cdecl("iv_prepare_jog")
+public func prepareJog(_ handle: UnsafeMutableRawPointer, _ time: Double) {
+    let renderer = renderer(handle)
+    guard let video = renderer.video else { return }
+    let timeline = renderer.timeline ?? Timeline(video)
+    renderer.timeline = timeline
+    Task { await timeline.prepare(at: time) }
+}
+
+@_cdecl("iv_frame_rate")
+public func frameRate(_ handle: UnsafeMutableRawPointer) -> Double { renderer(handle).video?.frameRate ?? 30 }
+
+@_cdecl("iv_preview")
+public func preview(_ handle: UnsafeMutableRawPointer, _ seek: Double, _ speed: Double,
+                    _ time: UnsafeMutablePointer<Double>, _ limit: UnsafeMutablePointer<Double>) -> Int32 {
+    autoreleasepool {
+        guard let (pts, rate) = try? renderer(handle).preview(seek, speed: speed) else { return -1 }
+        time.pointee = pts
+        limit.pointee = rate
+        return 1
+    }
 }
 
 @_cdecl("iv_next")

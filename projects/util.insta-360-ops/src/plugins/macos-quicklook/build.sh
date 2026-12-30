@@ -2,6 +2,7 @@
 set -euo pipefail
 plugin="$(cd "$(dirname "$0")" && pwd)"
 cd "$plugin/../../.."
+apple="$PWD/src/core/apple"
 
 out="$PWD/build/quicklook"
 host="$out/Insta360 Quick Look.app"
@@ -16,11 +17,11 @@ cp "$plugin"/host/Info.plist "$host/Contents/Info.plist"
 cp "$plugin"/thumbnail/Info.plist "$thumbnail/Contents/Info.plist"
 cp "$plugin"/preview/Info.plist "$preview/Contents/Info.plist"
 "${swift[@]}" -module-name Preview -application-extension -parse-as-library \
-    -Xlinker -e -Xlinker _NSExtensionMain -import-objc-header "$plugin"/bridge/x5.h "$plugin"/shared/{Poster,Video,Viewport}.swift \
-    "$plugin"/preview/{LRV,Controls,PreviewProvider}.swift \
+    -Xlinker -e -Xlinker _NSExtensionMain -import-objc-header "$apple"/bridge/x5.h "$apple"/{Poster,Video,Viewport}.swift \
+    "$apple"/{LRV,Camera}.swift "$plugin"/preview/{Controls,PreviewProvider}.swift \
     build/target/release/libinsta360_quicklook.a -Xlinker -dead_strip -o "$preview/Contents/MacOS/Preview"
 "${swift[@]}" -module-name Thumbnail -application-extension -parse-as-library \
-    -Xlinker -e -Xlinker _NSExtensionMain "$plugin"/shared/Poster.swift "$plugin"/thumbnail/ThumbnailProvider.swift -o "$thumbnail/Contents/MacOS/Thumbnail"
+    -Xlinker -e -Xlinker _NSExtensionMain "$apple"/Poster.swift "$apple"/ThumbnailProvider.swift -o "$thumbnail/Contents/MacOS/Thumbnail"
 "${swift[@]}" "$plugin"/host/Host.swift -o "$host/Contents/MacOS/Insta360QuickLook"
 for bundle in "$preview" "$thumbnail" "$host"; do
     codesign --force --sign "${SIGN_IDENTITY:--}" --entitlements "$plugin"/shared/Sandbox.entitlements "$bundle"

@@ -119,13 +119,16 @@ Use `stream` to pipe stitched motion JPEG to another program.
 
 ## Project layout
 
-The [Cargo workspace](../Cargo.toml) builds three tools against [`insta360-core`](../src/core/src/lib.rs). The shared crate
-reads v3 trailers and sensor data, aligns motion to exposures, calibrates the lenses and renders panoramas.
+The [Cargo workspace](../Cargo.toml) builds the CLI, Mac viewer and Apple bridge against [`insta360-core`](../src/core/src/lib.rs).
+The shared crate reads v3 trailers and sensor data, aligns motion to exposures, calibrates the lenses and renders panoramas.
 
 | Directory | Responsibility |
 | --- | --- |
 | [src/cli](../src/cli/src/main.rs) | Parse commands, write previews to stdout and manage batch exports. |
 | [src/viewer](../src/viewer/README.md) | Run the GPUI window, pace playback and project panoramas into the current view. |
+| [src/viewer/ios](../src/viewer/ios/README.md) | Browse folders and open media on iPhone and iPad. |
+| [src/core/apple](../src/core/apple/) | Share camera metadata, AVFoundation readers, Metal projections and thumbnail decoding across Apple targets. |
+| [src/plugins/ios-quicklook](../src/plugins/ios-quicklook/) | Register Files previews and thumbnails in the iOS app. |
 | [src/plugins/macos-quicklook](../src/plugins/macos-quicklook/README.md) | Build Finder previews and thumbnails with Swift, Metal and a Rust bridge. |
 
 The [launcher](../scripts/insta360.py) builds only the requested executable. Generated files stay under `build/`.

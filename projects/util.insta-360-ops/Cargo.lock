@@ -2476,6 +2476,7 @@ dependencies = [
  "objc",
  "raw-window-handle",
  "rayon",
+ "roxmltree 0.21.3",
  "serde_json",
  "url",
 ]

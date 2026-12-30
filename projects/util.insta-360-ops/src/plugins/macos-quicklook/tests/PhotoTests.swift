@@ -88,6 +88,9 @@ struct PhotoTests {
                 let texture = try LensPhoto(url: URL(fileURLWithPath: path), device: gpu).texture
                 precondition(texture.width > 2560 && texture.width == 2 * texture.height)
 
+                let preview = try LensPhoto(url: URL(fileURLWithPath: path), device: gpu, preview: true).texture
+                precondition(preview.width <= 3072 && preview.width == 2 * preview.height)
+
                 // An odd viewport gives both projections the same central ray.
                 let w = 513, h = 257
                 let spec = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w,

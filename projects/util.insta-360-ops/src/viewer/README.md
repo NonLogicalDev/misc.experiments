@@ -1,8 +1,32 @@
 # Insta360 Viewer
 
-Open an INSP or INSV from Finder, drag it onto the window or choose **File → Open**. The viewer also reads LRV
-proxies and stitched 2:1 JPEG, MP4 and MOV files. Press **B** for a strip of nearby files. Use **[** and **]** to
-move between them. On a card the browser groups 360° originals separately from their low-resolution proxies.
+Open an INSP or INSV from Finder, drag a file onto the window or choose **File → Open**. Press **V** to see the
+filmstrip. It includes JPEG, MP4 and MOV files in the same folder. Open an LRV to browse low-resolution proxies separately.
+
+- Choose **All**, **Photos** or **Videos**. Toggle **360°** to narrow any of those groups to spherical shots.
+- Use **[** and **]** or the controller D-pad to move between matching files. Filtering keeps the current image on screen.
+- Video lengths appear on the thumbnails as Viewer reads them. The first 360° scan can take time on a large card.
+
+Viewer reads JPEG panorama tags and video projection metadata. It treats untagged 2:1 media as spherical, so a flat
+2:1 crop can be misidentified. Ordinary photos, videos and cropped GPano images open flat.
+
+## Zoom and defaults
+
+The toolbar shows the current FOV and estimated pixel scale at the center. At **100%**, one decoded pixel spans one
+display pixel. Above 100% the value turns amber. Detail varies across wide projections and near seams. For a reduced
+video preview, the percentage reflects the decoded preview. Flat views show just the percentage.
+
+- Hover over the readout to see the **1:1** target for this window and lens. Click to match it without changing aim.
+- Press **R** to reset. Tap **R** twice within half a second to reset at 100%. Both shortcuts respect the zoom limits.
+
+Choose **Insta360 Viewer → Settings…** or press **⌘,** to set defaults. Changes save automatically across launches.
+
+- **Default stitch mode** sets how the lenses meet on new shots. The initial setting is Feather.
+- **Carry over field of view between photos** starts the next new photo with the previous Look Around projection and zoom. Aim, roll and adjustments start fresh. This option starts off.
+
+Revisiting a file restores its own view until you quit Viewer. Press **⌘W** to close Settings and return to the shot.
+
+## Camera files
 
 For an X3 video, keep the `_00_` and `_10_` files together and open either one. For X4, open the single dual-track file.
 Both readers are [experimental](../../README.md#camera-compatibility). If motion data is missing, Viewer switches
@@ -12,6 +36,27 @@ Press **I** or choose **View → Toggle Metadata** to open the right sidebar. It
 available capture details, dimensions, GPS and stream information. Click the folder icon there to reveal the file
 in Finder. For a shot with a GPS location, the sidebar requests a map of the area from Apple Maps. Click the map to
 open the location in Maps. If the map cannot load, you can still read the coordinates.
+
+## Use a controller
+
+Pair a controller with your Mac and open a shot in **Look Around**.
+
+- Move the **right stick** to look around. A small tilt makes fine adjustments.
+- Push the **left stick** up to zoom in or pull down to zoom out.
+- Push the **left stick** straight left or right to blend projections. Push farther to move faster.
+  Return to center before switching between zoom and projection.
+- Press **X** to hide or restore the controls and **Y** to toggle the filmstrip. **B** resets the view.
+- Squeeze **LT** to roll the image counterclockwise or **RT** to roll clockwise, just like dragging the gizmo ring.
+  Squeeze harder to turn faster. Equal pressure stops the roll.
+- Press **A** to play or pause a video. Press it at the end to replay.
+- Hold the **left bumper** and tilt the **left stick** left or right to jog backward or forward. Tilt farther for up to 12× speed. Viewer slows the jog when needed to keep motion steady. Center the stick or release the bumper to return to the previous play or pause state. Center the stick before changing projection.
+- Hold the **left bumper** and press D-pad left or up to go back five seconds, right or down to go forward.
+  Hold the direction to keep seeking. A paused video stays paused.
+- Hold the **right bumper** and press **Left** or **Right** on the D-pad to change projection.
+- Press **Left** or **Up** on the D-pad for the previous file. Press **Right** or **Down** for the next.
+- Hold a direction to browse faster, even with the filmstrip hidden. Viewer speeds up to 24 files per second.
+  Release to open the selected original. Holding **[** or **]** on the keyboard works the same way.
+- The D-pad switches files during video playback too. Use the keyboard arrows to seek within a video.
 
 ## Adjust light and color
 
@@ -26,7 +71,7 @@ Press **A** or click the sliders in the toolbar. **Light** controls exposure (±
 
 ## Choose what moves
 
-Open the camera dropdown in the toolbar or press **V**. You can change four settings on a dual-lens file.
+Open the camera dropdown in the toolbar or press **Shift+V**. You can change four settings on a dual-lens file.
 
 | Setting | Options |
 | --- | --- |
@@ -75,7 +120,7 @@ data, the cube uses the panorama's own axes.
 | Drag the outer circle | Roll the picture around the view center. Double-click the circle to reset roll. |
 | Press **C** or choose **View → Toggle Reference Cube** | Hide or restore the cube for this window. Dual-lens files also have a checkbox in the camera dropdown. |
 
-Two-finger pan and pinch remain available. **Tab** hides the controls and the cube. The cube stays out of exports.
+Two-finger pan and pinch remain available. **X** or **Tab** hides the controls and the cube. The cube stays out of exports.
 Both JPEG view commands include your roll, while a full-sphere export ignores manual view rotation.
 
 ## Compare seams
@@ -119,7 +164,7 @@ rotate the same lens through the full range. The horizon can curve when tilted, 
 bottom can appear larger.
 
 The names follow [Studio's FOV picker](https://onlinemanual.insta360.com/studio/en-us/operation-guide/edit-function/adjust-the-perspective).
-The projection curves and initial angles are our own. Drag to tilt a planet.
+See [how the projections differ](../../docs/STUDIO-PROJECTIONS.md). Drag to tilt a planet.
 Pinch or turn the mouse wheel to change its size. Tiny Planet limits mouse and two-finger panning to a half turn
 per long edge of the viewport, even when fully zoomed out.
 
@@ -130,12 +175,17 @@ per long edge of the viewport, even when fully zoomed out.
 | Open a file | ⌘O |
 | Play, pause or replay | Space |
 | Seek five seconds | Left or Right arrow |
-| Jump to a position | Click or drag the timeline |
+| Preview while seeking | Drag the playhead in either direction |
+| Jump to a position | Click the timeline |
 | View file details | I |
 | Adjust light and color | A |
-| Hide or restore the controls | Tab |
+| Hide or restore the controls | X or Tab |
+| Toggle the filmstrip | V or B |
+| Camera settings | Shift+V |
 | Full screen | F |
 | Export | E |
+
+While you drag or jog an INSV, Viewer prepares nearby frames in the direction you’re moving. It uses smaller previews and targets the clip’s frame rate up to 60 fps. A fast drag across a long clip can skip to keyframes. Release to see the original at the selected time and return to playing or paused.
 
 The Export menu shows two ways to save the current framing as a JPEG without the controls. Each shows its output
 dimensions before you save.

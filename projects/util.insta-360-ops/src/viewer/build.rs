@@ -20,14 +20,16 @@ fn main() {
         other => panic!("unsupported Mac CPU: {other}"),
     };
     let sources = [
-        "../plugins/macos-quicklook/shared/Video.swift",
-        "../plugins/macos-quicklook/shared/Viewport.swift",
+        "../core/apple/Video.swift",
+        "../core/apple/Timeline.swift",
+        "../core/apple/Viewport.swift",
         "native/Renderer.swift",
-        "native/Pinch.swift",
+        "../core/apple/Gamepad.swift",
+        "native/Input.swift",
         "native/Menu.swift",
         "native/Map.swift",
     ];
-    let header = "../plugins/macos-quicklook/bridge/x5.h";
+    let header = "../core/apple/bridge/x5.h";
     for input in
         sources
             .into_iter()

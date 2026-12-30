@@ -6,7 +6,7 @@ publish.workspace = true
 
 [dependencies]
 insta360-core.workspace = true
-insta360-quicklook = { path = "../plugins/macos-quicklook" }
+insta360-quicklook = { path = "../core/apple" }
 anyhow.workspace = true
 image = { workspace = true, features = ["tiff"] }
 rayon.workspace = true
@@ -18,3 +18,4 @@ core-foundation = "0.10"
 core-video = "0.4"
 objc = "0.2.7"
 raw-window-handle = "0.6"
+roxmltree = "0.21"

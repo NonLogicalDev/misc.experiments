@@ -13,13 +13,14 @@ actor Video {
     nonisolated let duration: Double
     nonisolated let primaryURL: URL
     nonisolated let split: Bool
-    private let sources: [(asset: AVURLAsset, tracks: [AVAssetTrack])]
+    nonisolated let frameRate: Double
+    nonisolated let sources: [(asset: AVURLAsset, tracks: [AVAssetTrack])]
     private var readers: [AVAssetReader] = []
     private var outputs: [AVAssetReaderTrackOutput] = []
 
     init(url: URL) async throws {
         var options: [String: Any] = [:]
-        if #available(macOS 14.0, *) {
+        if #available(macOS 14.0, iOS 17.0, *) {
             options[AVURLAssetOverrideMIMETypeKey] = "video/mp4"
         }
         let asset = AVURLAsset(url: url, options: options)
@@ -53,6 +54,7 @@ actor Video {
               abs(range.start.seconds - otherRange.start.seconds) < 0.001,
               abs(range.duration.seconds - otherRange.duration.seconds) < 0.001
         else { throw PairError.mismatched }
+        frameRate = rate.isFinite && rate > 0 ? Double(rate) : 30
         sources = groups
         primaryURL = groups[0].asset.url
         split = groups.count == 2

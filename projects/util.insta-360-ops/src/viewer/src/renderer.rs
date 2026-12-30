@@ -29,6 +29,9 @@ unsafe extern "C" {
     fn iv_upload(h: Handle, rgb: *const u8, w: u32, height: u32) -> i32;
     fn iv_photo(h: Handle, path: *const c_char) -> i32;
     fn iv_open(h: Handle, path: *const c_char) -> f64;
+    fn iv_prepare_jog(h: Handle, time: f64);
+    fn iv_frame_rate(h: Handle) -> f64;
+    fn iv_preview(h: Handle, seek: f64, speed: f64, pts: *mut f64, limit: *mut f64) -> i32;
     fn iv_next(h: Handle, seek: f64, pts: *mut f64) -> i32;
     fn iv_lens_side(h: Handle) -> u32;
     fn iv_rotation(h: Handle, out: *mut f32);
@@ -98,6 +101,8 @@ pub struct Output {
     pub basis: Option<Basis>,
     pub pts: f64,
     pub duration: f64,
+    pub frame_rate: f64,
+    pub speed_limit: f64,
 }
 
 #[derive(Clone)]
@@ -119,10 +124,12 @@ pub struct Scene {
     pub epoch: u64,
     pub seconds: f64,
     pub playing: bool,
+    pub preview_speed: Option<f64>,
 }
 
 pub enum Request {
     Draw(Scene),
+    PrepareJog(u64),
     Previews(u64, Lens, async_channel::Sender<Vec<RgbaImage>>),
     Capture(u64, (u32, u32), async_channel::Sender<Result<RgbImage>>),
     Clear,
@@ -134,6 +141,8 @@ struct Engine {
     cpu: Projection,
     scene: Option<Scene>,
     duration: f64,
+    frame_rate: f64,
+    speed_limit: f64,
     pts: f64,
     clock: Option<(Instant, f64)>,
     next: Option<Instant>,
@@ -172,6 +181,8 @@ impl Engine {
             pose: crate::cube::IDENTITY,
             scene: None,
             duration: 0.,
+            frame_rate: 30.,
+            speed_limit: 12.,
             pts: 0.,
             clock: None,
             next: None,
@@ -188,6 +199,7 @@ impl Engine {
         self.clock = None;
         self.next = None;
         self.duration = 0.;
+        self.speed_limit = 12.;
         self.pts = 0.;
     }
 
@@ -215,13 +227,21 @@ impl Engine {
                     let name = CString::new(path.as_os_str().as_encoded_bytes())?;
                     self.duration = unsafe { iv_open(h, name.as_ptr()) };
                     ensure!(self.duration > 0., "Cannot open clip");
+                    self.frame_rate = unsafe { iv_frame_rate(h) };
                 }
                 if self.scene.as_ref().is_none_or(|s| s.epoch != scene.epoch) {
                     let start = scene.seconds.min((self.duration - 0.04).max(0.));
-                    ensure!(
-                        unsafe { iv_next(h, start, &mut self.pts) } == 1,
-                        "Seek failed"
-                    );
+                    // Unsupported sample layouts retain the normal AVAssetReader seek path.
+                    let preview = scene.preview_speed.is_some_and(|speed| unsafe {
+                        iv_preview(h, start, speed, &mut self.pts, &mut self.speed_limit) == 1
+                    });
+                    if !preview {
+                        self.speed_limit = 12.;
+                        ensure!(
+                            unsafe { iv_next(h, start, &mut self.pts) } == 1,
+                            "Seek failed"
+                        );
+                    }
                     self.clock = None;
                     self.uploaded = true;
                 }
@@ -468,6 +488,16 @@ pub fn start() -> (mpsc::Sender<Request>, async_channel::Receiver<Output>) {
                         update = None;
                     }
                     Request::Draw(scene) => update = Some(scene),
+                    Request::PrepareJog(epoch) => {
+                        if engine
+                            .scene
+                            .as_ref()
+                            .is_some_and(|s| s.epoch == epoch && matches!(s.input, Input::Movie(_)))
+                        {
+                            // The renderer owns the open clip. Warming never touches its displayed textures.
+                            unsafe { iv_prepare_jog(engine.gpu.0, engine.pts) };
+                        }
+                    }
                     Request::Previews(epoch, lens, reply) => {
                         if !reply.is_closed()
                             && let Ok(images) = engine.previews(epoch, lens)
@@ -525,6 +555,8 @@ pub fn start() -> (mpsc::Sender<Request>, async_channel::Receiver<Output>) {
                     source_width: engine.source_width(),
                     pts: engine.pts,
                     duration: engine.duration,
+                    frame_rate: engine.frame_rate,
+                    speed_limit: engine.speed_limit,
                 })
                 .is_err()
             {
@@ -566,6 +598,7 @@ mod tests {
                 epoch,
                 seconds: 0.,
                 playing: false,
+                preview_speed: None,
             };
             engine.update(scene.clone())?;
             let raw = engine.capture(epoch, scene.size)?;
@@ -650,6 +683,7 @@ mod tests {
             epoch: 1,
             seconds: 0.,
             playing: false,
+            preview_speed: None,
         };
         engine.update(scene.clone())?;
         let raw = engine.capture(1, scene.size)?;
@@ -714,6 +748,7 @@ mod tests {
             epoch: 1,
             seconds: 0.,
             playing: false,
+            preview_speed: None,
         };
         for controls in [
             [0; 8],
@@ -762,6 +797,7 @@ mod tests {
             epoch: 1,
             seconds: 0.,
             playing: false,
+            preview_speed: None,
         };
         engine.update(scene.clone())?;
         ensure!(engine.uploaded && engine.capture(1, scene.size)? == *image);
@@ -810,6 +846,92 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires Metal and a dual-track X5_VIDEO over 32 seconds"]
+    fn metal_timeline() -> Result<()> {
+        let mut engine = Engine::new();
+        let mut scene = Scene {
+            input: Input::Movie(std::env::var("X5_VIDEO")?.into()),
+            lens: Lens::default(),
+            crop: Crop::default(),
+            adjustments: Adjustments::default(),
+            stitch: Stitch::OpticalFlow,
+            orientation: Orientation::Full.into(),
+            size: (2200, 1186),
+            epoch: 1,
+            seconds: 28.,
+            playing: false,
+            preview_speed: None,
+        };
+        engine.update(scene.clone())?;
+        ensure!(engine.duration > 32.);
+        let width = engine.source_width();
+        let rate = engine.frame_rate.min(60.);
+        // Simulate the delay between pressing the bumper and moving the stick.
+        unsafe { iv_prepare_jog(engine.gpu.0, engine.pts) };
+        thread::sleep(Duration::from_millis(350));
+        for direction in [-1., 1.] {
+            let mut last = engine.pts;
+            let mut times = vec![];
+            let mut unique = 0;
+            let mut speed = 12.;
+            let mut due = Instant::now();
+            for i in 0..(2. * rate).round() as usize {
+                scene.epoch += 1;
+                scene.seconds += direction * speed / rate;
+                scene.preview_speed = Some(direction * speed);
+                let now = Instant::now();
+                engine.update(scene.clone())?;
+                ensure!(engine.source_width() == if engine.frame_rate > 40. { 768 } else { 1024 });
+                ensure!(matches!(engine.render()?, Frame::Gpu(_)));
+                ensure!(
+                    (engine.pts - last) * direction >= -0.001,
+                    "wrong direction at {i}"
+                );
+                ensure!((scene.seconds - engine.pts).abs() < 0.25, "drift at {i}");
+                if last != engine.pts {
+                    unique += 1;
+                }
+                last = engine.pts;
+                speed = engine.speed_limit;
+                if i == 0 {
+                    eprintln!("first frame {:?}", now.elapsed());
+                    due = Instant::now();
+                } else {
+                    times.push(now.elapsed());
+                }
+                due += Duration::from_secs_f64(1. / rate);
+                thread::sleep(due.saturating_duration_since(Instant::now()));
+            }
+            times.sort();
+            eprintln!(
+                "direction {direction} rate {rate} distinct {unique} of {} p95 {:?} max {:?} late {} speed {speed}",
+                times.len() + 1,
+                times[times.len() * 95 / 100],
+                times.last().unwrap(),
+                times
+                    .iter()
+                    .filter(|dt| dt.as_secs_f64() > 1. / rate)
+                    .count()
+            );
+            ensure!(unique > times.len() * 8 / 10);
+        }
+        scene.epoch += 1;
+        scene.seconds = 4.23;
+        scene.preview_speed = Some(-100.);
+        engine.update(scene.clone())?;
+        ensure!(engine.pts <= scene.seconds && scene.seconds - engine.pts < 3.);
+        scene.epoch += 1;
+        scene.preview_speed = Some(0.);
+        engine.update(scene.clone())?;
+        ensure!((engine.pts - scene.seconds).abs() < 0.04);
+        scene.epoch += 1;
+        scene.preview_speed = None;
+        engine.update(scene.clone())?;
+        ensure!(engine.source_width() == width && (engine.pts - scene.seconds).abs() < 0.04);
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "requires a Metal device, X5_PHOTO and a multi-second X5_VIDEO"]
     fn metal_playback_and_snapshot() -> Result<()> {
         let mut engine = Engine::new();
@@ -824,6 +946,7 @@ mod tests {
             epoch: 1,
             seconds: 0.,
             playing: false,
+            preview_speed: None,
         };
         let start = Instant::now();
         engine.update(scene.clone())?;

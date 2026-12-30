@@ -61,8 +61,8 @@ def bundle(viewer: Path) -> None:
         "CFBundlePackageType": "APPL",
         "CFBundleIdentifier": "dev.nonlogical.Insta360Viewer",
         "CFBundleIconFile": "Viewer.icns",
-        "CFBundleVersion": "12",
-        "CFBundleShortVersionString": "0.9.1",
+        "CFBundleVersion": "22",
+        "CFBundleShortVersionString": "0.9.11",
         "NSHighResolutionCapable": True,
         "LSEnvironment": {"PATH": ":".join(dict.fromkeys([*paths, "/usr/bin", "/bin"]))},
         "UTImportedTypeDeclarations": [{

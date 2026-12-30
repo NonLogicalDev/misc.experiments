@@ -1,6 +1,6 @@
 [workspace]
-members = ["src/core", "src/cli", "src/viewer", "src/plugins/macos-quicklook"]
-default-members = ["src/core", "src/cli", "src/plugins/macos-quicklook"]
+members = ["src/core", "src/cli", "src/viewer", "src/core/apple"]
+default-members = ["src/core", "src/cli", "src/core/apple"]
 resolver = "3"
 
 [workspace.package]

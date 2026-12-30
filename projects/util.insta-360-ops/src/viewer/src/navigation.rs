@@ -20,10 +20,12 @@ impl Default for Crop {
     }
 }
 
+const MAX_CROP_ZOOM: f32 = 12.;
+
 impl Crop {
     fn zoom(&mut self, factor: f32, x: f32, y: f32) {
         let old = self.span;
-        self.span = (old * factor).clamp(1. / 12., 1.);
+        self.span = (old * factor).clamp(1. / MAX_CROP_ZOOM, 1.);
         self.shift(
             (self.span - old) * x.clamp(0., 1.),
             (self.span - old) * y.clamp(0., 1.),
@@ -57,7 +59,56 @@ impl Canvas {
     }
 }
 
+pub struct DetailZoom {
+    pub factor: f32,
+    pub target: String,
+    pub percent: u32,
+    pub limited: bool,
+}
+
+// Round only for the label. Avoid displaying 100% on a visibly enlarged image.
+fn display_percent(samples: f64) -> u32 {
+    let percent = 100. / samples;
+    if percent > 100.01 {
+        (percent.round() as u32).max(101)
+    } else {
+        (percent.round() as u32).max(1)
+    }
+}
+
 impl Viewer {
+    pub fn detail_zoom(&self, scale: f32) -> Option<DetailZoom> {
+        if self.source_width == 0 || self.image.is_none() || self.scan_target.is_some() {
+            return None;
+        }
+        if self.planar() {
+            let native = self.source_width as f32 / (self.rect().w * scale);
+            let zoom = native.clamp(1., MAX_CROP_ZOOM);
+            let bound = if native < 1. {
+                "<"
+            } else if native > MAX_CROP_ZOOM {
+                ">"
+            } else {
+                ""
+            };
+            return Some(DetailZoom {
+                factor: 1. / (zoom * self.view.crop.span),
+                target: format!("1:1 at {bound}{zoom:.2}× fit"),
+                percent: display_percent((native * self.view.crop.span).into()),
+                limited: native != zoom,
+            });
+        }
+        let lens = self.view.lens;
+        let span = self.span() * scale;
+        let (target, bound) = lens.native_fov(span, self.source_width);
+        Some(DetailZoom {
+            factor: target / lens.fov,
+            target: format!("1:1 at {bound}{:.0}°", target.to_degrees()),
+            percent: display_percent(lens.center_detail(span, self.source_width)),
+            limited: !bound.is_empty(),
+        })
+    }
+
     pub fn planar(&self) -> bool {
         self.flat || self.raw() || self.view.overview
     }
@@ -114,6 +165,50 @@ impl Viewer {
         cx.notify();
     }
 
+    pub fn look_around(
+        &mut self,
+        x: f32,
+        y: f32,
+        zoom: f32,
+        roll: f32,
+        slide: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if self.planar() || self.image.is_none() || self.projection_drag.is_some() {
+            return;
+        }
+        if slide != 0. {
+            // Pick up the visible position if a preset transition is in progress.
+            self.transition = None;
+        } else {
+            self.finish_transition();
+        }
+        let lens = &mut self.view.lens;
+        if slide != 0. {
+            let old = lens.position();
+            lens.set_position(old + slide);
+            if old == lens.position() && x == 0. && y == 0. && roll == 0. {
+                return;
+            }
+        }
+        if zoom != 0. {
+            let old = lens.fov;
+            lens.zoom((-zoom).exp());
+            if old == lens.fov && x == 0. && y == 0. && roll == 0. {
+                return;
+            }
+        }
+        if roll != 0. {
+            lens.roll_by(roll);
+        }
+        if x != 0. || y != 0. {
+            let speed = lens.drag_scale().min(std::f32::consts::PI);
+            lens.turn_screen(x * speed, y * speed);
+        }
+        self.project();
+        cx.notify();
+    }
+
     pub fn pan(&mut self, delta: Point<Pixels>, cx: &mut Context<Self>) {
         if self.image.is_none() || self.canvas.w <= 0. || self.canvas.h <= 0. {
             return;
@@ -160,6 +255,15 @@ impl Viewer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pixel_scale_is_display_pixels_per_decoded_sample() {
+        assert_eq!(super::display_percent(2.), 50);
+        assert_eq!(super::display_percent(1.), 100);
+        assert_eq!(super::display_percent(0.999999), 100);
+        assert_eq!(super::display_percent(0.998), 101);
+        assert_eq!(super::display_percent(0.5), 200);
+    }
+
     #[test]
     fn crop_tracks_pointer_and_stops_at_edges() {
         let mut c = Crop::default();
