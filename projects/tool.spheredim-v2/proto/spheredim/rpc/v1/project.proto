@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package spheredim.rpc.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1;proto_rpc_v1";
+
+import "spheredim/project/v1/project.proto";
+import "spheredim/compute/v1/runtime.proto";
+
+// Each project has a separate service endpoint.
+service ProjectService {
+  rpc ListProjects(ListProjectsIn) returns (ListProjectsOut);
+  rpc GetProject(GetProjectIn) returns (GetProjectOut);
+  rpc ListAttempts(ListAttemptsIn) returns (ListAttemptsOut);
+  rpc GetLocation(GetLocationIn) returns (GetLocationOut);
+  rpc GetImpact(GetImpactIn) returns (GetImpactOut);
+}
+
+message ProjectEntry {
+  string id = 1;
+  string title = 2;
+  string url = 3;
+}
+message ListProjectsIn {}
+message ListProjectsOut { repeated ProjectEntry projects = 1; }
+message GetProjectIn {}
+message GetProjectOut { spheredim.project.v1.Project project = 1; }
+message ListAttemptsIn {}
+message ListAttemptsOut { repeated spheredim.compute.v1.Receipt attempts = 1; }
+message GetLocationIn { string id = 1; }
+message GetLocationOut {
+  string machine = 1;
+  string path = 2;
+}
+message GetImpactIn { string id = 1; }
+message GetImpactOut {
+  string id = 1;
+  string retention_tag = 2;
+  string availability = 3;
+  int64 bytes = 4;
+  repeated string files = 5;
+  repeated string missing = 6;
+  repeated string checkpoints = 7;
+  repeated string graphs = 8;
+  repeated string tabs = 9;
+  repeated string attempts = 10;
+  repeated string blockers = 11;
+}

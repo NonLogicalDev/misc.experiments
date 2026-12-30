@@ -1,0 +1,9 @@
+{
+  "implementations": [
+    {
+      "name": "files",
+      "services": ["spheredim.files.v1.FileService"],
+      "argv": ["../../addons/artifact-files/bin/artifact-files", "artifacts.json"]
+    }
+  ]
+}

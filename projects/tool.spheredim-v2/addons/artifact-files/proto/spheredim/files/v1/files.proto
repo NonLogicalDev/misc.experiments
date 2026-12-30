@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package spheredim.files.v1;
+
+option go_package = "artifact-files/gen/spheredim/files/v1;proto_files_v1";
+
+// Paths are relative to the implementation's mount. Raw files and archive
+// members are resources and support ordinary HTTP byte ranges.
+service FileService {
+  rpc ListResources(ListResourcesIn) returns (ListResourcesOut);
+  rpc DescribeChunks(DescribeChunksIn) returns (DescribeChunksOut);
+  rpc ListDirectory(ListDirectoryIn) returns (ListDirectoryOut);
+  rpc Inspect(InspectIn) returns (InspectOut);
+  rpc ReadPositions(ReadPositionsIn) returns (ReadPositionsOut);
+}
+
+message ListResourcesIn {}
+message ResourceInfo {
+  optional int64 bytes = 1;
+  string content_type = 2;
+  string artifact_type = 3;
+  bool directory = 4;
+}
+message ListResourcesOut { map<string, ResourceInfo> resources = 1; }
+message DescribeChunksIn {
+  string path = 1;
+  optional int64 chunk = 2; // Defaults to 65536 bytes.
+}
+message DescribeChunksOut {
+  int64 bytes = 1;
+  int64 chunk = 2;
+  int64 chunks = 3;
+}
+message ListDirectoryIn { string path = 1; }
+message ListDirectoryOut {
+  message Child {
+    string name = 1;
+    bool directory = 2;
+    string content_type = 3;
+  }
+  repeated Child children = 1;
+}
+message InspectIn { string path = 1; }
+message InspectOut {
+  message Member {
+    string name = 1;
+    optional uint64 bytes = 2;
+    string href = 3;
+  }
+  int64 bytes = 1;
+  string content_type = 2;
+  string artifact_type = 3;
+  repeated Member members = 4;
+  repeated string header = 5;
+  optional int64 positions = 6;
+  reserved 7;
+}
+message ReadPositionsIn {
+  string path = 1;
+  int64 start = 2;
+  optional int64 count = 3; // Defaults to 10.
+}
+message ReadPositionsOut {
+  int64 start = 1;
+  int64 total = 2;
+  message Position { repeated double coordinates = 1; }
+  repeated Position positions = 3;
+}

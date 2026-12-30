@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package spheredim.rpc.v1;
+
+option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1;proto_rpc_v1";
+
+// Only the machine proxy holds the token. Each renewal uses the same identity.
+service ArtifactRegistry {
+  rpc Register(RegisterIn) returns (RegisterOut);
+  rpc Unregister(UnregisterIn) returns (UnregisterOut);
+  rpc List(ListIn) returns (ListOut);
+}
+
+message RegisterIn {
+  string name = 1;
+  uint32 port = 2;
+  string instance = 3; // 16 random bytes in lowercase hex.
+}
+
+message RegisterOut {
+  uint32 ttl_millis = 1;
+}
+
+message UnregisterIn {
+  string name = 1;
+  uint32 port = 2;
+  string instance = 3;
+}
+message UnregisterOut {}
+
+message ListIn {}
+message ListOut {
+  repeated string names = 1;
+}

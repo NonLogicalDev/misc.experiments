@@ -1,4 +1,4 @@
-package server
+package server_test
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
+	server "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/server"
 )
 
 func TestCatalog(t *testing.T) {
@@ -18,10 +19,10 @@ func TestCatalog(t *testing.T) {
 		}
 		roots = append(roots, root)
 	}
-	if _, err := catalog([]string{roots[0], roots[0]}, "", ""); err == nil {
+	if _, err := (server.Options{Project: roots[0], Flags: server.Flags{Also: []string{roots[0]}}}).Handler(); err == nil {
 		t.Fatal("accepted duplicate ID")
 	}
-	mux, err := (Options{Project: roots[0], Flags: Flags{Also: roots[1:]}}).Handler()
+	mux, err := (server.Options{Project: roots[0], Flags: server.Flags{Also: roots[1:]}}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +39,7 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("%s: %d", path, rec.Code)
 		}
 		if path == "/api/projects" {
-			var items []entry
+			var items []struct{ URL string }
 			if json.Unmarshal(rec.Body.Bytes(), &items) != nil || len(items) != 2 || items[1].URL != "/projects/walk/" {
 				t.Fatal(rec.Body.String())
 			}

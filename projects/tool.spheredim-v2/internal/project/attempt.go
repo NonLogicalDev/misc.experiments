@@ -95,6 +95,19 @@ func Summary(r *proto_compute_v1.Receipt) map[string]any {
 }
 
 func Attempts(root string) ([]byte, error) {
+	receipts, err := Receipts(root)
+	if err != nil {
+		return nil, err
+	}
+	history := make([]map[string]any, 0, len(receipts))
+	for _, rec := range receipts {
+		history = append(history, Summary(rec))
+	}
+	return json.Marshal(history)
+}
+
+// Receipts lists persisted attempts in the same order as Activity.
+func Receipts(root string) ([]*proto_compute_v1.Receipt, error) {
 	db, err := openDB(root, "ro")
 	if err != nil {
 		return nil, err
@@ -105,7 +118,7 @@ func Attempts(root string) ([]byte, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	history := []map[string]any{}
+	var history []*proto_compute_v1.Receipt
 	for rows.Next() {
 		var data []byte
 		if err := rows.Scan(&data); err != nil {
@@ -115,12 +128,12 @@ func Attempts(root string) ([]byte, error) {
 		if err := proto.Unmarshal(data, &rec); err != nil {
 			return nil, err
 		}
-		history = append(history, Summary(&rec))
+		history = append(history, &rec)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(history)
+	return history, nil
 }
 
 // Attempt returns one persisted receipt, including the exact inputs consumed

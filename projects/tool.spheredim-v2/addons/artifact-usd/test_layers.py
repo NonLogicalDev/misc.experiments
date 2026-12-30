@@ -1,20 +1,15 @@
-"""Native OpenUSD integration tests. Skip these when the optional bindings are absent."""
+"""Open layers served by the installed addon with an independent OpenUSD client."""
 
 import tempfile
 import unittest
 from pathlib import Path
 
-try:
-    from pxr import Sdf, Usd, UsdGeom, UsdShade, UsdUtils
-except ModuleNotFoundError as error:
-    if error.name != "pxr":
-        raise
-    raise unittest.SkipTest("Requires OpenUSD Python bindings") from error
+from pxr import Sdf, Usd, UsdGeom, UsdShade, UsdUtils
 
-from usd_service import layer
+from service_client import ServiceProcess
 
 
-class USDService(unittest.TestCase):
+class USDService(ServiceProcess, unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -49,9 +44,13 @@ class USDService(unittest.TestCase):
         stage.GetRootLayer().Save()
         self.source = stage
 
+        self.start_service(self.root, {
+            "source.usdc": {"file": "source.usdc"},
+            "model.usdz": {"file": "private.usdz"},
+        })
+
     def test_load_one_mesh(self):
-        data = layer(self.file, "stage.usda", {})
-        self.assertIn(b"@../source.usdc@</World/Hall/Window>", data)
+        data = self.get_stage("source.usdc")
         self.assertNotIn(bytes(self.root), data)
         index = self.views / "stage.usda"
         index.write_bytes(data)
@@ -78,11 +77,8 @@ class USDService(unittest.TestCase):
 
     def test_select_prim_and_attribute(self):
         for attribute in (None, "points"):
-            query = {"path": [self.mesh]}
-            if attribute:
-                query["attribute"] = [attribute]
             file = self.views / f"{attribute}.usda"
-            file.write_bytes(layer(self.file, "prim.usda", query))
+            file.write_bytes(self.get_prim("source.usdc", self.mesh, attribute))
             result = Usd.Stage.Open(str(file))
             original = self.source.GetPrimAtPath(self.mesh)
             mesh = result.GetPrimAtPath(self.mesh)
@@ -97,28 +93,20 @@ class USDService(unittest.TestCase):
     def test_public_package_name(self):
         package = self.root / "private.usdz"
         self.assertTrue(UsdUtils.CreateNewUsdzPackage(Sdf.AssetPath(str(self.file)), str(package)))
-        for op, query in [("stage.usda", {}), ("prim.usda", {"path": ["/World/Glass"]})]:
-            data = layer(package, op, query, name="model.usdz")
+        for data in (self.get_stage("model.usdz"), self.get_prim("model.usdz", "/World/Glass")):
             self.assertNotIn(bytes(self.root), data)
             self.assertNotIn(b"private.usdz", data)
-            self.assertIn(b"@../model.usdz[glass.png]@", data)
+            view = Sdf.Layer.CreateAnonymous()
+            self.assertTrue(view.ImportFromString(data.decode()))
+            texture = view.GetAttributeAtPath("/World/Glass.inputs:map").default
+            self.assertEqual(texture.path, "../model.usdz[glass.png]")
 
-    def test_queries(self):
-        for query in ({}, {"path": []}, {"path": ["relative"]}, {"path": ["/"]},
-                      {"path": ["/A", "/B"]}, {"path": ["/A.points"]},
-                      {"path": [self.mesh], "attribute": ["../file"]},
-                      {"path": [self.mesh], "file": ["other.usda"]}):
-            with self.assertRaises(ValueError):
-                layer(self.file, "prim.usda", query)
-        with self.assertRaises(ValueError):
-            layer(self.file, "stage.usda", {"path": [self.mesh]})
-        with self.assertRaises(ValueError):
-            layer(self.file, "stage.usda", {}, name="../file.usda")
-        with self.assertRaises(KeyError):
-            layer(self.file, "prim.usda", {"path": ["/Unknown"]})
-        with self.assertRaises(KeyError):
-            layer(self.file, "prim.usda", {"path": [self.mesh], "attribute": ["unknown"]})
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_invalid_selections(self):
+        for path in ("", "relative", "/", "/A.points"):
+            with self.subTest(path=path):
+                self.get_prim("source.usdc", path, status=400)
+        for attribute in ("", "../file"):
+            with self.subTest(attribute=attribute):
+                self.get_prim("source.usdc", self.mesh, attribute, status=400)
+        self.get_prim("source.usdc", "/Unknown", status=404)
+        self.get_prim("source.usdc", self.mesh, "unknown", status=404)

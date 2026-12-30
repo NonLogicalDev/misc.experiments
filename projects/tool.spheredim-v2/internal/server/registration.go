@@ -1,10 +1,10 @@
 package server
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"io"
 	"mime"
 	"net/http"
 	"net/netip"
@@ -15,6 +15,12 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	pb "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1"
+	services "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1/proto_rpc_v1connect"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/artifactproxy"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 )
 
@@ -26,20 +32,15 @@ var instanceID = regexp.MustCompile("^[a-f0-9]{32}$")
 // enables registration. Neither project data nor clients choose a target URL.
 type artifactRegistry struct {
 	token   string
-	now     func() time.Time
 	mu      sync.Mutex
 	servers map[string]lease
 }
 
-type registration struct {
-	Port     uint16 `json:"port"`
-	Instance string `json:"instance"`
-}
-
 type lease struct {
-	registration
-	expires time.Time
-	handler http.Handler
+	port     uint16
+	instance string
+	expires  time.Time
+	handler  http.Handler
 }
 
 func artifactToken(path string) (string, error) {
@@ -58,7 +59,7 @@ func artifactToken(path string) (string, error) {
 }
 
 func newRegistry(token string) *artifactRegistry {
-	return &artifactRegistry{token: token, now: time.Now, servers: make(map[string]lease)}
+	return &artifactRegistry{token: token, servers: make(map[string]lease)}
 }
 
 func (a *artifactRegistry) mount(mux *http.ServeMux) {
@@ -66,8 +67,8 @@ func (a *artifactRegistry) mount(mux *http.ServeMux) {
 		return
 	}
 	a.mountReads(mux, "")
-	mux.HandleFunc("PUT /api/artifact-servers/{name}", a.register)
-	mux.HandleFunc("DELETE /api/artifact-servers/{name}", a.register)
+	path, h := services.NewArtifactRegistryHandler(a, connect.WithReadMaxBytes(1024), connect.WithRequireConnectProtocolHeader())
+	mux.Handle("POST /api/rpc"+path, http.StripPrefix("/api/rpc", h))
 }
 
 // Existing project URLs remain read aliases. All clients see the same
@@ -78,20 +79,21 @@ func (a *artifactRegistry) mountReads(mux *http.ServeMux, prefix string) {
 	}
 	mux.HandleFunc("GET "+prefix+"/api/artifact-servers", a.list)
 	mux.HandleFunc("GET "+prefix+"/api/resources/{provider}/{resource...}", a.serve)
+	artifactproxy.MountRPC(mux, prefix, http.HandlerFunc(a.serve))
 }
 
 // Expiry is checked under the lock on reads and writes. No background
 // goroutine or database update is required when the server becomes idle.
 func (a *artifactRegistry) current(name string) lease {
 	entry := a.servers[name]
-	if !entry.expires.After(a.now()) {
+	if !entry.expires.After(time.Now()) {
 		delete(a.servers, name)
 		return lease{}
 	}
 	return entry
 }
 
-func (a *artifactRegistry) list(w http.ResponseWriter, r *http.Request) {
+func (a *artifactRegistry) names() []string {
 	a.mu.Lock()
 	names := make([]string, 0, len(a.servers))
 	for name := range a.servers {
@@ -101,49 +103,67 @@ func (a *artifactRegistry) list(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Unlock()
 	sort.Strings(names)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(names)
+	return names
 }
 
-func (a *artifactRegistry) register(w http.ResponseWriter, r *http.Request) {
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil || !peer.Addr().IsLoopback() || r.Header.Get("Origin") != "" ||
-		subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+a.token)) != 1 {
-		http.Error(w, "Forbidden", http.StatusForbidden)
-		return
+func (a *artifactRegistry) list(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(a.names())
+}
+
+func (a *artifactRegistry) List(context.Context, *connect.Request[pb.ListIn]) (*connect.Response[pb.ListOut], error) {
+	return connect.NewResponse(&pb.ListOut{Names: a.names()}), nil
+}
+
+func (a *artifactRegistry) Register(_ context.Context, r *connect.Request[pb.RegisterIn]) (*connect.Response[pb.RegisterOut], error) {
+	if err := a.update(r.Peer(), r.Header(), r.Msg, false); err != nil {
+		return nil, err
 	}
-	name := r.PathValue("name")
-	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	var req registration
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-	dec.DisallowUnknownFields()
-	if !project.ValidID(name) || kind != "application/json" || dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF || req.Port == 0 || !instanceID.MatchString(req.Instance) {
-		http.Error(w, "Invalid artifact server registration", http.StatusBadRequest)
-		return
+	return connect.NewResponse(&pb.RegisterOut{TtlMillis: uint32(leaseTTL.Milliseconds())}), nil
+}
+
+func (a *artifactRegistry) Unregister(_ context.Context, r *connect.Request[pb.UnregisterIn]) (*connect.Response[pb.UnregisterOut], error) {
+	if err := a.update(r.Peer(), r.Header(), r.Msg, true); err != nil {
+		return nil, err
 	}
+	return connect.NewResponse(&pb.UnregisterOut{}), nil
+}
+
+type identity interface {
+	GetName() string
+	GetPort() uint32
+	GetInstance() string
+	proto.Message
+}
+
+func (a *artifactRegistry) update(remote connect.Peer, header http.Header, req identity, remove bool) error {
+	peer, err := netip.ParseAddrPort(remote.Addr)
+	if err != nil || !peer.Addr().IsLoopback() || header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(header.Get("Authorization")), []byte("Bearer "+a.token)) != 1 {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("registration requires local credentials"))
+	}
+
+	kind, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
+	if kind != "application/proto" || len(req.ProtoReflect().GetUnknown()) != 0 || !project.ValidID(req.GetName()) || req.GetPort() == 0 || req.GetPort() > 65535 || !instanceID.MatchString(req.GetInstance()) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid artifact server registration"))
+	}
+	port := uint16(req.GetPort())
 	a.mu.Lock()
-	entry := a.current(name)
-	if entry.handler != nil && entry.registration != req {
-		a.mu.Unlock()
-		http.Error(w, "Artifact server name already registered", http.StatusConflict)
-		return
+	defer a.mu.Unlock()
+	entry := a.current(req.GetName())
+	if entry.handler != nil && (entry.port != port || entry.instance != req.GetInstance()) {
+		return connect.NewError(connect.CodeAlreadyExists, errors.New("artifact server name already registered"))
 	}
-	if r.Method == http.MethodDelete {
-		delete(a.servers, name)
-		a.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-		return
+	if remove {
+		delete(a.servers, req.GetName())
+		return nil
 	}
 	if entry.handler == nil {
-		entry = lease{registration: req, handler: resourceProxy(req.Port)}
+		entry = lease{port: port, instance: req.GetInstance(), handler: resourceProxy(port)}
 	}
-	entry.expires = a.now().Add(leaseTTL)
-	a.servers[name] = entry
-	a.mu.Unlock()
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(map[string]int{"ttlSeconds": int(leaseTTL / time.Second)})
+	entry.expires = time.Now().Add(leaseTTL)
+	a.servers[req.GetName()] = entry
+	return nil
 }
 
 func (a *artifactRegistry) serve(w http.ResponseWriter, r *http.Request) {

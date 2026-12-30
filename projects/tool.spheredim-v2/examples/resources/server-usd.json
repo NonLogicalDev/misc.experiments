@@ -1,0 +1,15 @@
+{
+  "implementations": [
+    {
+      "name": "files",
+      "services": ["spheredim.files.v1.FileService"],
+      "argv": ["../../addons/artifact-files/bin/artifact-files", "artifacts.json"]
+    },
+    {
+      "name": "usd",
+      "services": ["spheredim.usd.v1.UsdService"],
+      "argv": ["../../addons/artifact-usd/.venv/bin/artifact-usd", "artifacts.json"],
+      "operations": ["stage.usda"]
+    }
+  ]
+}

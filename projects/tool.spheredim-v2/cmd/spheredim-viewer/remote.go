@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/server"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/artifactproxy"
 )
 
 // Keep the local viewer and its selected plugins at every project URL. Forward
@@ -20,7 +20,7 @@ func remoteViewer(address string, viewer http.Handler, bindings ...string) (http
 	}
 	target.Path = strings.TrimRight(target.Path, "/")
 	proxy := &httputil.ReverseProxy{
-		BufferPool: &server.ProxyBuffers,
+		BufferPool: &artifactproxy.ProxyBuffers,
 		Rewrite: func(req *httputil.ProxyRequest) {
 			req.SetURL(target)
 			req.Out.Header.Set("X-SphereDim-Viewer", "1")
@@ -43,6 +43,12 @@ func remoteViewer(address string, viewer http.Handler, bindings ...string) (http
 	})
 	api := http.NewServeMux()
 	api.Handle("GET /", forward)
+	// Forward read services only. The registration token stays on the API host.
+	for _, prefix := range []string{"", "/projects/{id}"} {
+		api.Handle("POST "+prefix+"/api/rpc/spheredim.rpc.v1.ProjectService/{method}", forward)
+		artifactproxy.MountRPC(api, prefix, forward)
+	}
+	api.Handle("POST /api/rpc/spheredim.rpc.v1.ArtifactRegistry/List", forward)
 	pages, err := viewerHandler(api, viewer, bindings...)
 	if err != nil {
 		return nil, err

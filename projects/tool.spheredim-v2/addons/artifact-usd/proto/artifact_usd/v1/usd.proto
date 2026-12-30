@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package spheredim.usd.v1;
+
+service UsdService {
+  rpc GetStage(GetStageIn) returns (GetStageOut);
+  rpc GetPrim(GetPrimIn) returns (GetPrimOut);
+}
+
+message GetStageIn { string resource = 1; }
+message GetStageOut { bytes usda = 1; }
+message GetPrimIn {
+  string resource = 1;
+  string path = 2;
+  optional string attribute = 3;
+}
+message GetPrimOut { bytes usda = 1; }

@@ -6,6 +6,7 @@ test("resolves and formats the URL-encoded artifact location", async () => {
   const original = globalThis.fetch;
   let requested = "";
   globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("/api/rpc/")) return new Response(null, { status: 405 });
     requested = String(input);
     return new Response(
       JSON.stringify({ machine: "render-host", path: "/data/scene.ply" }),

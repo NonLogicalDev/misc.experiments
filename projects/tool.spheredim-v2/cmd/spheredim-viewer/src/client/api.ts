@@ -6,7 +6,10 @@ export const projectBase =
     : (location.pathname.match(/^\/projects\/[\w.-]+(?=\/)/)?.[0] ?? "");
 export type CatalogEntry = { id: string; title: string; url: string };
 export async function readCatalog(signal?: AbortSignal) {
-  const entries = await getJson<CatalogEntry[]>("/api/projects", signal);
+  const out = await projectRead<{ projects?: CatalogEntry[] }, CatalogEntry[]>(
+    "ListProjects", {}, "/api/projects", signal, "",
+  );
+  const entries = Array.isArray(out) ? out : out.projects ?? [];
   if (!Array.isArray(entries) || entries.some((p) => typeof p?.id !== "string" ||
     !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/.test(p.id) ||
     (p.title != null && typeof p.title !== "string")))
@@ -15,18 +18,73 @@ export async function readCatalog(signal?: AbortSignal) {
 }
 export const referenceUrl = (id: string, index: number) =>
   projectBase + "/api/references/" + encodeURIComponent(id) + "/" + index;
-const getJson = async <T>(url: string, signal?: AbortSignal): Promise<T> => {
-  const response = await fetch(url, { signal, cache: "no-store" });
-  if (!response.ok) throw Error(`${url}: ${response.status}`);
+// Connect unary calls use the ProtoJSON representation in the browser.
+export async function unary<T>(url: string, input: object, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, {
+    method: "POST", signal, cache: "no-store",
+    headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw new CallError(response.status, url);
   return response.json();
+}
+
+class CallError extends Error {
+  constructor(readonly status: number, url: string) { super(`${url}: ${status}`); }
+}
+
+// An older server may still serve the user's existing project links.
+async function projectRead<T, Legacy = T>(
+  method: string, input: object, legacyUrl: string, signal?: AbortSignal,
+  base = projectBase, service = "ProjectService",
+): Promise<T | Legacy> {
+  try {
+    return await unary<T>(`${base}/api/rpc/spheredim.rpc.v1.${service}/${method}`, input, signal);
+  } catch (error) {
+    if (!(error instanceof CallError) || ![404,405].includes(error.status)) throw error;
+    const response = await fetch(legacyUrl, { signal, cache: "no-store" });
+    if (!response.ok) throw new CallError(response.status, legacyUrl);
+    return response.json();
+  }
+}
+
+export async function readProject(signal?: AbortSignal) {
+  const result = await projectRead<{ project: Project }, Project>(
+    "GetProject", {}, projectBase + "/api/project", signal,
+  );
+  return "project" in result ? result.project : result;
+}
+
+type Receipt = {
+  state: {
+    origin: { graph: { id: string; revision: string }; nodeId: string; attemptId: string };
+    status?: string; phase?: string; workerId?: string; observedAt?: string;
+    progress?: { done?: string; total?: string; unit?: string };
+    outputs?: Attempt["outputs"];
+  };
+  inputs?: Attempt["inputs"]; error?: string; checkpointId?: string; exitCode?: number;
 };
 
-export const readProject = (signal?: AbortSignal) =>
-  getJson<Project>(projectBase + "/api/project", signal);
-export const readAttempts = (signal?: AbortSignal) =>
-  getJson<Attempt[]>(projectBase + "/api/attempts", signal);
-export const readArtifactServers = (signal?: AbortSignal) =>
-  getJson<string[]>("/api/artifact-servers", signal);
+export async function readAttempts(signal?: AbortSignal): Promise<Attempt[]> {
+  const result = await projectRead<{ attempts?: Receipt[] }, Attempt[]>(
+    "ListAttempts", {}, projectBase + "/api/attempts", signal,
+  );
+  if (Array.isArray(result)) return result;
+  return (result.attempts ?? []).map(({ state, inputs, error, checkpointId, exitCode }) => ({
+    id: state.origin.attemptId, node_id: state.origin.nodeId,
+    graph_id: state.origin.graph.id, revision: state.origin.graph.revision,
+    status: state.status ?? "", phase: state.phase, worker: state.workerId,
+    progress: state.progress, outputs: state.outputs, updated_at: state.observedAt,
+    checkpoint_id: checkpointId, exit_code: exitCode, inputs, error,
+  }));
+}
+
+export async function readArtifactServers(signal?: AbortSignal) {
+  const out = await projectRead<{ names?: string[] }, string[]>(
+    "List", {}, "/api/artifact-servers", signal, "", "ArtifactRegistry",
+  );
+  return Array.isArray(out) ? out : out.names ?? [];
+}
 
 // Resource URLs stay stable when the viewer switches projects.
 export function resourceUrl(path: string, query?: URLSearchParams | Record<string, string>) {
@@ -52,7 +110,8 @@ export async function readArtifactLocation(
   id: string,
   signal?: AbortSignal,
 ): Promise<ArtifactLocation> {
-  const location = await getJson<ArtifactLocation>(
+  const location = await projectRead<ArtifactLocation>(
+    "GetLocation", { id },
     `${projectBase}/api/locations/${encodeURIComponent(id)}`,
     signal,
   );
@@ -75,11 +134,12 @@ export type ArtifactImpact = {
   attempts?: string[];
   missing?: string[];
 };
-export const readImpact = (id: string, signal: AbortSignal) =>
-  getJson<ArtifactImpact>(
-    projectBase + "/api/impact/" + encodeURIComponent(id),
-    signal,
+export async function readImpact(id: string, signal: AbortSignal): Promise<ArtifactImpact> {
+  const result = await projectRead<Omit<ArtifactImpact, "bytes"> & { bytes?: string | number }>(
+    "GetImpact", { id }, projectBase + "/api/impact/" + encodeURIComponent(id), signal,
   );
+  return { ...result, bytes: Number(result.bytes ?? 0) };
+}
 
 // Discover a provider's viewer type without transferring the artifact body.
 export async function inspectResource(path: string, signal?: AbortSignal) {

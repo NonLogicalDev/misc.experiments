@@ -1,7 +1,7 @@
-package server
+package server_test
 
 import (
-	"fmt"
+	"bytes"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,33 +12,62 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
+	pb "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1"
+	services "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1/proto_rpc_v1connect"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
+	server "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/server"
 )
 
+func withToken(t *testing.T, o server.Options, token string) (http.Handler, error) {
+	t.Helper()
+	o.ArtifactTokenFile = filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(o.ArtifactTokenFile, []byte(token), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return o.Handler()
+}
 func TestArtifactToken(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "walk")
+	if err := project.Init("../../examples/walk", root); err != nil {
+		t.Fatal(err)
+	}
 	path := t.TempDir() + "/token"
 	for _, invalid := range []string{"", "too short", strings.Repeat("a b", 20)} {
 		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := artifactToken(path); err == nil {
+		if _, err := (server.Options{Project: root, Flags: server.Flags{ArtifactTokenFile: path}}).Handler(); err == nil {
 			t.Error("accepted invalid token")
 		}
 	}
 }
 
 func TestArtifactServerExpiry(t *testing.T) {
-	now := time.Now()
-	a := newRegistry("token")
-	a.now = func() time.Time { return now }
-	a.servers["tiles"] = lease{handler: http.NotFoundHandler(), expires: now.Add(leaseTTL)}
-	if a.current("tiles").handler == nil {
-		t.Fatal("missing live server")
+	if testing.Short() {
+		t.Skip("waits for real registration expiry")
 	}
-	now = now.Add(leaseTTL)
-	if a.current("tiles").handler != nil || len(a.servers) != 0 {
-		t.Fatal("expired server still routed")
+	t.Parallel()
+	h, token := registrationFixture(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	c := services.NewArtifactRegistryClient(srv.Client(), srv.URL+"/api/rpc")
+	req := connect.NewRequest(&pb.RegisterIn{Name: "expiry", Instance: strings.Repeat("b", 32), Port: 12345})
+	req.Header().Set("Authorization", "Bearer "+token)
+	lease, err := c.Register(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
 	}
+	check := func(n int) {
+		list, err := c.List(t.Context(), connect.NewRequest(&pb.ListIn{}))
+		if err != nil || len(list.Msg.Names) != n {
+			t.Fatalf("expected %d active registrations: %v %v", n, list, err)
+		}
+	}
+	check(1)
+	time.Sleep(time.Duration(lease.Msg.TtlMillis) * time.Millisecond)
+	check(0)
 }
 
 func TestResourceProviders(t *testing.T) {
@@ -65,7 +94,7 @@ func TestResourceProviders(t *testing.T) {
 		}
 		return root
 	}
-	opts := Options{Project: initProject("walk"), Flags: Flags{Also: []string{initProject("photos")}}}
+	opts := server.Options{Project: initProject("walk"), Flags: server.Flags{Also: []string{initProject("photos")}}}
 	unconfigured, err := opts.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -76,16 +105,17 @@ func TestResourceProviders(t *testing.T) {
 		t.Fatalf("unconfigured route: %d", rec.Code)
 	}
 	token := strings.Repeat("a", 32)
-	h, err := catalog([]string{opts.Project, opts.Also[0]}, "", token)
+	h, err := withToken(t, opts, token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/artifact-servers/tiles", "/api/artifact-servers/layers"} {
-		body := fmt.Sprintf(`{"port":%d,"instance":"%s"}`, upstream.Listener.Addr().(*net.TCPAddr).Port, token)
-		req := httptest.NewRequest("PUT", path, strings.NewReader(body))
+	for _, name := range []string{"tiles", "layers"} {
+		body := registrationBody(t, name, upstream.Listener.Addr().(*net.TCPAddr).Port, strings.Repeat("b", 32))
+		req := httptest.NewRequest("POST", "/api/rpc/spheredim.rpc.v1.ArtifactRegistry/Register", bytes.NewReader(body))
 		req.RemoteAddr = "127.0.0.1:45678"
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", "application/proto")
+		req.Header.Set("Connect-Protocol-Version", "1")
 		res := httptest.NewRecorder()
 		h.ServeHTTP(res, req)
 		if res.Code != 200 {
@@ -157,8 +187,8 @@ func TestLogicalLocationServesRegisteredFile(t *testing.T) {
 		http.ServeContent(w, r, "scan.bin", time.Time{}, strings.NewReader("abcdef"))
 	}))
 	defer service.Close()
-	registry := newRegistry("test")
-	handler, err := registry.handlerForMachine(root, "test")
+	token := strings.Repeat("a", 32)
+	handler, err := withToken(t, server.Options{Project: root}, token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +203,21 @@ func TestLogicalLocationServesRegisteredFile(t *testing.T) {
 		}
 	}
 	read(404)
-	registry.servers["survey"] = lease{handler: resourceProxy(uint16(service.Listener.Addr().(*net.TCPAddr).Port)), expires: time.Now().Add(leaseTTL)}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	c := services.NewArtifactRegistryClient(srv.Client(), srv.URL+"/api/rpc")
+	port := uint32(service.Listener.Addr().(*net.TCPAddr).Port)
+	id := strings.Repeat("b", 32)
+	start := connect.NewRequest(&pb.RegisterIn{Name: "survey", Port: port, Instance: id})
+	start.Header().Set("Authorization", "Bearer "+token)
+	if _, err := c.Register(t.Context(), start); err != nil {
+		t.Fatal(err)
+	}
 	read(206)
-	delete(registry.servers, "survey")
+	stop := connect.NewRequest(&pb.UnregisterIn{Name: "survey", Port: port, Instance: id})
+	stop.Header().Set("Authorization", "Bearer "+token)
+	if _, err := c.Unregister(t.Context(), stop); err != nil {
+		t.Fatal(err)
+	}
 	read(404)
 }

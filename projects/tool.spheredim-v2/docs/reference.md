@@ -25,9 +25,11 @@ The [reconstruction techniques index](techniques/README.md) links diagnostics fo
 
 ## Build options
 
-Run `go run build.go build` for the CLI, worker and [Go viewer launcher](../cmd/spheredim-viewer/main.go). The launcher embeds the browser interface with Graph, Activity and logs. You can copy `.local/bin/spheredim-viewer` to another directory and run `spheredim-viewer PROJECT` there. The project stays on disk.
+Run `go run build.go build` for the CLI, worker, [artifact server](../cmd/spheredim-artifact-server) and [Go viewer launcher](../cmd/spheredim-viewer/main.go). The launcher embeds the browser interface with Graph, Activity and logs. You can copy `.local/bin/spheredim-viewer` to another directory and run `spheredim-viewer PROJECT` there. The project stays on disk.
 
-Use `--headless` to build just the CLI and worker. Choose plugins at build time to view specific kinds of artifacts.
+Use `--headless` to build the CLI, worker and artifact server without the viewer. Build each artifact addon separately with `go run build.go addon artifact-files` or `go run build.go addon artifact-usd`. Each command delegates to the addon's own `build.go`. You can also run `go run build.go build` or `go run build.go test` from the addon's directory.
+
+Choose viewer plugins at build time to view specific kinds of artifacts.
 
 ```sh
 go run build.go build --plugins=media,points,usd,web
@@ -36,7 +38,7 @@ go run build.go build --plugins=media,points,usd,web
 | Plugin | What it adds |
 | --- | --- |
 | `media` | Previews for images, video, text and other media |
-| `points` | A point cloud viewport and camera picker using the [point cloud renderer](../addons/point-cloud-renderer) |
+| `points` | A point cloud viewport and camera picker using the [point cloud renderer](../addons/viewer-plugin-point-cloud-renderer) |
 | `models` | Meshes, point clouds, Gaussian splats and camera tracks in the model panel |
 | `scene` | The scene graph, camera poses, tracks and PLY importers shared by the 3D plugins |
 | `usd` | [USD scenes](techniques/03-usd-scenes.md), layer controls and USDA layout export |
@@ -58,7 +60,7 @@ If SphereDim is already serving projects, give the viewer the server URL. For a 
 .local/bin/spheredim-viewer --server http://127.0.0.1:5189
 ```
 
-Open [the local viewer](http://127.0.0.1:5190/). The project picker lists every project the server publishes at `/api/projects`. It refreshes every 30 seconds and when the browser window regains focus. Selecting a project opens `/projects/<id>/`. Use that path to bookmark a specific project.
+Open [the local viewer](http://127.0.0.1:5190/). The project picker calls `ProjectService.ListProjects` and falls back to `/api/projects` on older servers. It refreshes every 30 seconds and when the browser window regains focus. Selecting a project opens `/projects/<id>/`. Use that path to bookmark a specific project.
 
 The launcher serves the interface and plugins you built locally. It forwards read requests for project data and scene features to the configured server. Mount named viewers on the launcher with `--viewer NAME=PATH`. You do not need the project directories on the viewer machine. Connect only to a trusted server. The viewer listens on loopback by default. Anyone who can reach the viewer can read the projects available through it.
 
@@ -78,6 +80,7 @@ A graph describes the processing steps and their dependencies. Each node represe
 - [Capture](../proto/spheredim/capture/v1/poses.proto) defines a collection of camera poses. Add tracks to order the poses or specify fixed lens transforms once per rig. Ports and artifacts can describe the file format with `mediaType`, its meaning with `contentType` and collection members with `memberMediaTypes`.
 - [Compute](../proto/spheredim/compute/v1) describes commands, environments and attempts. The CLI runs one explicitly selected node at a time. Use `graph@revision/node` to disambiguate a name. A downstream node can consume an earlier result by port. After multiple successful runs, pin an artifact in the graph to choose between them.
 - [Viewer](../proto/spheredim/viewer/v1) defines layouts, optional panels and scene layers. The default workspace offers Graph and Activity. Nodes can add several views or none. Pin a panel to a checkpoint or let it follow the selection. Link the `modelCamera` channel on two model panels that use the same camera asset to keep a shared track position and heading.
+- [ProjectService](../proto/spheredim/rpc/v1/project.proto) lists projects and attempts, reads a project and reports where an artifact lives and what depends on it. [ArtifactRegistry](../proto/spheredim/rpc/v1/registry.proto) manages artifact server registrations. Each addon defines the services for its own data.
 - [Browser components](../cmd/spheredim-viewer/src/index.ts) expose the project client, renderer, panel registry and message channels. Register an implementation by its versioned protobuf type. A custom interface can also replace the whole workspace.
 - `spheredim add-asset PROJECT FILE --media-type application/json` imports an independent file and prints its content ID. `spheredim add-workspace PROJECT layout.proto.json` appends a workspace revision. The last published workspace opens by default.
 
@@ -186,47 +189,53 @@ To keep the main explorer and mount the [field interface](../cmd/spheredim-viewe
 
 A pipeline can run an artifact server alongside SphereDim. It can serve a file in place, read part of an archive or compute a response on demand. The pipeline owns the format and the storage. One process registers a name once for the entire SphereDim server. It can then expose any number of artifacts of different types. You can start, replace or stop an artifact server while the viewer is open.
 
-Follow the [Python example](../examples/resources/README.md) to serve a point cloud and camera poses from one process. The [USD layout example](techniques/03-usd-scenes.md#read-a-layer-from-an-artifact-server) shows how to use a resource as a scene layer.
+Run one `spheredim-artifact-server` per machine. Its [startup configuration](../examples/resources/README.md#choose-implementations-at-startup) selects executable implementations and their routes. The proxy opens a Unix domain socket for each child and registers once with the project API. The local programs never register. The file and USD implementations can work from the same manifest.
 
-### Register a process
+Follow the [artifact server example](../examples/resources/README.md) to serve a point cloud and camera poses. The [USD layout example](techniques/03-usd-scenes.md#read-a-layer-from-an-artifact-server) shows how to use a resource as a scene layer.
 
-Enable registration with `--artifact-token-file PATH` on `spheredim serve` or `spheredim-viewer PROJECT`. With `spheredim-viewer --server URL`, register directly with the project server. Keep the token private. It grants a trusted local process permission to register a name. Anyone who can reach the SphereDim server can read published resources.
+### Register the proxy with the project API
 
-1. Listen on a free port on `127.0.0.1`. Generate a random 32-character lowercase hexadecimal instance ID once per process.
-2. Send `PUT /api/artifact-servers/<name>` over loopback with `Authorization: Bearer <token>`, `Content-Type: application/json` and a body such as `{"port":49152,"instance":"6ac8bb91469a4c7894f9d6fd888bbf03"}`. The name follows the project ID syntax. A successful response gives the lease duration in seconds as `{"ttlSeconds":30}`.
-3. Repeat the same request every 10 seconds. If SphereDim restarts, the next renewal registers the process again. A different port or instance claiming an active name receives HTTP 409.
-4. Send `DELETE` to the same URL with the same headers and body on shutdown. If the process disappears, SphereDim stops routing new requests when the lease expires.
+Enable registration with `--artifact-token-file PATH` on `spheredim serve` or `spheredim-viewer PROJECT`. Give the same private file to `spheredim-artifact-server` with `--token-file PATH`. When the viewer connects with `--server URL`, register the proxy directly with the project API on that machine.
+
+The proxy calls [ArtifactRegistry](../proto/spheredim/rpc/v1/registry.proto) at `/api/rpc` using Connect with binary protobuf. Registration and withdrawal require a loopback connection and a bearer token. Readers can call `List` without the token.
+
+1. The proxy calls `Register` with its public name, loopback port and a random instance ID. Every project on the server can now read its resources.
+2. The proxy renews the same registration at one third of the lifetime returned by the server. If renewals stop, the name expires.
+3. On shutdown the proxy calls `Unregister`. Only the same instance can renew or withdraw a live registration.
+
+Registrations live in memory. Pin a project artifact when a checkpoint must remain reproducible without the service.
 
 ### Read resources and query artifacts
 
-`GET /api/artifact-servers` lists active server names. SphereDim forwards requests under `/api/resources/<name>/` to the registered process at `http://127.0.0.1:<port>/`. The entire remaining path and query belong to that process. Links work across projects. Existing `/projects/<id>/api/resources/…` URLs are read aliases for the same resources.
+Use a Connect client for structured calls. For the example proxy named `survey`, set the client base URL to `/api/resources/survey/rpc`. Include any configured mount prefix before `rpc`. A generated client appends the service and method names. Each method takes a protobuf message named `<Method>In` and returns `<Method>Out`.
 
-For example, one artifact server called `survey` could offer these requests.
-
-| Request under `/api/resources/survey/` | Response |
+| Service | Methods |
 | --- | --- |
-| `points.ply` | Point cloud bytes |
-| `poses.json/inspect` | Number of camera positions and available queries |
-| `poses.json/positions?start=10&count=5` | Five positions |
-| `model.usdz/inspect` | Archive members, sizes and links |
-| `model.usdz/member?name=maps%2Fwood.png` | The embedded texture, with byte ranges relative to that member |
+| [FileService](../addons/artifact-files/proto/spheredim/files/v1/files.proto) | `ListResources`, `DescribeChunks`, `ListDirectory`, `Inspect`, `ReadPositions` |
+| [UsdService](../addons/artifact-usd/proto/artifact_usd/v1/usd.proto) | `GetStage`, `GetPrim` |
 
-The [example process](../examples/resources/provider.py) implements these operations. Other artifact servers can expose different APIs. A viewer plugin can build a URL with `resourceUrl("survey/poses.json/positions", { start: "10", count: "5" })`.
+The proxy routes calls by service name. A new addon can supply its own schema and client without changing the SphereDim server. The [example requests](../examples/resources/README.md#inspect-one-artifact) use Connect with ProtoJSON so you can try them with curl.
 
-SphereDim forwards GET and HEAD, including range and conditional headers. It strips browser credentials and rejects redirects. For partial reads, return `206 Partial Content` with a matching `Content-Range`. Keep the bytes stable for the lifetime of a resource URL. Include a revision or content hash in the path when the data changes.
+Use GET and HEAD for files, archive members and layers that need a URL. These paths are relative to `/api/resources/survey/`.
 
-Registrations live in memory. They do not create graph artifacts or retain data for replay. Pin a project artifact when a checkpoint must stay reproducible without the service.
+| Path | Result |
+| --- | --- |
+| `points.ply` | The point cloud or a byte range |
+| `model.usdz/stage.usda` | A hierarchy with relative references to deferred payloads |
+| `model.usdz/member?name=maps%2Fwood.png` | The embedded texture, with byte offsets relative to that member |
+
+SphereDim forwards range and conditional headers, strips browser credentials and rejects redirects from artifact servers. For partial reads, return HTTP 206 with a matching `Content-Range`. Use a revision or content hash in the path when readers need stable bytes across requests.
 
 ### Stream bytes on Linux
 
 Prefer kernel transfers when the artifact server can send bytes unchanged. Choose the system call for the source and destination.
 
-- For a regular file, use [sendfile(2)](https://man7.org/linux/man-pages/man2/sendfile.2.html) with the offset and length of the requested range. The [example provider](../examples/resources/provider.py) uses this for ordinary files, files in shared directories and uncompressed archive members.
+- For a regular file, use [sendfile(2)](https://man7.org/linux/man-pages/man2/sendfile.2.html) with the offset and length of the requested range. The [file addon](../addons/artifact-files/internal/service/http.go) passes regular files to Go’s HTTP server so it can use this optimization on supported connections. Archive members use bounded readers.
 - For a relay between plain sockets, use [splice(2)](https://man7.org/linux/man-pages/man2/splice.2.html) through a pipe. Limit reads to the remaining response body. Drain the pipe to the destination before reading more. Keep headers, framing and the next response out of the transfer.
 - Handle short transfers and interruptions. If the filesystem or socket cannot support the operation, resume with a bounded buffer at the first unsent byte. If the file ends early, close the connection. Appending an error page would corrupt the response.
 - Keep the normal stream writer for userspace TLS, compression and generated responses. Bypassing that writer can send plaintext or invalid data.
 
-These optimizations apply to each connection separately. SphereDim and the standalone viewer use Go HTTP reverse proxies with reusable 32 KiB buffers. Both still copy response bodies. A worker with a local mount can skip the HTTP path entirely.
+These optimizations apply to each connection separately. The artifact proxy, project API and standalone viewer use Go HTTP reverse proxies with reusable 32 KiB buffers. Each still copies response bodies. A worker with a local mount can skip the HTTP path entirely.
 
 ### Bind worker inputs
 

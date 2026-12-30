@@ -20,6 +20,15 @@ var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$`)
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
 func JSON(root string) ([]byte, error) {
+	p, err := Snapshot(root)
+	if err != nil {
+		return nil, err
+	}
+	return projection.Marshal(p)
+}
+
+// Snapshot resolves inherited graph media types for both API representations.
+func Snapshot(root string) (*proto_project_v1.Project, error) {
 	p, err := Load(root)
 	if err != nil {
 		return nil, err
@@ -39,7 +48,7 @@ func JSON(root string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return projection.Marshal(p)
+	return p, nil
 }
 
 // Local artifact locations always resolve inside the project directory.

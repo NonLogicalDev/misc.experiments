@@ -5,22 +5,15 @@ from pathlib import Path
 from pxr import Ar, Sdf, Tf, Usd, UsdUtils
 
 
-def selection(operation, query):
-    if operation == "stage.usda" and not query:
-        return None, None
-    if (operation != "prim.usda" or "path" not in query or query.keys() - {"path", "attribute"}
-            or any(len(values) != 1 or not values[0] for values in query.values())):
-        raise ValueError("Expected one prim path and at most one attribute")
-    text = query["path"][0]
-    if not Sdf.Path.IsValidPathString(text):
+def prim_path(text: str, attribute: str | None):
+    if not text or not Sdf.Path.IsValidPathString(text):
         raise ValueError("Invalid USD path")
     path = Sdf.Path(text)
     if not path.IsAbsolutePath() or not path.IsPrimPath() or path.ContainsPrimVariantSelection():
         raise ValueError("Expected an absolute prim path")
-    attribute = query["attribute"][0] if "attribute" in query else None
-    if attribute and not Sdf.Path.IsValidNamespacedIdentifier(attribute):
+    if attribute is not None and not Sdf.Path.IsValidNamespacedIdentifier(attribute):
         raise ValueError("Invalid USD attribute name")
-    return path, attribute
+    return path
 
 
 def copy_prim(source, output, selected, attribute, asset):
@@ -54,10 +47,9 @@ def copy_prim(source, output, selected, attribute, asset):
         dest.GetPayloads().AddPayload(asset, path)
 
 
-def layer(path: Path, operation: str, query: dict[str, list[str]], name: str | None = None) -> bytes:
-    """Return USDA bytes. Only the manifest determines the local file and public name."""
-    selected, attribute = selection(operation, query)
-    name = path.name if name is None else name
+def layer(path: Path, name: str, prim: str | None = None, attribute: str | None = None) -> bytes:
+    """Return a hierarchy, one composed prim or one attribute as USDA."""
+    selected = prim_path(prim, attribute) if prim is not None else None
     path = path.resolve(strict=True)
     if not name or name in (".", "..") or any(c in name for c in "/\\[]@?#\0\r\n"):
         raise ValueError("Expected a public filename")

@@ -1,0 +1,176 @@
+package service_test
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	pb "artifact-files/gen/spheredim/files/v1"
+	services "artifact-files/gen/spheredim/files/v1/proto_files_v1connect"
+	"artifact-files/internal/service"
+)
+
+func published(t *testing.T, key string, spec map[string]string) *service.Service {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{key: spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(t.TempDir(), "files.json")
+	if err = os.WriteFile(manifest, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := service.Open(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func inspectFile(t *testing.T, file *os.File, key, entry string) *pb.InspectOut {
+	t.Helper()
+	spec := map[string]string{"file": file.Name()}
+	if entry != "" {
+		spec["entry"] = entry
+	}
+	s := httptest.NewServer(published(t, key, spec).Handler())
+	defer s.Close()
+	c := services.NewFileServiceClient(s.Client(), s.URL)
+	out, err := c.Inspect(t.Context(), connect.NewRequest(&pb.InspectIn{Path: key}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out.Msg
+}
+
+func runOperation(t *testing.T, file *os.File, key, entry, request, interval string, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	method, op, ok := strings.Cut(request, " ")
+	if !ok {
+		method, op = "GET", request
+	}
+	uri := "/" + key
+	if op != "" {
+		uri += "/" + op
+	}
+	r := httptest.NewRequest(method, uri, nil)
+	if interval != "" {
+		r.Header.Set("Range", interval)
+	}
+	w := httptest.NewRecorder()
+	spec := map[string]string{"file": file.Name(), "artifactType": "org.example.v1/Scan"}
+	if entry != "" {
+		spec["entry"] = entry
+	}
+	published(t, key, spec).Handler().ServeHTTP(w, r)
+	if w.Code != status {
+		t.Fatalf("%s %s: got %d %s, want %d", key, request, w.Code, w.Body, status)
+	}
+	return w
+}
+
+func TestArchiveOperations(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "package"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	pack := zip.NewWriter(file)
+	for _, name := range []string{"folder/", "A & B/image.png", "compressed", "duplicate", "duplicate", "other"} {
+		header := zip.FileHeader{Name: name}
+		if name == "compressed" {
+			header.Method = zip.Deflate
+		}
+		out, err := pack.CreateHeader(&header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(name, "/") {
+			if _, err := out.Write([]byte("abcdef")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := pack.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	info := inspectFile(t, file, "model.usdz", "")
+	if len(info.Members) != 4 ||
+		info.Members[0].Name != "A & B/image.png" || info.Members[1].Href != "" || info.Members[2].Href != "" {
+		t.Fatal(info)
+	}
+	link := info.Members[0].Href
+	w := runOperation(t, file, "model.usdz", "", link, "bytes=1-3", 206)
+	if w.Header().Get("Content-Range") != "bytes 1-3/6" || w.Header().Get("Content-Type") != "image/png" ||
+		w.Header().Get("X-SphereDim-Artifact-Type") != "" || w.Body.String() != "bcd" {
+		t.Fatalf("%v %q", w.Header(), w.Body.String())
+	}
+	w = runOperation(t, file, "model.usdz", "", "HEAD "+link, "bytes=-2", 206)
+	if w.Body.Len() != 0 || w.Header().Get("Content-Length") != "2" {
+		t.Fatalf("HEAD: %v %q", w.Header(), w.Body.String())
+	}
+	runOperation(t, file, "model.usdz", "", link, "bytes=6-", 416)
+	for _, name := range []string{"compressed", "duplicate", "missing", "folder%2F"} {
+		runOperation(t, file, "model.usdz", "", "member?name="+name, "", 404)
+	}
+	runOperation(t, file, "model.usdz", "", "member?name=other&name=other", "", 400)
+	const entry = "A & B/image.png"
+	w = runOperation(t, file, "one.zip", entry, "", "bytes=4-55", 206)
+	if w.Body.String() != "ef" ||
+		w.Header().Get("X-SphereDim-Artifact-Type") != "org.example.v1/Scan" {
+		t.Fatalf("entry: %v %q", w.Header(), w.Body.String())
+	}
+	runOperation(t, file, "one.zip", entry, "member?name=other", "", 404)
+	info = inspectFile(t, file, "one.zip", entry)
+	if len(info.Members) != 0 || info.Bytes != 6 {
+		t.Fatal(info)
+	}
+}
+
+func TestPLYHeader(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "points.ply")
+	if err := os.WriteFile(name, []byte("ply\nformat ascii 1.0\nelement vertex 0\nend_header\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	info := inspectFile(t, file, "points.ply", "")
+	if len(info.Header) != 3 || info.Header[0] != "ply" {
+		t.Fatal(info)
+	}
+}
+
+func TestUnusableArchiveEntries(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "package"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	pack := zip.NewWriter(file)
+	for _, header := range []zip.FileHeader{
+		{Name: "encrypted", Flags: 1},
+		{Name: "mismatch", CompressedSize64: 1},
+		{Name: "past-end", CompressedSize64: 1 << 30, UncompressedSize64: 1 << 30},
+	} {
+		if _, err := pack.CreateRaw(&header); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pack.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"encrypted", "mismatch", "past-end"} {
+		runOperation(t, file, "model.usdz", "", "member?name="+name, "", 404)
+		runOperation(t, file, "view.bin", name, "", "", 503)
+	}
+}

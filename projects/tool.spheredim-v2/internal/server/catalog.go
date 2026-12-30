@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	pb "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 )
 
@@ -21,6 +22,7 @@ func catalog(roots []string, machine, token string) (http.Handler, error) {
 	registry := newRegistry(token)
 	registry.mount(mux)
 	var entries []entry
+	var projects []*pb.ProjectEntry
 	seen := map[string]bool{}
 	mux.Handle("GET /projects/", http.NotFoundHandler())
 	for i, root := range roots {
@@ -43,6 +45,12 @@ func catalog(roots []string, machine, token string) (http.Handler, error) {
 			mux.Handle("GET /api/", handler)
 		}
 		entries = append(entries, entry{p.Id, p.Title, prefix + "/"})
+		projects = append(projects, &pb.ProjectEntry{Id: p.Id, Title: p.Title, Url: prefix + "/"})
+		svc := &projectService{root: root, machine: machine, projects: &projects}
+		svc.mount(mux, prefix+"/api/rpc")
+		if i == 0 {
+			svc.mount(mux, "/api/rpc")
+		}
 	}
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

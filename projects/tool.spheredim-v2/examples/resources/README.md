@@ -1,78 +1,60 @@
 # Share artifacts across projects
 
-[provider.py](provider.py) registers once with SphereDim. Every project on that server can then read the resources in [artifacts.json](artifacts.json). This example shares a point cloud and its camera positions. It needs Python 3.10 or later on Linux or macOS.
+Use one [artifact server](../../cmd/spheredim-artifact-server) to share data with every project on a SphereDim server. This example reads a point cloud and camera poses in place. The files stay where the pipeline wrote them.
 
-Run the commands from `projects/tool.spheredim-v2` after [initializing the walk demo](../../README.md#open-the-scene). Stop the demo viewer if it still occupies port 5189. The commands below start the API alone. To browse the same project, run `.local/bin/spheredim-viewer --server http://127.0.0.1:5189` and open [the viewer](http://127.0.0.1:5190/).
+## Start the example
 
-1. Create a private registration token once, then start SphereDim. Keep the token outside the project and reuse it when restarting the server.
+Run these commands from the SphereDim v2 directory. Use a new directory for the demo or skip the init command if you already created it.
 
-   ```sh
-   (umask 077 && openssl rand -hex 32 > .local/artifact-token)
-   .local/bin/spheredim serve .local/demo --artifact-token-file .local/artifact-token
-   ```
-
-2. In another terminal, start the artifact server under the name `survey`.
-
-   ```sh
-   python3 examples/resources/provider.py examples/resources/artifacts.json \
-     --server http://127.0.0.1:5189 --token-file .local/artifact-token --name survey
-   ```
-
-3. In a third terminal, list registered servers and resources, inspect the camera file headers and read the first 21 bytes of the point cloud.
-
-   ```sh
-   api=http://127.0.0.1:5189/api
-   curl -sS "$api/artifact-servers"
-   curl -sS "$api/resources/survey/summary.json"
-   curl -I "$api/resources/survey/poses.json"
-   curl -i --range 0-20 "$api/resources/survey/points.ply"
-   ```
-
-Look for `survey` in the server list, `application/json` on the camera file and `206 Partial Content` on the PLY response. Request `summary.json?path=points.ply&chunk=4096` to calculate how many 4 KiB requests the point cloud needs. The sample contains 61,361 bytes and takes 15 requests.
-
-The registration token stays with the two servers. Anyone who can reach SphereDim can read the published resources. Press Ctrl+C to unregister the provider. If it crashes, its registration expires within 30 seconds.
-
-## Change what the server shares
-
-Each manifest key is a public resource path under `/api/resources/survey/`. The provider resolves `file` relative to the manifest. Set `contentType` to override the MIME type inferred from the public path. The key `summary.json` is reserved.
-
-To expose one uncompressed ZIP or USDZ entry, add an item like this to the manifest using your own file and entry names.
-
-```json
-{
-  "models/house.usdc": {
-    "file": "scene.usdz",
-    "entry": "meshes/house.usdc"
-  }
-}
+```sh
+go run build.go build --headless
+go run build.go addon artifact-files
+.local/bin/spheredim init examples/walk .local/demo
+test -f .local/artifact-token || (umask 077 && openssl rand -hex 32 > .local/artifact-token)
+.local/bin/spheredim serve .local/demo --artifact-token-file .local/artifact-token
 ```
 
-Byte ranges start at the entry’s first byte. Without `entry`, the provider serves the entire file. To update a running provider, write the complete new manifest to a temporary file in the same directory, then rename it over the original. The next request sees the new set of resources without a new registration.
+In another terminal, start the proxy. Keep the token private. The proxy uses it to register the name `survey` with the project API.
+
+```sh
+.local/bin/spheredim-artifact-server examples/resources/server.json \
+  --server http://127.0.0.1:5189 --token-file .local/artifact-token --name survey
+```
 
 ## Inspect one artifact
 
-The provider advertises each artifact’s inspection URL in the HTTP `Link` header with `rel="describedby"`. You can discover the fields in the PLY header or ask for five camera positions without downloading the point cloud or the entire camera table.
+In a third terminal, list the resources, request five camera positions and read the first 21 bytes of the point cloud.
 
 ```sh
 base=http://127.0.0.1:5189/api/resources/survey
-curl -sS "$base/points.ply/inspect"
-curl -sS "$base/poses.json/inspect"
-curl -sS "$base/poses.json/positions?start=10&count=5"
+files=$base/rpc/spheredim.files.v1.FileService
+rpc() {
+  curl -fsS -H 'Content-Type: application/json' -H 'Connect-Protocol-Version: 1' -d "$2" "$1"
+  printf '\n'
+}
+rpc "$files/ListResources" '{}'
+rpc "$files/ReadPositions" '{"path":"poses.json","start":"10","count":"5"}'
+curl -fsS -i --range 0-20 "$base/points.ply"
 ```
 
-The sample reads the small JSON table locally to answer a slice request. A provider for a large dataset could query an index. SphereDim forwards the request in either case.
+The first call lists the two entries in [artifacts.json](artifacts.json). The second returns coordinates. The last request returns HTTP 206 with a byte range. The shell examples use the ProtoJSON encoding of Connect RPC. A generated [FileService](../../addons/artifact-files/proto/spheredim/files/v1/files.proto) client can use binary protobuf with `$base/rpc` as its base URL.
 
-To inspect an entire archive, publish it under a key such as `model.usdz` without an `entry` restriction. Fetch `$base/model.usdz/inspect` to list its members. Each unique, unencrypted, uncompressed file has an `href` relative to that inspection URL. Follow the link with a range request to read just those bytes. For example, if the archive contains `maps/wood.png`, this reads its eight-byte signature.
+## Choose implementations at startup
 
-```sh
-curl -sS --range 0-7 "$base/model.usdz/member?name=maps%2Fwood.png" | od -tx1
-```
+[server.json](server.json) starts the file addon. [server-usd.json](server-usd.json) runs both addons against the same manifest. Paths in the command lines are relative to the configuration directory.
 
-These operations belong to the example provider. You can add other queries behind the same registration. Keep public artifact paths distinct from operation paths such as `poses.json/inspect`.
+- `argv` specifies the executable and its arguments. Only use trusted programs. They run with your account's permissions.
+- `services` lists the fully qualified protobuf services that the program handles. A client calls `rpc/<service>/<method>` under the mount.
+- `operations` selects file suffixes such as `stage.usda` for GET and HEAD requests. Omit the field for the default reader. Use an empty list for a service that only accepts RPCs.
+- `prefix` optionally mounts a program under a path such as `captures/`. The proxy strips that prefix before forwarding. The longest matching mount takes priority. Duplicate routes prevent startup.
+
+A program inherits a listening Unix domain socket through `SPHEREDIM_LISTEN_FD`. Serve HTTP on that socket, answer `HEAD /_spheredim/ready` with HTTP 204 and handle SIGTERM. The proxy registers once all programs are ready. If one exits unexpectedly, it withdraws the registration and stops the others.
+
+Restart the proxy to change routes or executables. To run either addon's tests independently, change to its directory and run `go run build.go test`. The [file addon](../../addons/artifact-files) owns its Go module. The [USD addon](../../addons/artifact-usd) uses uv to install its Python package and locked dependencies.
 
 ## Share a directory from a NAS
 
-Mount the capture directory on the machine running the provider. Choose a directory whose entire contents you intend to publish. A read-only mount lets you use the same files for [direct worker inputs](../../docs/reference.md#bind-worker-inputs).
+Mount the directory on the machine running the proxy. Add entries such as these to the manifest. Relative file paths resolve from the manifest's directory. Everyone with access to the API can read the shared files, including new files added later.
 
 ```json
 {
@@ -84,20 +66,26 @@ Mount the capture directory on the machine running the provider. Choose a direct
 }
 ```
 
-Request `$base/raw` to list the immediate children. Request `$base/raw/day1` to list that subdirectory or `$base/raw/day1/scan.zip` to read a file. The provider opens each component relative to the parent directory and skips symbolic links. It serves ordinary files in place, including byte ranges. Directory contents are live. New files become visible to everyone who can reach the server.
+On Linux and macOS the file addon skips symbolic links. List a directory or read part of a file with the same commands as before.
 
-On Linux the provider uses [sendfile for file ranges](../../docs/reference.md#stream-bytes-on-linux) when supported. The example keeps the file contents on the mount. It creates no second archive or project copy.
+```sh
+rpc "$files/ListDirectory" '{"path":"raw/day1"}'
+curl -fsS --range 0-63 "$base/raw/day1/scan.zip" | od -tx1
+rpc "$files/Inspect" '{"path":"model.usdz"}'
+```
+
+For a ZIP or USDZ file, `Inspect` returns member names and sizes. A member with an `href` can be read directly under the archive URL. For example, `$base/model.usdz/member?name=maps%2Fwood.png` serves a stored texture. Byte offsets start at the beginning of that member. To expose just one stored member, specify both `file` and `entry` in a manifest entry.
 
 ## Query a USD stage
 
-Run the provider with a Python interpreter that can import OpenUSD's `pxr` modules. Declare the trusted USD file explicitly in the manifest as shown above. Nested files under a shared directory support ordinary reads only. The client cannot choose a local stage filename for OpenUSD to compose.
+Build the second addon with `go run build.go addon artifact-usd`. Point `model.usdz` at a trusted USD package as above. Restart the proxy with `examples/resources/server-usd.json` in place of `examples/resources/server.json`.
 
 ```sh
-curl -fsS "$base/model.usdz/stage.usda" -o hierarchy.usda
-curl -fsSG "$base/model.usdz/prim.usda" --data-urlencode 'path=/World/House'
-curl -fsSG "$base/model.usdz/prim.usda" --data-urlencode 'path=/World/House/Roof' --data-urlencode 'attribute=points'
+curl -fsS "$base/model.usdz/stage.usda" | less
+usd=$base/rpc/spheredim.usd.v1.UsdService
+rpc "$usd/GetPrim" '{"resource":"model.usdz","path":"/World/Roof","attribute":"points"}'
 ```
 
-Choose paths from your hierarchy. The first request returns a USDA layer with transforms, extents and payload references to the original package. A client that composes the layer needs to resolve those references relative to its served URL. The second request returns properties of the selected prim with its ancestors' transforms. The last requests just the authored points attribute and the ancestor transforms. All three responses use `model/vnd.usda`.
+Choose a mesh path from your stage in place of `/World/Roof`. The stage URL lets USD resolve relative payload references. The [UsdService](../../addons/artifact-usd/proto/artifact_usd/v1/usd.proto) client can request the hierarchy with `GetStage` or one prim with `GetPrim`. Omit `attribute` for the whole prim. Both methods return USDA bytes, which ProtoJSON represents as base64. Only explicitly named USD files are available for composition.
 
-See [opening a served stage in the viewer](../../docs/techniques/03-usd-scenes.md#open-a-served-stage) for the browser workflow. Without the Python bindings, file and archive reads still work and the two USD query endpoints return HTTP 501.
+See [Read a layer from an artifact server](../../docs/techniques/03-usd-scenes.md#read-a-layer-from-an-artifact-server) to open the hierarchy in the viewer.

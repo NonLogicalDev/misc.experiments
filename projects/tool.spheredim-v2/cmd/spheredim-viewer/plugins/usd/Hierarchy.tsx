@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { USDAParser } from "three/addons/loaders/usd/USDAParser.js";
-import { resourceUrl } from "../../src/client/api";
+import { resourceUrl, unary } from "../../src/client/api";
 
 export function packageHierarchy(text: string, path: string) {
   if (!text.startsWith("#usda 1.0") || !/\.usdz\/stage\.usda$/i.test(path))
@@ -34,7 +34,29 @@ export function Hierarchy({ prims, resource }: PackageHierarchy) {
   const matches = prims.filter(({ path, type }) =>
     (type + " " + path).toLowerCase().includes(needle));
   const prim = prims.find((p) => p.path === selected);
-  const query = resource + "/prim.usda";
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function download(attribute?: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const [provider, ...path] = resource.split("/");
+      const result = await unary<{ usda: string }>(
+        resourceUrl(provider + "/rpc/spheredim.usd.v1.UsdService/GetPrim"),
+        { resource: path.join("/"), path: selected, attribute },
+      );
+      const bytes = Uint8Array.from(atob(result.usda), (c) => c.charCodeAt(0));
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([bytes], { type: "model/vnd.usda" }));
+      link.download = (attribute ?? "prim") + ".usda";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      setError("Could not read the selected USD prim.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <details className="usd-hierarchy">
       <summary>USD prims · {prims.length}</summary>
@@ -51,9 +73,10 @@ export function Hierarchy({ prims, resource }: PackageHierarchy) {
       {prim && <div>
         <code>{prim.path}</code>
         {Array.isArray(prim.extent) && <div>Extent · {prim.extent.join(", ")}</div>}
-        <a href={resourceUrl(query, { path: selected })} download="prim.usda">Download prim</a>
+        <button disabled={busy} onClick={() => download()}>Download prim</button>
         {["Mesh", "Points"].includes(prim.type) &&
-          <a href={resourceUrl(query, { path: selected, attribute: "points" })} download="points.usda">Points only</a>}
+          <button disabled={busy} onClick={() => download("points")}>Points only</button>}
+        {error && <div role="alert">{error}</div>}
       </div>}
     </details>
   );
