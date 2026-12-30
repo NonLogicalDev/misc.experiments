@@ -99,6 +99,25 @@ func Load(root string) (*proto_project_v1.Project, error) {
 	return readProject(db)
 }
 
+// ComposeCheckpoint resolves inputs against the same manifest revision that
+// receives the checkpoint. The callback must only read project metadata.
+func ComposeCheckpoint(root string, bind func(*proto_project_v1.Project) (*proto_project_v1.Checkpoint, error)) (*proto_project_v1.Checkpoint, error) {
+	var checkpoint *proto_project_v1.Checkpoint
+	err := updateManifest(root, func(p *proto_project_v1.Project) error {
+		c, err := bind(p)
+		if err != nil {
+			return err
+		}
+		p.Checkpoints = append(p.Checkpoints, c)
+		checkpoint = c
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return checkpoint, nil
+}
+
 // Publish serializes only the manifest update. Workers prepare media outside
 // this transaction so concurrent completions keep one another's checkpoints.
 func Publish(root string, cp *proto_project_v1.Checkpoint, assets []*proto_project_v1.Artifact) error {

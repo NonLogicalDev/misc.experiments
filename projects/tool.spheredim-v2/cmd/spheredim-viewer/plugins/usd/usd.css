@@ -43,30 +43,21 @@
   }
 }
 
-.usd-stage {
-  display: flex;
-  flex: 1;
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-}
-.usd-hierarchy {
-  position: absolute;
-  top: 52px;
-  right: 10px;
-  max-width: min(380px, 94%);
-  max-height: calc(100% - 70px);
-  overflow: auto;
-  border: 1px solid #41505f;
-  border-radius: 6px;
-  padding: 7px 9px;
+.cloud-layers .usd-hierarchy {
+  border-top: 1px solid #41505f;
   color: #dde7f0;
-  background: #101923ed;
-  font-size: 12px;
   overflow-wrap: anywhere;
 }
-.usd-hierarchy summary {
-  cursor: pointer;
+.usd-hierarchy[open] {
+  width: min(340px, 75cqw);
+  padding: 0 8px 8px;
+}
+.usd-hierarchy summary::before {
+  content: "▸";
+}
+.usd-hierarchy[open] > summary::before,
+.usd-hierarchy details[open] > summary::before {
+  content: "▾";
 }
 .usd-hierarchy input,
 .usd-hierarchy select {

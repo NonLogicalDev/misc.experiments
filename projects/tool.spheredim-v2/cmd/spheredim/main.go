@@ -9,6 +9,7 @@ import (
 	"os/signal"
 
 	"github.com/alecthomas/kong"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	pb "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
 
@@ -103,6 +104,12 @@ var cli struct {
 		Patch    string `required:"" type:"existingfile" help:"Partial Node ProtoJSON. Each supplied field replaces the entire field."`
 		Apply    bool   `help:"Publish the new revision. Omit to preview."`
 	} `cmd:"" help:"Amend a node in a new graph revision without running it."`
+	Compose struct {
+		Project string `arg:"" type:"existingdir"`
+		Node    string `arg:"" help:"Viewer node ID or graph@revision/node."`
+		ID      string `required:"" help:"New checkpoint ID."`
+		Title   string `help:"Checkpoint title. Defaults to the viewer node title."`
+	} `cmd:"" help:"Save a viewer's exact input bindings as a checkpoint without copying artifacts."`
 	AddGraph struct {
 		Project  string `arg:"" type:"existingdir"`
 		Resource string `arg:"" type:"existingfile"`
@@ -218,6 +225,13 @@ func execute(c *kong.Context) error {
 			return err
 		}
 		return printJSON(json.MarshalIndent(change, "", "  "))
+	case "compose":
+		arg := cli.Compose
+		cp, err := engine.Compose(arg.Project, arg.Node, arg.ID, arg.Title)
+		if err != nil {
+			return err
+		}
+		return printJSON(protojson.Marshal(cp))
 	case "add-graph":
 		return project.AddGraph(cli.AddGraph.Project, cli.AddGraph.Resource)
 	case "add-workspace":

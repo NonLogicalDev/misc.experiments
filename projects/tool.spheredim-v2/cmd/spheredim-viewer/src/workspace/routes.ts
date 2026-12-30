@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { LayoutSpec } from "./context";
-import type { Selection } from "../model/types";
+import type { Project, Selection } from "../model/types";
 
 export function tabKeys(tabs: { root?: LayoutSpec; title?: string }[]) {
   const taken = new Set<string>();
@@ -112,6 +112,20 @@ export function selectionRoute(current: URLSearchParams, s: Selection) {
     route.set("revision", s.revision);
   }
   return route;
+}
+
+// A saved composition selects both the viewer revision and the layout file.
+// A leftover node or resource URL must not replace either on reload.
+export function compositionRoute(route: URLSearchParams, project: Project | null) {
+  const id = route.get("checkpoint");
+  if (!id || !route.get("tab")?.startsWith("node-") ||
+      !project?.checkpoints?.some((cp) => cp.id === id && cp.composed))
+    return route;
+  const conflicts = ["node", "graph", "revision", "stage", "asset", "port", "side"];
+  if (!conflicts.some((key) => route.has(key))) return route;
+  const clean = new URLSearchParams(route);
+  for (const key of conflicts) clean.delete(key);
+  return clean;
 }
 export function routeSelection(route: URLSearchParams): Selection | undefined {
   const node = route.get("node"),

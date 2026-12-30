@@ -48,3 +48,42 @@ def Mesh "Roof" {
             read(denied, 404)
         self.manifest.write_text("{}")
         read(model + "/stage.usda", 404)
+
+    def test_expand_payloads(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / "house.usda").write_text('''#usda 1.0
+def Xform "House" (prepend payload = @interior.usda@</Set>) {}
+def Xform "Wing" (prepend payload = @missing.usda@</Set>) {}
+''')
+        (root / "interior.usda").write_text('''#usda 1.0
+def Xform "Set" {
+    def Scope "Room" {
+        def Mesh "Chair" {}
+    }
+    def Xform "Loft" (prepend payload = @loft.usda@</Set>) {}
+}
+''')
+        (root / "loft.usda").write_text('''#usda 1.0
+def Xform "Set" {
+    def Mesh "Window" {
+        point3f[] points = [(1, 2, 3)]
+    }
+}
+''')
+        resource = "scene/house.usda"
+        self.start_service(root, {resource: {"file": "house.usda"}})
+
+        # Jump straight to the nested payload with no preceding discovery call.
+        windows = self.list_children(resource, "/House/Loft")
+        self.assertEqual([(c.path, c.type_name) for c in windows], [("/House/Loft/Window", "Mesh")])
+        roots = self.list_children(resource, "/")
+        self.assertEqual([(c.path, c.has_children, c.has_payload) for c in roots],
+                         [("/House", False, True), ("/Wing", False, True)])
+        children = self.list_children(resource, "/House")
+        self.assertEqual([(c.path, c.has_children, c.has_payload) for c in children],
+                         [("/House/Room", True, False), ("/House/Loft", False, True)])
+        # A missing payload matters only when its own branch is expanded.
+        self.list_children(resource, "/Wing", status=503)
+        self.list_children("interior.usda", "/", status=404)

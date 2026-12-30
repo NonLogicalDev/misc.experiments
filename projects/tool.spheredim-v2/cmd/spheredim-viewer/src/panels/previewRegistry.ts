@@ -84,6 +84,7 @@ export const modelFormats: Record<string, string> = {
 // Package readers supply geometry. A layout document binds other artifacts
 // to named layers and can contribute a control to export the current layout.
 export type LayoutProps = {
+  project: Project;
   layers: BoundLayer[];
   settings: { hidden: string[]; size?: number };
 };
@@ -97,6 +98,7 @@ type SceneFormat = {
     children: (layers: LayerSpec[]) => ReactNode;
   }>;
   inputs?: (project: Project, id: string) => Record<string, string> | undefined;
+  LayerControls?: ComponentType<LayoutProps>;
   SaveLayout?: ComponentType<LayoutProps>;
   Open?: ComponentType<{ project: string; id: string }>;
 };

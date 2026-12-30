@@ -85,5 +85,6 @@ If you have only a folder of photos, neither recipe can reconstruct it directly.
 
 - [Viewer controls](docs/reference.md#explore-a-reconstruction) cover camera tracks, photo comparisons and recording a path through the scene.
 - [Reconstruction techniques](docs/techniques/README.md) explain how to investigate missing surfaces, moving objects and floating Gaussians.
+- [Compose a scene](examples/composition) shows how to combine a camera track, a point cloud and two Gaussian splat layers from different checkpoints without copying the source files.
 - [Artifact server example](examples/resources/README.md) shows how to use `spheredim-artifact-server` to share files and directories across projects or query part of a USD scene.
 - [Project reference](docs/reference.md) covers build options, custom processing steps, viewers and storage management.

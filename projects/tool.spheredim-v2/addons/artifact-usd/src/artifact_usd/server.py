@@ -11,7 +11,7 @@ import uvicorn
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from .layers import layer
+from .layers import layer, list_children
 from .v1 import usd_pb2 as pb
 from .v1.usd_connect import UsdServiceWSGIApplication
 
@@ -42,7 +42,7 @@ class UsdService:
         self.manifest = manifest
         self.slots = threading.BoundedSemaphore(2)
 
-    def compose(self, resource, prim=None, attribute=None):
+    def query(self, resource, operation, *args):
         try:
             path = stages(self.manifest).get(resource)
         except (OSError, ValueError) as exc:
@@ -50,7 +50,8 @@ class UsdService:
         if path is None:
             raise ConnectError(Code.NOT_FOUND, "Unknown resource")
         try:
-            return layer(path, resource.rsplit("/", 1)[-1], prim, attribute)
+            with self.slots:
+                return operation(path, *args)
         except KeyError as exc:
             raise ConnectError(Code.NOT_FOUND, "Unknown prim or attribute") from exc
         except ValueError as exc:
@@ -58,15 +59,18 @@ class UsdService:
         except OSError as exc:
             raise ConnectError(Code.UNAVAILABLE, "Stage unavailable") from exc
 
+    def list_children(self, request: pb.ListChildrenIn, ctx) -> pb.ListChildrenOut:
+        children = self.query(request.resource, list_children, request.path)
+        return pb.ListChildrenOut(children=children)
+
     def get_stage(self, request: pb.GetStageIn, ctx) -> pb.GetStageOut:
-        with self.slots:
-            data = self.compose(request.resource)
+        data = self.query(request.resource, layer, request.resource.rsplit("/", 1)[-1])
         return pb.GetStageOut(usda=data)
 
     def get_prim(self, request: pb.GetPrimIn, ctx) -> pb.GetPrimOut:
         attribute = request.attribute if request.HasField("attribute") else None
-        with self.slots:
-            data = self.compose(request.resource, request.path, attribute)
+        data = self.query(request.resource, layer, request.resource.rsplit("/", 1)[-1],
+                          request.path, attribute)
         return pb.GetPrimOut(usda=data)
 
 

@@ -4,7 +4,13 @@ A stage describes where each result sits and which camera table belongs to it. S
 
 Build the viewer with `go run build.go build --plugins=usd`. The USD plugin can open a USDA file with meshes and point clouds directly. To compare those objects with Gaussian splats or use a recorded camera track, bind the other artifacts to named ports in a USDA layout. The layout keeps the original assets separate.
 
-In **Blender · USD**, choose **Source** to see one result. Open **Layers** to show others at the same viewpoint. Use **Save layout (.usda)** to keep the transforms, visibility and point sizes. The USDZ button opens or downloads the packaged Blender model. The other scans stay in the project.
+Choose **Source** to see one result. Open **Layers** to show others at the same viewpoint. **Save layout** saves the transforms, visibility and point sizes. **Export model** opens or downloads the selected model package. Other layers keep their own source files.
+
+## Compose results from different iterations
+
+Use the [composition example](../../examples/composition) to save a viewer with a camera track from one checkpoint, a point cloud from another and two splats from a third. The small layout names the layers and their input ports. The [checkpoint](../reference.md#save-a-viewer-as-a-checkpoint) binds those ports to specific artifacts. A layer can also name a resource served by a pipeline.
+
+The viewer follows these links. A worker can publish the layout without mounting the other workers’ files. Keep separate transforms when runs use different coordinate systems. Sharing a camera track assumes compatible coordinates. Verify known features from multiple camera positions before comparing results.
 
 ## What viewers read
 
@@ -83,11 +89,13 @@ The supplied iOS and Insta360 pipelines publish `scene.usda` as the first previe
 Open a USDA panel and add one of these parameters to its URL.
 
 - `&stage=survey/run/scene.usda` reads the layout and resolves its relative sources in the same directory. Publish the referenced files there, including the inherited `poses.json` for the iOS paging stage. An explicit `spheredim:resource` can point to another registered server. This mode ignores unrelated checkpoint bindings.
-- `&stage=survey/model.usdz/stage.usda` opens the [OpenUSD hierarchy](../../examples/resources/README.md#query-a-usd-stage) for a package. Expand **USD prims** to search by type or path. Select a mesh to inspect its extent, download its prim or request **Points only**. Geometry and textures stream from the original package by range. The browser uses the hierarchy for inspection and the package's own index for rendering.
+- `&stage=survey/model.usdz/stage.usda` opens the model. Choose **Layers → Browse objects** to search the hierarchy. Select an object to see its details. The [OpenUSD addon](../../examples/resources/README.md#query-a-usd-stage) can return one object or just its points.
 
 Remove the parameter to restore the checkpoint. A saved layout uses the checkpoint's artifact IDs when bound. Relative sources let the same layout travel with its data without embedding PLY, RAD or JSON bytes.
 
 ## What the browser downloads
+
+For an indexed USDZ, the object browser reuses the path table that the renderer already read. For a linked package without a loaded index, opening the object browser requests only the children of the current path from `UsdService.ListChildren`. Expanding an object requests its children. **Load all objects** explicitly requests a full hierarchy. The service can still read metadata locally to compose each response.
 
 The viewer requests the active track and camera sets for visible layers. It defers geometry for hidden layers. A camera frustum test uses world-space bounds to select meshes. A wall can hide a mesh inside the frustum, so a selection can include objects behind that wall. A wide overview can load the whole scene.
 

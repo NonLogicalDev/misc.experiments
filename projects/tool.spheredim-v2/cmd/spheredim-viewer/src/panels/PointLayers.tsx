@@ -1,13 +1,16 @@
+import type { Project } from "../model/types";
 import { Layers } from "lucide-react";
 import { sceneFormats } from "./previewRegistry";
 import type { BoundLayer as Cloud } from "../../plugins/scene/layers";
 import { Range } from "./CameraTimeline";
 import type { LayerSettings as Settings } from "../scene/renderStage";
 export function PointLayers({
+  project,
   layers,
   settings,
   change,
 }: {
+  project: Project;
   layers: Cloud[];
   settings: Settings;
   change: (next: Settings) => void;
@@ -65,9 +68,14 @@ export function PointLayers({
             </label>
           </>
         )}
+        {Array.from(sceneFormats, ([format, { LayerControls }]) =>
+          LayerControls ? (
+            <LayerControls key={format} project={project} layers={layers} settings={settings} />
+          ) : null,
+        )}
         {Array.from(sceneFormats, ([format, { SaveLayout }]) =>
           SaveLayout ? (
-            <SaveLayout key={format} layers={layers} settings={settings} />
+            <SaveLayout key={format} project={project} layers={layers} settings={settings} />
           ) : null,
         )}
       </div>

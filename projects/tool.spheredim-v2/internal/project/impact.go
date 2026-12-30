@@ -45,7 +45,7 @@ func (out impacts) references(tx *sql.Tx, p *pb.Project) error {
 					ports[port] = id
 				}
 			}
-			if len(c.ParentIds) != 1 {
+			if c.Composed || len(c.ParentIds) != 1 {
 				break
 			}
 			c = cps[c.ParentIds[0]]

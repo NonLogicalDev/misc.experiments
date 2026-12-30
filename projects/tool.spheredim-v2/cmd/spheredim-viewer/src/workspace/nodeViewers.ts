@@ -22,7 +22,7 @@ export function checkpointNode(
     const nodes: Node[] = graph.content.typedConfig?.nodes ?? [];
     for (const node of nodes) {
       const linked =
-        node.checkpointId === checkpoint.id ||
+        (!checkpoint.composed && node.checkpointId === checkpoint.id) ||
         checkpoint.origins?.some(
           (origin) =>
             origin.graph?.id === graph.id &&
@@ -103,6 +103,7 @@ export function previewWorkspace(
   owner?: Node,
   graph?: Resource,
   bindings?: { values: Record<string, string>; missing: string[] },
+  checkpoint?: Checkpoint,
 ): WorkspaceSpec {
   const key = route.get("tab");
   if (!key) return base;
@@ -137,8 +138,21 @@ export function previewWorkspace(
     if (!tab?.root?.panel) return base;
     panel = tab.root.panel;
     if (isViewer(owner)) {
-      if (!bindings) return base;
-      panel = { ...panel, inputs: bindings.values, missing: bindings.missing };
+      const id = route.get("checkpoint");
+      const snapshot = id
+        ? project.checkpoints?.find((cp) => cp.id === id)
+        : checkpoint;
+      if (snapshot?.composed) {
+        // Replaying a saved composition never consults newer upstream jobs.
+        const inputs = snapshot.outputs ?? {};
+        const missing = Object.keys(owner.dependencies ?? {}).filter(
+          (port) => !Object.hasOwn(inputs, port) || !inputs[port],
+        );
+        panel = { ...panel, checkpointId: snapshot.id, inputs, missing };
+      } else {
+        if (!bindings) return base;
+        panel = { ...panel, inputs: bindings.values, missing: bindings.missing };
+      }
     }
     title = tab.title || owner.title || owner.id;
   }

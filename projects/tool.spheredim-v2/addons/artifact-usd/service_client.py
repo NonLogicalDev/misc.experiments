@@ -69,3 +69,10 @@ class ServiceProcess:
                              message.SerializeToString())
         if status == 200:
             return usd_pb2.GetPrimOut.FromString(response).usda
+
+    def list_children(self, resource, path, status=200):
+        message = usd_pb2.ListChildrenIn(resource=resource, path=path)
+        response = self.read("/spheredim.usd.v1.UsdService/ListChildren", status, "POST",
+                             message.SerializeToString())
+        if status == 200:
+            return usd_pb2.ListChildrenOut.FromString(response).children

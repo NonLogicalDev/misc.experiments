@@ -7,7 +7,8 @@ import { registerSceneFormat, type LayoutProps } from "../../src/panels/previewR
 import { registerGeometryReader, type Importer } from "../scene/compose";
 import { stageInputs } from "./inputs";
 import "./usd.css";
-import { Hierarchy, packageHierarchy, type PackageHierarchy } from "./Hierarchy";
+import { Hierarchy, type PackageSource } from "./Hierarchy";
+import { resourcePrefix } from "../../src/client/resources";
 import { identity, readStage, writeStage, type StagePrim } from "./usdStage";
 
 export * from "./usdStage";
@@ -24,7 +25,7 @@ export function register() {
     registerGeometryReader("usdz", packageReader),
     registerSceneFormat("usdz", {
       mime: "model/vnd.usdz+zip",
-      sourceName: "USDZ source",
+      sourceName: "Model",
       Open: OpenPackage,
     }),
     registerSceneFormat("usda", {
@@ -32,6 +33,7 @@ export function register() {
       sourceName: "Scene source",
       Document: StageDocument,
       inputs: stageInputs,
+      LayerControls: Objects,
       SaveLayout,
     }),
   ];
@@ -56,23 +58,24 @@ function StageDocument({ id, port, cameraPort, children }: {
   children: (layers: StagePrim[]) => ReactNode;
 }) {
   const path = useRoute().get("stage") || undefined;
-  const [doc, setDoc] = useState<{ layers: StagePrim[]; hierarchy?: PackageHierarchy }>();
+  const [doc, setDoc] = useState<{ layers: StagePrim[] }>();
   const [error, setError] = useState("");
   useEffect(() => {
     const abort = new AbortController();
     async function read() {
-      const response = await fetch(path ? resourceUrl(path) : assetUrl(id), { signal: abort.signal });
-      if (!response.ok) throw Error("USD stage · HTTP " + response.status);
-      const text = await response.text();
+      // A package link is enough to start the range reader. Its path table
+      // also drives the prim inspector, so no flattened stage is requested.
       if (path && /\.usdz\/stage\.usda$/i.test(path)) {
-        const hierarchy = packageHierarchy(text, path);
-        const layer = { id: "model", title: hierarchy.name, resource: hierarchy.resource,
-          port: "model", format: "usdz", matrix: identity, visible: true };
-        if (!abort.signal.aborted) setDoc({ layers: [layer], hierarchy });
+        const resource = path.slice(0, -"/stage.usda".length);
+        setDoc({ layers: [{ id: "model", title: resource.split("/").at(-1)!.replace(/\.usdz$/i, "") || "Model",
+          resource, port: "model", format: "usdz", matrix: identity, visible: true }] });
         return;
       }
+      const response = await fetch(path ? resourceUrl(path) : assetUrl(id), { signal: abort.signal });
+      if (!response.ok) throw Error("Scene · HTTP " + response.status);
+      const text = await response.text();
       const prims = documentLayers(text, port, cameraPort, path);
-      if (!prims.length) throw Error("Empty USD stage");
+      if (!prims.length) throw Error("Empty scene");
       if (!abort.signal.aborted) setDoc({ layers: prims });
     }
     read().catch((e) => {
@@ -80,17 +83,25 @@ function StageDocument({ id, port, cameraPort, children }: {
     });
     return () => abort.abort();
   }, [id, port, cameraPort, path]);
-  if (doc?.hierarchy) return (
-    <div className="usd-stage">
-      {children(doc.layers)}
-      <Hierarchy {...doc.hierarchy} />
-    </div>
-  );
   return doc ? (
     children(doc.layers)
   ) : (
-    <div className="model-message">{error || "Reading USD stage…"}</div>
+    <div className="model-message">{error || "Opening scene…"}</div>
   );
+}
+
+function Objects({ project, layers }: LayoutProps) {
+  const packages: PackageSource[] = [];
+  for (const layer of layers) {
+    if (layer.format !== "usdz") continue;
+    const id = layer.artifact;
+    const location = id.startsWith(resourcePrefix) ? id
+      : project.artifacts?.find((a) => a.id === id)?.locations?.[0];
+    const resource = location?.startsWith(resourcePrefix)
+      ? location.slice(resourcePrefix.length) : undefined;
+    packages.push({ title: layer.title, url: sceneUrl(id), resource });
+  }
+  return packages.length ? <Hierarchy packages={packages} /> : null;
 }
 
 function SaveLayout({ layers, settings }: LayoutProps) {
@@ -125,9 +136,9 @@ function SaveLayout({ layers, settings }: LayoutProps) {
         type="button"
         className="save-stage"
         onClick={downloadStage}
-        title="Save layout and port names. The assets stay in the project."
+        title="Download the layout as USDA. The source files stay in place."
       >
-        <Download size={13} /> Save layout (.usda)
+        <Download size={13} /> Save layout
       </button>
       {exportError && <div role="alert">{exportError}</div>}
     </>
@@ -154,7 +165,7 @@ function OpenPackage({ id, project }: { id: string; project: string }) {
         alt=""
         src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%23cbbaff' viewBox='0 0 24 24' stroke-width='1.7'%3E%3Cpath d='M12 2 2 7v10l10 5 10-5V7L12 2ZM2 7l10 5 10-5M12 12v10'/%3E%3C/svg%3E"
       />
-      USDZ
+      Export model
     </a>
   );
 }

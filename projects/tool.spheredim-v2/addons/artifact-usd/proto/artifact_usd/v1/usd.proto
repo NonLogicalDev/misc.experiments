@@ -3,8 +3,21 @@ syntax = "proto3";
 package spheredim.usd.v1;
 
 service UsdService {
+  rpc ListChildren(ListChildrenIn) returns (ListChildrenOut);
   rpc GetStage(GetStageIn) returns (GetStageOut);
   rpc GetPrim(GetPrimIn) returns (GetPrimOut);
+}
+
+message ListChildrenIn {
+  string resource = 1;
+  string path = 2; // Absolute prim path, or "/" for the pseudo-root.
+}
+message ListChildrenOut { repeated Child children = 1; }
+message Child {
+  string path = 1;
+  string type_name = 2;
+  bool has_children = 3; // Immediate children visible without loading this payload.
+  optional bool has_payload = 4; // Expanding this prim may reveal more children.
 }
 
 message GetStageIn { string resource = 1; }

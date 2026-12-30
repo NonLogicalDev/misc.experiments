@@ -94,7 +94,8 @@ export function checkpointFor(
   panel: PanelSpec,
   context: PanelContext,
 ): Checkpoint | undefined {
-  if (panel.inputs) return { id: panel.id ?? "preview", outputs: panel.inputs };
+  if (panel.inputs)
+    return { id: panel.checkpointId ?? panel.id ?? "preview", outputs: panel.inputs };
   return resolveCheckpoint(
     context.project,
     panel.checkpointId

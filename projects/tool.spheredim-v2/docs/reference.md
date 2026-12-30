@@ -170,6 +170,18 @@ For several clouds, set `ModelPanel.format` to `points-ply` and supply `layers` 
 
 Use a [USD stage](techniques/03-usd-scenes.md) to compare a Blender USDZ, splats, point clouds and meshes in one view. Choose **Source** for a single result and **Layers** to overlay results or save the layout.
 
+## Save a viewer as a checkpoint
+
+The [composition example](../examples/composition) combines one camera path, a point cloud and two Gaussian splat layers from three different checkpoints. A `ViewerNode` declares the viewer and names its inputs. Each input can refer to an artifact ID or a saved output on another node. Use a `CheckpointNode` for each specific iteration you want to keep.
+
+```sh
+.local/bin/spheredim compose PROJECT review@1/compare --id review
+```
+
+This saves the viewer's graph revision and maps each input name to its resolved artifact ID. The checkpoint records its source checkpoints as parents. A parent contributes only the selected ports. SphereDim rejects ambiguous runs and expired or evicted artifacts. The operation reads project metadata, so it can run while a provider is offline. It creates no worker attempt and copies no media.
+
+Open the new checkpoint from history to replay that selection. Opening the viewer node in the graph uses the graph's current inputs. A replay pins the project artifact IDs. Keep the underlying bytes available and use versioned resource paths for external data that must stay reproducible. Check eviction impact before deleting a source.
+
 ## Execution and serving
 
 Run trusted commands only. The native worker inherits its host's permissions. Each attempt has `inputs/`, `scratch/`, `outputs/` and `run.log`. Published files stay in `outputs/`. Copy the complete project when moving it. The separate `spheredim-worker` accepts one resolved job over stdin. The local CLI runs the same worker code directly. Dispatch across machines and environment provisioning are still external.
@@ -212,7 +224,7 @@ Use a Connect client for structured calls. For the example proxy named `survey`,
 | Service | Methods |
 | --- | --- |
 | [FileService](../addons/artifact-files/proto/spheredim/files/v1/files.proto) | `ListResources`, `DescribeChunks`, `ListDirectory`, `Inspect`, `ReadPositions` |
-| [UsdService](../addons/artifact-usd/proto/artifact_usd/v1/usd.proto) | `GetStage`, `GetPrim` |
+| [UsdService](../addons/artifact-usd/proto/artifact_usd/v1/usd.proto) | `ListChildren`, `GetStage`, `GetPrim` |
 
 The proxy routes calls by service name. A new addon can supply its own schema and client without changing the SphereDim server. The [example requests](../examples/resources/README.md#inspect-one-artifact) use Connect with ProtoJSON so you can try them with curl.
 

@@ -1211,6 +1211,7 @@ function SceneView({
         <div className="model-overlays">
           {active && (
             <PointLayers
+              project={context.project}
               layers={layers}
               settings={{ hidden, tint, size }}
               change={(settings) => {

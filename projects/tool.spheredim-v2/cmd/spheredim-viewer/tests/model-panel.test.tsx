@@ -9,7 +9,7 @@ import type { PanelContext } from "../src/workspace";
 registerScene();
 const bytes = (text: string) =>
   new TextEncoder().encode(text).buffer as ArrayBuffer;
-test("point-cloud loading keeps the layer menu and one status in the same stack", () => {
+test("point-cloud layers stay available during loading and the layout export follows plugin registration", () => {
   const layers = ["garden", "living", "rooms"].map((id) => ({
     id,
     sources: { points: id },
@@ -36,19 +36,16 @@ test("point-cloud loading keeps the layer menu and one status in the same stack"
   const html = renderToStaticMarkup(
     <ModelPanel context={context} panel={panel} />,
   );
-  expect(html).toContain(
-    '<div class="model-overlays"><details class="cloud-layers">',
-  );
-  expect(html).toContain(
-    '</details><div class="model-status" role="status">Loading 3 point clouds…</div></div>',
-  );
-  expect(html.match(/class="model-status"/g)).toHaveLength(1);
+  expect(html).toContain("Layers");
+  for (const { id } of layers) expect(html).toContain(id);
+  expect(html).toContain("Loading 3 point clouds");
+  expect(html.match(/role="status"/g)).toHaveLength(1);
   expect(html).not.toContain("Save layout");
   const remove = registerUSD();
   onTestFinished(remove);
   expect(renderToStaticMarkup(
     <ModelPanel context={context} panel={panel} />,
-  )).toContain("Save layout (.usda)");
+  )).toContain("Save layout");
   remove();
   expect(renderToStaticMarkup(
     <ModelPanel context={context} panel={panel} />,

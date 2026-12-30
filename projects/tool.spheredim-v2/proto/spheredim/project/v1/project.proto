@@ -81,6 +81,9 @@ message Checkpoint {
   map<string, string> outputs = 6; // Name -> artifact ID.
   repeated Extension views = 7; // Scene descriptions. Layouts live separately.
   RetentionTag retention_tag = 8;
+  // A saved ViewerNode binds exactly these outputs, even with one parent.
+  // Its origin identifies the graph revision containing the viewer settings.
+  bool composed = 9;
 }
 
 message Origin {

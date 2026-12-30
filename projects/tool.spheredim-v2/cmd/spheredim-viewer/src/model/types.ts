@@ -6,6 +6,7 @@ export type RetentionTag =
   | "RETENTION_TAG_UNSPECIFIED";
 export type Checkpoint = {
   id: string;
+  composed?: boolean;
   retentionTag?: RetentionTag;
   title?: string;
   notes?: string;

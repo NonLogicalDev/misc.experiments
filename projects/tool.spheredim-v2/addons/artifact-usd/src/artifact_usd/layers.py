@@ -16,6 +16,33 @@ def prim_path(text: str, attribute: str | None):
     return path
 
 
+def list_children(path: Path, parent: str):
+    """Describe one level without materializing attributes or loading sibling payloads."""
+    target = Sdf.Path.absoluteRootPath if parent == "/" else prim_path(parent, None)
+    try:
+        stage = Usd.Stage.OpenMasked(str(path.resolve(strict=True)),
+                                     Usd.StagePopulationMask([target]), load=Usd.Stage.LoadNone)
+        node = stage.GetPseudoRoot()
+        for prefix in target.GetPrefixes():
+            node = stage.GetPrimAtPath(prefix)
+            if not node or not node.IsActive() or node.IsAbstract():
+                raise KeyError(parent)
+            if node.HasPayload() and not node.IsLoaded():
+                stage.Load(prefix, Usd.LoadWithoutDescendants)
+                if node.GetPrimIndex().localErrors:
+                    raise OSError("Could not compose USD payload")
+        # Usd.PrimDefaultPredicate excludes unloaded payloads. They must remain
+        # discoverable even when all their descendants live in another file.
+        visible = Usd.TraverseInstanceProxies(Usd.PrimIsActive & Usd.PrimIsDefined & ~Usd.PrimIsAbstract)
+        return [
+            dict(path=str(child.GetPath()), type_name=child.GetTypeName(),
+                 has_children=bool(child.GetFilteredChildren(visible)), has_payload=child.HasPayload())
+            for child in node.GetFilteredChildren(visible)
+        ]
+    except Tf.ErrorException as error:
+        raise OSError("Could not inspect USD stage") from error
+
+
 def copy_prim(source, output, selected, attribute, asset):
     path = source.GetPath()
     dest = output.DefinePrim(path, source.GetTypeName())

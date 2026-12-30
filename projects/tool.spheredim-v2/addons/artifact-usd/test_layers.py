@@ -110,3 +110,18 @@ class USDService(ServiceProcess, unittest.TestCase):
                 self.get_prim("source.usdc", self.mesh, attribute, status=400)
         self.get_prim("source.usdc", "/Unknown", status=404)
         self.get_prim("source.usdc", self.mesh, "unknown", status=404)
+
+    def test_children(self):
+        top = self.list_children("source.usdc", "/")
+        self.assertEqual([(c.path, c.type_name, c.has_children) for c in top],
+                         [("/World", "Xform", True)])
+        children = self.list_children("source.usdc", "/World/Hall")
+        self.assertEqual([(c.path, c.type_name, c.has_children) for c in children],
+                         [(self.mesh, "Mesh", True), (self.other, "Mesh", False)])
+        self.assertFalse(any(c.has_payload for c in children))
+        self.assertEqual(list(self.list_children("source.usdc", self.other)), [])
+        for path in ("", "relative", "/World.points", "/World{view=front}"):
+            with self.subTest(path=path):
+                self.list_children("source.usdc", path, status=400)
+        self.list_children("source.usdc", "/World/Unknown", status=404)
+        self.list_children("unpublished.usdc", "/", status=404)

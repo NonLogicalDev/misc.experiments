@@ -1,6 +1,7 @@
 import { graphPorts } from "../model/ports";
 import {
   navigate,
+  compositionRoute,
   useRoute,
   selectionRoute,
   routeSelection,
@@ -25,7 +26,12 @@ export default function App() {
     selection: defaultSelection,
     error,
   } = useProjectSession();
-  const route = useRoute();
+  const requested = useRoute();
+  const route = compositionRoute(requested, project);
+  const stale = route !== requested;
+  useEffect(() => {
+    if (stale) navigate(route, true);
+  }, [stale, route.toString()]);
   const selection = useMemo(
     () =>
       routeSelection(route) ?? linkedCheckpoint(project, route) ?? (route.has("graph") ? null : defaultSelection),
@@ -120,7 +126,7 @@ export default function App() {
       : undefined;
   const base = workspace ?? defaultWorkspace;
   const layout = project
-    ? previewWorkspace(base, route, project, owner, graph, bindings)
+    ? previewWorkspace(base, route, project, owner, graph, bindings, checkpoint)
     : base;
   const checkpointList = (
     <CheckpointList
@@ -151,6 +157,8 @@ export default function App() {
       nodeAttempts={nodeAttempts}
     />
   );
+  // Plugins also read the URL. Clear stale overrides before mounting one.
+  if (stale) return null;
   return (
     <div className="app">
       {!project && error && <header className="project-header"><ProjectPicker /></header>}

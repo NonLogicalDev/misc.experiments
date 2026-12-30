@@ -83,9 +83,10 @@ Build the second addon with `go run build.go addon artifact-usd`. Point `model.u
 ```sh
 curl -fsS "$base/model.usdz/stage.usda" | less
 usd=$base/rpc/spheredim.usd.v1.UsdService
+rpc "$usd/ListChildren" '{"resource":"model.usdz","path":"/"}'
 rpc "$usd/GetPrim" '{"resource":"model.usdz","path":"/World/Roof","attribute":"points"}'
 ```
 
-Choose a mesh path from your stage in place of `/World/Roof`. The stage URL lets USD resolve relative payload references. The [UsdService](../../addons/artifact-usd/proto/artifact_usd/v1/usd.proto) client can request the hierarchy with `GetStage` or one prim with `GetPrim`. Omit `attribute` for the whole prim. Both methods return USDA bytes, which ProtoJSON represents as base64. Only explicitly named USD files are available for composition.
+Use `ListChildren` to walk the hierarchy one level at a time. Choose a mesh path from your stage in place of `/World/Roof`. The stage URL lets USD resolve relative payload references. The [UsdService](../../addons/artifact-usd/proto/artifact_usd/v1/usd.proto) client can request the hierarchy with `GetStage` or one prim with `GetPrim`. Omit `attribute` for the whole prim. Both methods return USDA bytes, which ProtoJSON represents as base64. Only explicitly named USD files are available for composition.
 
 See [Read a layer from an artifact server](../../docs/techniques/03-usd-scenes.md#read-a-layer-from-an-artifact-server) to open the hierarchy in the viewer.

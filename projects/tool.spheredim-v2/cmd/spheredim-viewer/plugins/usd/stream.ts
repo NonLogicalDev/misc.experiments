@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { USDComposer } from "three/addons/loaders/usd/USDComposer.js";
 import type { Spec } from "three/addons/loaders/usd/USDCParser.js";
 import { openArchive, type ArchiveEntry } from "./archive";
+import { exposeIndex } from "./packageIndex";
 import { indexCrate } from "./crate";
 import { describeUSD, fixNormals } from "./geometry";
 import type { PrimSpec } from "../scene/stage";
@@ -51,6 +52,18 @@ export async function streamUSDZ(url: string, signal: AbortSignal) {
   const crate = await indexCrate(entries[0], signal);
   if (!crate) return;
 
+  exposeIndex(url, () => {
+    const specs = crate.data.specsByPath;
+    return Object.entries(specs)
+      .filter(([path]) => path !== "/" && !path.includes("."))
+      .map(([path, spec]) => {
+        const bounds = specs[path + ".extent"]?.fields.default;
+        return {
+          path, type: String(spec.fields.typeName || "Prim"),
+          extent: bounds instanceof Float32Array ? Array.from(bounds) : bounds,
+        };
+      });
+  }, signal);
   const deferred = new WeakMap<THREE.Object3D, Pick<PrimSpec, "bounds" | "load">>();
   // Compose the transform hierarchy immediately. Let the same Three composer
   // build each real mesh, subsets and materials once its arrays are present.

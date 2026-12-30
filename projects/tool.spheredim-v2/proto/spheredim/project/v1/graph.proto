@@ -37,7 +37,7 @@ message CheckpointNode {} // Uses checkpoint_id and exposes the saved outputs.
 // Reads existing artifact bindings without scheduling a computation.
 message LoaderNode {}
 // Presents dependencies as named input ports to one or more viewers.
-// Has no executor, checkpoint or outputs. Bind saved results through inputs.
+// Has no executor or outputs. A checkpoint can snapshot its input bindings.
 message ViewerNode {}
 message NoteNode {}       // Uses title and notes.
 message CommandNode {}    // Ad hoc work defined by the executor and ports.

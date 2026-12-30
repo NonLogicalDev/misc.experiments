@@ -184,7 +184,7 @@ export function Workspace({
       true,
     );
   }
-  const pin = tabs[index]?.root?.panel?.checkpointId;
+  const pin = temp ? undefined : tabs[index]?.root?.panel?.checkpointId;
   React.useEffect(() => {
     if (!pin) return;
     if (source) sources.current.set(key, source);
@@ -295,7 +295,7 @@ export function Workspace({
         <div className={"workspace-content" + (graph ? " graph-layout" : "")}>
           {tabs.length ? (
             <Layout
-              key={key}
+              key={temp && root?.panel?.checkpointId ? key + ":" + root.panel.checkpointId : key}
               resizable={graph}
               layout={displayed}
               context={context}

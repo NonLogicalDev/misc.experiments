@@ -1,6 +1,14 @@
 import type { Checkpoint, Project } from "./types";
 import { matchesType, types } from "./registry";
 
+// Composition parents record provenance only. Their other ports and views
+// were never part of the viewer's saved inputs.
+function inheritedParent(checkpoint: Checkpoint) {
+  return !checkpoint.composed && checkpoint.parentIds?.length === 1
+    ? checkpoint.parentIds[0]
+    : undefined;
+}
+
 export function resolveCheckpoint(
   project: Project,
   checkpoint?: Checkpoint,
@@ -8,8 +16,7 @@ export function resolveCheckpoint(
   if (!checkpoint) return undefined;
   let result = { ...checkpoint, outputs: { ...checkpoint.outputs } };
   const seen = new Set([checkpoint.id]);
-  let parent =
-    checkpoint.parentIds?.length === 1 ? checkpoint.parentIds[0] : undefined;
+  let parent = inheritedParent(checkpoint);
   while (parent && !seen.has(parent)) {
     seen.add(parent);
     const prior = project.checkpoints?.find((c) => c.id === parent);
@@ -19,7 +26,7 @@ export function resolveCheckpoint(
       outputs: { ...prior.outputs, ...result.outputs },
       views: result.views?.length ? result.views : prior.views,
     };
-    parent = prior.parentIds?.length === 1 ? prior.parentIds[0] : undefined;
+    parent = inheritedParent(prior);
   }
   return result;
 }
