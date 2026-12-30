@@ -54,7 +54,9 @@ export type PrimSpec = {
   visible?: boolean;
   relationships?: Record<string, string[]>;
   children?: PrimSpec[];
-  load?: (signal: AbortSignal) => Promise<PrimSpec[]>;
+  // Local min/max XYZ for on-demand geometry. Bounds precede the heavy data.
+  bounds?: number[];
+  load?: (signal: AbortSignal, path: string) => Promise<PrimSpec[]>;
 };
 export type Prim = Omit<PrimSpec, "children" | "load"> & {
   path: string;
@@ -157,6 +159,9 @@ export class SceneStage {
       return target;
     });
   }
+  canLoad(p: Prim) {
+    return this.loaders.has(p);
+  }
   // Loading is explicit. A camera query never triggers mesh or splat IO.
   async load(p: Prim, signal: AbortSignal = new AbortController().signal) {
     signal.throwIfAborted();
@@ -164,7 +169,7 @@ export class SceneStage {
     if (!loader) return;
     let pending = this.pending.get(p);
     if (!pending || pending.signal.aborted) {
-      const work = loader(signal)
+      const work = loader(signal, p.path)
         .then((children) => {
           signal.throwIfAborted();
           this.attach(p, children);

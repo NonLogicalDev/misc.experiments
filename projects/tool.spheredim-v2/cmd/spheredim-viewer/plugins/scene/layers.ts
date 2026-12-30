@@ -1,8 +1,11 @@
+import { resourceParts, resourcePrefix } from "../../src/client/resources";
+
 export type LayerSpec = {
   id: string;
   title: string;
   format: string;
   port: string;
+  resource?: string;
   cameraPort?: string;
   matrix: number[];
   visible: boolean;
@@ -73,10 +76,14 @@ export function bindStage(
     validateMatrix(p.matrix);
     const cameraPort =
       p.cameraPort ?? (p.format === "poses" ? p.port : undefined);
+    // An explicit panel binding pins this port to an artifact for replay.
+    if (p.resource !== undefined) resourceParts(p.resource);
+    const artifact = p.resource && !Object.hasOwn(inputs, p.port)
+      ? resourcePrefix + p.resource : resolve(p.port);
     return {
       ...p,
-      artifact: resolve(p.port),
-      cameraId: cameraPort ? resolve(cameraPort) : undefined,
+      artifact,
+      cameraId: cameraPort === p.port ? artifact : cameraPort ? resolve(cameraPort) : undefined,
       size: p.size ?? 3,
       color: colors[index % colors.length],
     };

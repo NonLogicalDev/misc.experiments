@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
+import { resourcePrefix } from "../client/resources";
 import { ArtifactButton } from "./ArtifactPanel";
 import { Reference } from "./Reference";
 import { copyText } from "../client/copy";
@@ -224,7 +225,7 @@ export function ModelActions({
           <span>{copied === "view" ? "Copied" : "Copy view"}</span>
         </button>
         {packageAction}
-        <ArtifactButton details id={artifact} port="Artifact" />
+        {!artifact.startsWith(resourcePrefix) && <ArtifactButton details id={artifact} port="Artifact" />}
         {manual && (
           <textarea
             autoFocus

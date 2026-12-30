@@ -1,4 +1,5 @@
-import { assetUrl, readAsset } from "../client/api";
+import { resourcePrefix } from "../client/resources";
+import { assetUrl, readAsset, resourceUrl } from "../client/api";
 import type { Checkpoint } from "../model/types";
 import { bindStage, identity, type LayerSpec as StagePrim } from "../../plugins/scene/layers";
 import { composeScene, type SceneSource } from "../../plugins/scene/compose";
@@ -77,10 +78,20 @@ export function cameraBytes(id: string) {
   return request;
 }
 
+export const sceneUrl = (id: string) => id.startsWith(resourcePrefix)
+  ? resourceUrl(id.slice(resourcePrefix.length)) : assetUrl(id);
+
+async function readSource(id: string, signal: AbortSignal) {
+  if (!id.startsWith(resourcePrefix)) return readAsset(id, signal);
+  const response = await fetch(sceneUrl(id), { signal, redirect: "error", mode: "same-origin" });
+  if (!response.ok) throw Error(`${id}: HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 export const projectSource: SceneSource = {
-  url: assetUrl,
-  read: readAsset,
-  cameras: cameraBytes,
+  url: sceneUrl,
+  read: readSource,
+  cameras: (id, signal) => id.startsWith(resourcePrefix) ? readSource(id, signal) : cameraBytes(id),
 };
 export function checkpointScene(checkpoint: Checkpoint, name?: string) {
   return composeCheckpoint(checkpointStage(checkpoint, name));

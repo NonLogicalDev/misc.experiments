@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
+import { sceneUrl } from "../../src/scene/assets";
 import { assetUrl } from "../../src/client/api";
 import { registerSceneFormat, type LayoutProps } from "../../src/panels/previewRegistry";
-import { registerGeometryReader } from "../scene/compose";
+import { registerGeometryReader, type Importer } from "../scene/compose";
 import { stageInputs } from "./inputs";
 import "./usd.css";
 import { identity, readStage, writeStage, type StagePrim } from "./usdStage";
@@ -11,11 +12,14 @@ export * from "./usdStage";
 export { stageInputs } from "./inputs";
 
 export function register() {
+  const packageReader: Importer = async (bytes, path) =>
+    (await import("./geometry")).importUSD(bytes, path);
+  packageReader.stream = async (url, signal) =>
+    (await import("./stream")).streamUSDZ(url, signal);
   const remove = [
     registerGeometryReader("usda", async (bytes, path) =>
       (await import("./geometry")).importUSD(bytes, path)),
-    registerGeometryReader("usdz", async (bytes, path) =>
-      (await import("./geometry")).importUSD(bytes, path)),
+    registerGeometryReader("usdz", packageReader),
     registerSceneFormat("usdz", {
       mime: "model/vnd.usdz+zip",
       sourceName: "USDZ source",
@@ -113,7 +117,7 @@ function OpenPackage({ id, project }: { id: string; project: string }) {
   return (
     <a
       className="usd-open"
-      href={assetUrl(id)}
+      href={sceneUrl(id)}
       rel="ar"
       download={
         typeof document === "undefined" ||

@@ -1,3 +1,4 @@
+import { resourceParts } from "./resources";
 import type { Attempt, Project } from "../model/types";
 export const projectBase =
   typeof location === "undefined"
@@ -24,6 +25,12 @@ export const readProject = (signal?: AbortSignal) =>
   getJson<Project>(projectBase + "/api/project", signal);
 export const readAttempts = (signal?: AbortSignal) =>
   getJson<Attempt[]>(projectBase + "/api/attempts", signal);
+export const readArtifactServers = (signal?: AbortSignal) =>
+  getJson<string[]>(projectBase + "/api/artifact-servers", signal);
+
+// Paths are relative to a named provider in the current project.
+export const resourceUrl = (path: string) =>
+  projectBase + "/api/resources/" + resourceParts(path).map(encodeURIComponent).join("/");
 export const assetUrl = (id: string) =>
   projectBase + "/api/assets/" + encodeURIComponent(id);
 export const logUrl = (id: string) =>

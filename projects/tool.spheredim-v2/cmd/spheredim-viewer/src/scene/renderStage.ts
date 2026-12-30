@@ -3,6 +3,7 @@ import { featureFilter } from "./featureFilter";
 import { chunkSize, type FeatureFilter } from "./features";
 import { gaussianDots } from "./gaussianDots";
 import * as THREE from "three";
+import { visibleGeometry } from "./visibleGeometry";
 import { nativeMaterials, releaseTree } from "./geometry";
 import type { SceneStage, Prim, Attribute } from "../../plugins/scene/stage";
 import type { SparkRenderer } from "@sparkjsdev/spark";
@@ -15,7 +16,10 @@ function buffer(a: Attribute) {
     a.normalized,
   );
 }
-function drawGeometry(stage: SceneStage, prim: Prim): THREE.Object3D {
+function drawGeometry(
+  stage: SceneStage, prim: Prim,
+  visit?: (p: Prim, o: THREE.Object3D) => void,
+): THREE.Object3D {
   const data = prim.data;
   let obj: THREE.Object3D;
   if (data.type === "Mesh" || data.type === "Points") {
@@ -62,13 +66,14 @@ function drawGeometry(stage: SceneStage, prim: Prim): THREE.Object3D {
   obj.matrixAutoUpdate = false;
   obj.matrix.fromArray(prim.matrix).transpose();
   obj.visible = prim.visible !== false;
+  if (prim.bounds) visit?.(prim, obj);
   for (const child of prim.children) {
     if (
       child.data.type === "Mesh" ||
       child.data.type === "Points" ||
       child.data.type === "Xform"
     )
-      obj.add(drawGeometry(stage, child));
+      obj.add(drawGeometry(stage, child, visit));
   }
   return obj;
 }
@@ -139,6 +144,17 @@ export function mountStage(
         : undefined,
     );
   }
+  const spatial = visibleGeometry(stage, signal,
+    (p) => drawGeometry(stage, p),
+    () => {
+      renderer.shadowMap.needsUpdate = true;
+      invalidate();
+    },
+    (prim, error) => {
+      const owner = records.find((r) => prim.path.startsWith(r.layer.path + "/"));
+      if (owner) owner.error = prim.name + " · " + String(error);
+      updateStatus();
+    });
   async function load(r: (typeof records)[number]) {
     const { layer, node } = r;
     const [geometry] = stage.related(layer, "geometry");
@@ -156,12 +172,14 @@ export function mountStage(
     await stage.load(prim, signal);
     if (signal.aborted) return;
     if (prim.data.type !== "GaussianSplat") {
-      const object = drawGeometry(stage, prim);
+      const spatialBounds = new THREE.Box3();
+      const object = drawGeometry(stage, prim, (p, o) =>
+        spatialBounds.union(spatial.add(p, o)));
       if (prim === layer) {
         object.matrix.identity();
         object.visible = true;
       }
-      r.lit = stage.query("Material", prim).length > 0;
+      r.lit = !spatialBounds.isEmpty() || stage.query("Material", prim).length > 0;
       if (r.lit) {
         const sky = new THREE.HemisphereLight(0xfffaff, 0xe6ddd0, 1.55);
         sky.position.set(0, 0, 1);
@@ -176,6 +194,7 @@ export function mountStage(
           const extent = new THREE.Box3()
             .setFromObject(object)
             .applyMatrix4(node.matrix)
+            .union(spatialBounds)
             .getBoundingSphere(new THREE.Sphere());
           const radius = Math.max(extent.radius, 0.01);
           sun.target.position.copy(extent.center);
@@ -208,7 +227,7 @@ export function mountStage(
       }
       node.add(object);
       cleanup.push(() => releaseTree(object));
-      r.box = new THREE.Box3().setFromObject(node);
+      r.box = new THREE.Box3().setFromObject(node).union(spatialBounds);
     } else {
       const { encoding: format, read } = prim.data;
       let url = prim.data.url;
@@ -343,6 +362,7 @@ export function mountStage(
   }
   return {
     sync,
+    update: spatial.update,
     bounds,
     dispose() {
       for (const dispose of cleanup) dispose();

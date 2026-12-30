@@ -236,3 +236,17 @@ def Mesh "Triangle"
   });
   expect(count).toBe(3);
 });
+
+test("a pipeline can supply a layer without importing its bytes into the graph", async () => {
+  const { bindStage } = await import("../plugins/scene/layers");
+  const { projectSource } = await import("../src/scene/assets");
+  const layer = { ...garden, resource: "walk-data/one tile/cloud.ply" };
+  const layout = readStage(writeStage([layer]));
+  const [live] = bindStage(layout, { poses_1: "track" });
+  expect(live.cameraId).toBe("track");
+  expect(projectSource.url!(live.artifact)).toBe("/api/resources/walk-data/one%20tile/cloud.ply");
+  const [pinned] = bindStage(layout, { poses_1: "track", "garden.ply": "saved" });
+  expect(projectSource.url!(pinned.artifact)).toBe("/api/assets/saved");
+  for (const resource of ["http://other/data", "/data", "a/", "a/../data", "a/%2f", "a/a?b", "a/\\x"])
+    expect(() => writeStage([{ ...garden, resource }])).toThrow();
+});

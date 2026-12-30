@@ -3,6 +3,7 @@ import {
   type UsdaBlock,
 } from "three/addons/loaders/usd/USDAParser.js";
 
+import { resourceParts } from "../../src/client/resources";
 import { type LayerSpec as StagePrim, validateMatrix } from "../scene/layers";
 export {
   type LayerSpec as StagePrim,
@@ -37,6 +38,7 @@ function validate(prims: StagePrim[]) {
     if (ids.has(p.id)) throw Error("Duplicate SphereDim ID " + p.id);
     ids.add(p.id);
     binding(p.port);
+    if (p.resource !== undefined) resourceParts(p.resource);
     if (p.cameraPort !== undefined) binding(p.cameraPort);
     if (!formats.has(p.format))
       throw Error("Unsupported stage format " + p.format);
@@ -61,6 +63,7 @@ const id = "custom string spheredim:id";
 const title = "custom string spheredim:title";
 const format = "custom token spheredim:format";
 const port = "custom string spheredim:port";
+const resource = "custom string spheredim:resource";
 const camera = "custom string spheredim:cameraPort";
 const size = "custom double spheredim:pointSizePx";
 const visibility = "token visibility";
@@ -71,6 +74,7 @@ const fields = new Set([
   title,
   format,
   port,
+  resource,
   camera,
   size,
   visibility,
@@ -110,6 +114,7 @@ export function writeStage(prims: StagePrim[]): string {
     attr(title, p.title);
     attr(format, p.format);
     attr(port, p.port);
+    attr(resource, p.resource);
     attr(camera, p.cameraPort);
     attr(size, p.size);
     attr(visibility, p.visible ? "inherited" : "invisible");
@@ -239,6 +244,7 @@ function readPrim(key: string, block: string | UsdaBlock): StagePrim {
     title: string(block, title),
     format: string(block, format),
     port: string(block, port),
+    ...(resource in block && { resource: string(block, resource) }),
     ...(camera in block && { cameraPort: string(block, camera) }),
     ...(size in block && { size: number(scalar(block, size)) }),
     visible: token === "inherited",

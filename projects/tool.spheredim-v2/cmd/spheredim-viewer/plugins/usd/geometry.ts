@@ -23,6 +23,15 @@ export async function readUSD(bytes: ArrayBuffer) {
   const root = new THREE.Group();
   root.rotation.x = Math.PI / 2;
   root.add(result);
+  fixNormals(result);
+  if (new THREE.Box3().setFromObject(root).isEmpty()) {
+    releaseTree(root);
+    throw Error("USDZ contains no renderable geometry");
+  }
+  return root;
+}
+
+export function fixNormals(result: THREE.Object3D) {
   // Blender exports flat faces with one normal per face (USD "uniform").
   // Three r188 can expand those to zero vectors for material subsets or
   // NaN for a single material. Preserve valid authored normals.
@@ -37,11 +46,6 @@ export async function readUSD(bytes: ArrayBuffer) {
     )
       g.computeVertexNormals();
   });
-  if (new THREE.Box3().setFromObject(root).isEmpty()) {
-    releaseTree(root);
-    throw Error("USDZ contains no renderable geometry");
-  }
-  return root;
 }
 
 // USDLoader handles binary and ASCII packages. Translate its decoded hierarchy
@@ -50,13 +54,20 @@ export async function importUSD(
   bytes: ArrayBuffer,
   path: string,
 ): Promise<PrimSpec[]> {
-  const root = await readUSD(bytes);
+  return describeUSD(await readUSD(bytes), path);
+}
+
+export function describeUSD(
+  root: THREE.Object3D, path: string,
+  deferred?: WeakMap<THREE.Object3D, Pick<PrimSpec, "bounds" | "load">>,
+): PrimSpec[] {
   const materials = new Map<THREE.Material, PrimSpec>();
   function convert(o: THREE.Object3D, name: string): PrimSpec {
     if (o.matrixAutoUpdate) o.updateMatrix();
     const names = new Set<string>();
     const spec: PrimSpec = {
       name,
+      ...deferred?.get(o),
       title: o.name || name,
       matrix: Array.from(o.matrix.clone().transpose().toArray()),
       visible: o.visible,

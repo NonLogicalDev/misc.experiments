@@ -10,11 +10,14 @@ export type SceneSource = {
 };
 type Tracks = Parameters<typeof poseCollection>[1];
 export type SceneOptions = { tracks?: Tracks; ordered?: Set<string> };
-export type Importer = (
+type StreamReader = (
+  url: string, signal: AbortSignal, layer: BoundLayer,
+) => Promise<PrimSpec[] | undefined>;
+export type Importer = ((
   bytes: ArrayBuffer,
   path: string,
   layer: BoundLayer,
-) => Promise<PrimSpec[]>;
+) => Promise<PrimSpec[]>) & { stream?: StreamReader };
 const readers = new Map<string, Importer>();
 export const geometryReaders: ReadonlyMap<string, Importer> = readers;
 
@@ -117,6 +120,11 @@ export function composeScene(
         name: "Geometry",
         data: { type: "Payload", artifact, contents: "Geometry", read },
         load: async (signal) => {
+          const url = source.url?.(artifact);
+          if (url && reader.stream) {
+            const spatial = await reader.stream(url, signal, layer);
+            if (spatial) return spatial;
+          }
           const bytes = await read(signal);
           signal.throwIfAborted();
           const buffer =

@@ -236,7 +236,9 @@ function SceneView({
       )
       .map((l) => l.cameraId),
   );
-  const loaded = useSceneInputs(inputs, trackConfig, ordered);
+  const { loaded, cameras } = useSceneInputs(
+    inputs, trackConfig, ordered, active, visibility,
+  );
   const bookmarkKey = active
     ? JSON.stringify([
         active.id,
@@ -305,7 +307,7 @@ function SceneView({
     if (!table) return [];
     if (!active || !loaded) return [{ table }];
     const off = new Set<string>(JSON.parse(visibility));
-    const visible = loaded.cameras.filter((s) => !off.has(s.layer!.id));
+    const visible = cameras.filter((s) => !off.has(s.layer!.id));
     return visible.filter(
       (s) =>
         s ===
@@ -313,7 +315,7 @@ function SceneView({
           (other) => other.table === s.table && other.layer === active,
         ) ?? visible.find((other) => other.table === s.table)),
     );
-  }, [table, loaded, visibility, active]);
+  }, [table, loaded, cameras, visibility, active]);
   const display = useMemo(
     () => overlayPoses(sources, active),
     [sources, active],
@@ -555,7 +557,7 @@ function SceneView({
     if (switching) {
       setCount(0);
       setTable(undefined);
-      route.set("points", layer.id);
+      route.set(sourceKey, layer.id);
       route.delete("camera");
       if (panel.id) route.set("panel", panel.id);
       navigateRoute(route);
@@ -670,6 +672,7 @@ function SceneView({
       let frame = 0;
 
       let disposeModel = () => {};
+      let updateVisible = () => {};
       let boundingBox: THREE.Box3 | undefined;
       let cameraBox: THREE.Box3 | undefined;
       const invalidate = () => {
@@ -684,6 +687,7 @@ function SceneView({
         if (!frame && !disposed)
           frame = requestAnimationFrame(() => {
             frame = 0;
+            updateVisible();
             renderer.render(scene, camera);
             if (overlayVisible.current) overlay?.render(renderer, camera);
           });
@@ -918,6 +922,7 @@ function SceneView({
             active ? options.current : { hidden: [], tint: false, dots: options.current.dots, features: options.current.features },
           );
           if (disposed) return;
+          updateVisible = () => world.update(camera);
           const bounds = world.bounds();
           if (bounds && (active || isPackage))
             cameraBox = boundingBox = bounds;

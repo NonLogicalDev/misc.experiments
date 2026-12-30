@@ -61,6 +61,27 @@ Queries inspect the currently loaded tree. `load` populates one payload and shar
 
 For another backend, supply `read(artifactId, signal)` returning bytes, with optional `url(artifactId)` for streaming and `cameras(artifactId, signal)` for camera caching. For a new geometry encoding, pass a copy of `geometryReaders` with an importer returning prim descriptions. The runtime can query those prims without changes to the USDA layout vocabulary. The layout format still validates its own supported encodings.
 
+## Read a layer from an artifact server
+
+A [registered artifact server](../reference.md#expose-resources-from-a-pipeline) can supply the data for a named port. For example, the [sample process](../../examples/resources/README.md) serves a PLY file at `walk-data/data`. A pipeline can publish this layout as its only viewer input.
+
+```ts
+const layout = writeStage([
+  { id: "survey", title: "Survey", format: "points-ply", port: "points",
+    resource: "walk-data/data", visible: true, matrix: identity },
+]);
+```
+
+The writer stores the relative path in `custom string spheredim:resource`. Leave `points` unbound to read the live point cloud. Bind it to an artifact to open a saved revision instead. The server name and path resolve within the current project. A custom viewer can call `readArtifactServers()` to discover names and `resourceUrl("walk-data/data")` to build the URL. Both functions come from the viewer client.
+
+## What the browser downloads
+
+The viewer requests the active track and camera sets for visible layers. It defers geometry for hidden layers. A camera frustum test uses world-space bounds to select meshes. A wall can hide a mesh inside the frustum, so a selection can include objects behind that wall. A wide overview can load the whole scene.
+
+For a static USDZ with one binary USD layer, the USD plugin first reads the archive directory, the crate index, transforms and mesh extents. As the camera moves it requests the selected meshes' attributes, material subsets and embedded textures by HTTP byte range. Loaded meshes stay available while the stage is open. A program traversing the stage can call `stage.canLoad(prim)` and `await stage.load(prim)` to populate deferred children explicitly.
+
+The plugin reserves a buffer the size of the binary layer in memory. The optimization reduces network transfer. It does not split a single large mesh. It uses the full loader for servers without range support, packages with multiple layers, binary layers larger than 256 MiB and meshes without usable extents. Ordinary PLY files still load as a whole when shown. RAD uses Spark's own paging.
+
 ## Author a stage
 
 1. Export the model with embedded textures and a USD Preview Surface material. Bake procedural base colors to UV maps. Check the exported model's world bounds, axis and units against the evaluated Blender geometry. A matching bounding box alone cannot detect bad normals or missing textures.
