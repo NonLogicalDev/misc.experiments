@@ -1,0 +1,116 @@
+.zip-browser {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: clamp(315px, 32%, 440px) minmax(0, 1fr);
+  min-height: 320px;
+  height: calc(100dvh - 230px);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.zip-directory, .zip-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.zip-directory {
+  border-right: 1px solid var(--line);
+}
+.zip-browser :is(.zip-toolbar, .zip-pagination, button, header, a) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.zip-toolbar, .zip-preview header {
+  min-height: 44px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line);
+  background: #192430;
+}
+.zip-toolbar :is(input, select) {
+  padding: 5px;
+  font: inherit;
+  border: 1px solid var(--line);
+  background: #0d131a;
+  border-radius: 4px;
+}
+.zip-toolbar input {
+  min-width: 0;
+  flex: 1;
+}
+.zip-list {
+  flex: 1;
+  overflow: auto;
+}
+.zip-list button {
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+}
+.zip-browser button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.zip-list button[aria-pressed=true] {
+  background: #302b46;
+  color: var(--accent);
+}
+.zip-list span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zip-list svg {
+  flex-shrink: 0;
+}
+.zip-list small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.zip-pagination, .zip-list :is(svg, small) {
+  color: var(--muted);
+}
+.zip-pagination {
+  padding: 4px 10px;
+  border-top: 1px solid var(--line);
+}
+.zip-pagination button {
+  padding: 5px;
+  border-radius: 4px;
+}
+.zip-pagination button:first-child, .zip-preview a {
+  margin-left: auto;
+}
+.zip-preview {
+  background: #0d131a;
+}
+.zip-preview header {
+  overflow-wrap: anywhere;
+}
+.zip-preview a {
+  color: var(--accent);
+  white-space: nowrap;
+}
+.zip-preview :is(p, pre) {
+  padding: 12px;
+  margin: 0;
+  border: 0;
+  overflow: auto;
+}
+.zip-preview img {
+  min-height: 0;
+  flex: 1;
+  max-width: 100%;
+  padding: 0 10px;
+}
+@media (max-width: 730px) {
+  .zip-browser {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(210px, 42%) minmax(240px, 1fr);
+    min-height: 480px;
+  }
+  .zip-directory {
+    border-right: 0;
+  }
+}

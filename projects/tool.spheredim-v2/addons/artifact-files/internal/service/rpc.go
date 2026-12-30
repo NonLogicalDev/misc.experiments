@@ -1,7 +1,6 @@
 package service
 
 import (
-	"archive/zip"
 	"bufio"
 	"context"
 	"encoding/json"
@@ -104,37 +103,39 @@ func (m *Service) ListDirectory(_ context.Context, r *connect.Request[pb.ListDir
 	return nil, missing
 }
 
-func (m *Service) Inspect(_ context.Context, r *connect.Request[pb.InspectIn]) (*connect.Response[pb.InspectOut], error) {
+func (m *Service) Inspect(ctx context.Context, r *connect.Request[pb.InspectIn]) (*connect.Response[pb.InspectOut], error) {
 	item, err := m.file(r.Msg.Path)
 	if err != nil {
 		return nil, err
 	}
-	out, err := inspect(item, r.Msg.Path)
+	out, err := m.inspect(ctx, item, r.Msg.Path)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(out), nil
 }
 
-func inspect(item store.Resource, key string) (*pb.InspectOut, error) {
+func (m *Service) inspect(ctx context.Context, item store.Resource, key string) (*pb.InspectOut, error) {
 	f, err := os.Open(item.File)
 	if err != nil {
 		return nil, unavailable
 	}
 	defer f.Close()
-	data, err := store.Section(f, store.EntryName(item))
+	ext := strings.ToLower(path.Ext(key))
+	data, err := store.Section(ctx, f, store.EntryName(item), store.SectionOptions{Cache: &m.members, MetadataOnly: ext != ".ply" && ext != ".json"})
 	if err != nil {
 		return nil, unavailable
 	}
+	defer data.Close()
 	info := &pb.InspectOut{Bytes: data.Size(), ContentType: item.ContentType, ArtifactType: item.ArtifactType}
-	switch strings.ToLower(path.Ext(key)) {
+	switch ext {
 	case ".zip", ".usdz":
 		if item.Entry == nil {
-			reader, err := zip.NewReader(data, data.Size())
+			reader, err := store.OpenZip(ctx, data, data.Size())
 			if err != nil {
 				return nil, unavailable
 			}
-			info.Members = memberInfo(reader)
+			info.Members = memberInfo(reader, ext == ".usdz")
 		}
 	case ".ply":
 		lines := bufio.NewScanner(io.LimitReader(data, 64<<10))
@@ -159,7 +160,7 @@ func inspect(item store.Resource, key string) (*pb.InspectOut, error) {
 	return info, nil
 }
 
-func positionRows(data *io.SectionReader) ([]json.RawMessage, error) {
+func positionRows(data *store.Reader) ([]json.RawMessage, error) {
 	if data.Size() > 16<<20 {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("position table exceeds 16 MiB"))
 	}
@@ -174,7 +175,7 @@ func positionRows(data *io.SectionReader) ([]json.RawMessage, error) {
 	return table.Positions, nil
 }
 
-func (m *Service) ReadPositions(_ context.Context, r *connect.Request[pb.ReadPositionsIn]) (*connect.Response[pb.ReadPositionsOut], error) {
+func (m *Service) ReadPositions(ctx context.Context, r *connect.Request[pb.ReadPositionsIn]) (*connect.Response[pb.ReadPositionsOut], error) {
 	item, err := m.file(r.Msg.Path)
 	if err != nil {
 		return nil, err
@@ -194,10 +195,11 @@ func (m *Service) ReadPositions(_ context.Context, r *connect.Request[pb.ReadPos
 		return nil, unavailable
 	}
 	defer f.Close()
-	data, err := store.Section(f, store.EntryName(item))
+	data, err := store.Section(ctx, f, store.EntryName(item), store.SectionOptions{Cache: &m.members})
 	if err != nil {
 		return nil, unavailable
 	}
+	defer data.Close()
 	rows, err := positionRows(data)
 	if err != nil {
 		return nil, err

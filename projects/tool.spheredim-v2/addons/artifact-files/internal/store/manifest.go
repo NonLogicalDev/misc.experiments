@@ -73,6 +73,8 @@ func ContentType(name string) string {
 		return "model/vnd.usd"
 	case ".usdz":
 		return "model/vnd.usdz+zip"
+	case ".obj":
+		return "model/obj"
 	}
 	if kind := mime.TypeByExtension(ext); kind != "" {
 		return kind

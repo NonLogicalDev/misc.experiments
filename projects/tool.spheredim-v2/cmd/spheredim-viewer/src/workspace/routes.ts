@@ -94,6 +94,7 @@ export function tabRoute(current: URLSearchParams, tab: string) {
     "follow",
     "lens",
     "up",
+    "member",
     "asset",
     "port",
     "side",

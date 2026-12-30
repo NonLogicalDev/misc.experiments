@@ -13,11 +13,11 @@ import (
 	"artifact-files/internal/store"
 )
 
-func memberInfo(archive *zip.Reader) []*pb.InspectOut_Member {
+func memberInfo(archive *zip.Reader, storedOnly bool) []*pb.InspectOut_Member {
 	rows := make([]*pb.InspectOut_Member, 0, len(archive.File))
 	seen := make(map[string]int)
 	for _, item := range archive.File {
-		if item.FileInfo().IsDir() {
+		if !store.ValidPath(item.Name) || strings.Contains(item.Name, ":") {
 			continue
 		}
 		row := &pb.InspectOut_Member{Name: item.Name}
@@ -26,7 +26,7 @@ func memberInfo(archive *zip.Reader) []*pb.InspectOut_Member {
 			continue
 		}
 		row.Bytes = &item.UncompressedSize64
-		if store.Stored(item) {
+		if store.Readable(item, storedOnly) {
 			row.Href = "member?name=" + url.QueryEscape(item.Name)
 		}
 		seen[item.Name] = len(rows)
@@ -35,7 +35,7 @@ func memberInfo(archive *zip.Reader) []*pb.InspectOut_Member {
 	return rows
 }
 
-func serveOperation(w http.ResponseWriter, r *http.Request, file *os.File, key, entry, mime, kind, operation string) {
+func (m *Service) serveOperation(w http.ResponseWriter, r *http.Request, file *os.File, key, entry, mime, kind, operation string) {
 	ext := strings.ToLower(path.Ext(key))
 	archive := entry == "" && (ext == ".zip" || ext == ".usdz")
 	if operation == "member" {
@@ -50,7 +50,13 @@ func serveOperation(w http.ResponseWriter, r *http.Request, file *os.File, key, 
 		}
 		entry, mime, kind = names[0], store.ContentType(names[0]), ""
 	}
-	data, err := store.Section(file, entry)
+	if operation != "" && operation != "member" {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := store.Section(r.Context(), file, entry, store.SectionOptions{
+		Cache: &m.members, StoredOnly: archive && ext == ".usdz", MetadataOnly: r.Method == http.MethodHead,
+	})
 	if err != nil {
 		if operation == "member" {
 			http.NotFound(w, r)
@@ -59,14 +65,14 @@ func serveOperation(w http.ResponseWriter, r *http.Request, file *os.File, key, 
 		}
 		return
 	}
-	if operation == "" || operation == "member" {
-		w.Header().Set("Content-Type", mime)
-		w.Header().Set("Cache-Control", "no-store")
-		if kind != "" {
-			w.Header().Set("X-SphereDim-Artifact-Type", kind)
-		}
-		http.ServeContent(w, r, entry, time.Time{}, data)
-		return
+	defer data.Close()
+	if data.CacheHit {
+		w.Header().Set("Cache-Status", "SphereDim; hit")
 	}
-	http.NotFound(w, r)
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "no-store")
+	if kind != "" {
+		w.Header().Set("X-SphereDim-Artifact-Type", kind)
+	}
+	http.ServeContent(w, r, entry, time.Time{}, data.SectionReader)
 }

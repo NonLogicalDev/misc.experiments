@@ -4,7 +4,8 @@ import type { ComponentType, ReactNode } from "react";
 import type { LayerSpec, BoundLayer } from "../../plugins/scene/layers";
 
 export type Preview =
-  | { kind: "text" | "image" | "video" | "audio" | "ply" | "archive" }
+  | { kind: "text" | "image" | "video" | "audio" | "ply" }
+  | { kind: "archive"; Browser?: ComponentType<{ artifact: Artifact }> }
   | { kind: "panel"; component: Extension };
 type Factory = (port: string) => Preview;
 const registry = new Map<string, Factory[]>();

@@ -176,13 +176,14 @@ function FilePreview({
   const [ply, setPly] = useState<string>();
   const preview = artifact && previewFor(artifact, port, hint);
   const kind = preview?.kind;
+  const Browser = full && preview?.kind === "archive" && preview.Browser;
   useEffect(() => {
     const abort = new AbortController(),
       signal = abort.signal;
     async function read() {
       if (kind === "ply" && full)
         setPly(plyFormat(await readPrefix(id, 4096, signal)));
-      if (kind === "archive") setText(await archiveListing(id, size, signal));
+      if (kind === "archive" && !Browser) setText(await archiveListing(id, size, signal));
       if (kind === "text") {
         let value = await readPrefix(id, 65536, signal);
         if (size > 65536) value += "\n… preview truncated";
@@ -198,7 +199,7 @@ function FilePreview({
       if (!signal.aborted) setText(String(e));
     });
     return () => abort.abort();
-  }, [id, kind, full, size]);
+  }, [id, kind, full, size, Browser]);
   const reason = unavailableReason(artifact);
   if (reason)
     return (
@@ -260,6 +261,7 @@ function FilePreview({
       ) : kind !== "text" ? (
         <BytePreview id={id} expanded={!preview} />
       ) : null}
+      {Browser && artifact && <Browser artifact={artifact} />}
       {Panel && (
         <Panel
           context={context}

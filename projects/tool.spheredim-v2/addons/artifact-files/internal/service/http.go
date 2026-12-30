@@ -12,7 +12,10 @@ import (
 	"artifact-files/internal/store"
 )
 
-type Service struct{ catalog *store.Manifest }
+type Service struct {
+	catalog *store.Manifest
+	members store.MemberCache
+}
 
 func Open(path string) (*Service, error) {
 	catalog, err := store.Open(path)
@@ -80,7 +83,7 @@ func (m *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			serveFile(w, r, f, root, item.ContentType, item.ArtifactType)
 			return
 		}
-		serveOperation(w, r, f, root, store.EntryName(item), item.ContentType, item.ArtifactType, op)
+		m.serveOperation(w, r, f, root, store.EntryName(item), item.ContentType, item.ArtifactType, op)
 		return
 	}
 	http.NotFound(w, r)
