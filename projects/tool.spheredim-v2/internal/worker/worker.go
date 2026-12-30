@@ -17,10 +17,11 @@ import (
 
 // Job describes one command after resolving project references on the worker.
 type Job struct {
-	Argv    []string          `json:"argv"`
-	Inputs  map[string]string `json:"inputs"`           // Relative path under inputs/ to source file.
-	Outputs []string          `json:"outputs"`          // Relative paths under outputs/.
-	Stdout  string            `json:"stdout,omitempty"` // Declared output to capture, or empty for run.log.
+	Argv      []string            `json:"argv"`
+	Inputs    map[string]string   `json:"inputs"` // Relative path under inputs/ to source file.
+	Resources map[string]Resource `json:"resources,omitempty"`
+	Outputs   []string            `json:"outputs"`          // Relative paths under outputs/.
+	Stdout    string              `json:"stdout,omitempty"` // Declared output to capture, or empty for run.log.
 }
 
 func validatePaths(names []string) error {
@@ -50,12 +51,18 @@ func (j Job) Validate() error {
 	if len(j.Argv) == 0 || j.Argv[0] == "" {
 		return errors.New("missing executable")
 	}
-	names := make([]string, 0, len(j.Inputs))
+	names := make([]string, 0, len(j.Inputs)+len(j.Resources))
 	for name := range j.Inputs {
+		names = append(names, name)
+	}
+	for name := range j.Resources {
 		names = append(names, name)
 	}
 	if err := validatePaths(names); err != nil {
 		return fmt.Errorf("inputs: %w", err)
+	}
+	if err := j.validateResources(); err != nil {
+		return err
 	}
 	if err := validatePaths(j.Outputs); err != nil {
 		return fmt.Errorf("outputs: %w", err)
@@ -97,27 +104,21 @@ func create(name string, mode fs.FileMode) (*os.File, error) {
 	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 }
 
-func stage(src, dst string) error {
-	info, err := regularFile(src)
-	if err != nil {
-		return err
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
+func stage(in io.Reader, dst string, mode fs.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 		return err
 	}
 	// Copy rather than hard-link so a tool changing permissions or writing
 	// through an input cannot change the original.
-	out, err := create(dst, 0400|info.Mode().Perm()&0100)
+	out, err := create(dst, mode)
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
+	if err = errors.Join(err, out.Close()); err != nil {
+		return errors.Join(err, os.Remove(dst))
+	}
+	return nil
 }
 
 func verifyOutput(root, name string) error {
@@ -156,20 +157,16 @@ func Run(ctx context.Context, job Job, dir string) (int, error) {
 			return -1, err
 		}
 	}
-	for name, source := range job.Inputs {
-		if err := ctx.Err(); err != nil {
-			return -1, err
-		}
-		if err := stage(source, filepath.Join(inputs, name)); err != nil {
-			return -1, fmt.Errorf("stage input %q: %w", name, err)
-		}
+	argv, err := job.prepareInputs(ctx, inputs)
+	if err != nil {
+		return -1, err
 	}
 	for _, name := range job.Outputs {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(outputs, name)), 0700); err != nil {
 			return -1, err
 		}
 	}
-	cmd := exec.CommandContext(ctx, job.Argv[0], job.Argv[1:]...)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	// Sharing one writer makes os/exec serialize the two streams.
 	lines := NewLogWriter(log)
 	cmd.Dir, cmd.Stderr, cmd.Stdout = dir, lines, lines

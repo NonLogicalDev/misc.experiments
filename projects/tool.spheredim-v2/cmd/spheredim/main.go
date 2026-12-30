@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/importv1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/server"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/worker"
 )
 
 type projectArg struct {
@@ -22,8 +24,35 @@ type projectArg struct {
 }
 
 type nodeArg struct {
-	Project string `arg:"" type:"existingdir"`
-	Node    string `arg:"" help:"Node ID or graph@revision/node."`
+	Project   string `arg:"" type:"existingdir"`
+	Node      string `arg:"" help:"Node ID or graph@revision/node."`
+	Resources string `type:"existingfile" help:"Trusted JSON map from exact artifact IDs to worker resources (path, url, direct)."`
+}
+
+func (a nodeArg) resolve() (*engine.Plan, error) {
+	if a.Resources == "" {
+		return engine.Resolve(a.Project, a.Node)
+	}
+	f, err := os.Open(a.Resources)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	decoder := json.NewDecoder(f)
+	decoder.DisallowUnknownFields()
+	var resources map[string]worker.Resource
+	if err := decoder.Decode(&resources); err != nil {
+		return nil, fmt.Errorf("--resources: %w", err)
+	}
+	if resources == nil || decoder.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("--resources: expected one JSON object keyed by artifact ID")
+	}
+	for id := range resources {
+		if !project.ValidID(id) {
+			return nil, fmt.Errorf("--resources: invalid artifact ID %q", id)
+		}
+	}
+	return engine.ResolveWithResources(a.Project, a.Node, resources)
 }
 
 type Selection struct {
@@ -211,13 +240,13 @@ func execute(c *kong.Context) error {
 		}
 		return err
 	case "plan":
-		p, err := engine.Resolve(cli.Plan.Project, cli.Plan.Node)
+		p, err := cli.Plan.resolve()
 		if err != nil {
 			return err
 		}
 		return printJSON(json.MarshalIndent(p, "", "  "))
 	case "run":
-		p, err := engine.Resolve(cli.Run.Project, cli.Run.Node)
+		p, err := cli.Run.resolve()
 		if err != nil {
 			return err
 		}

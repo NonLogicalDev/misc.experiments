@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,8 +9,50 @@ import (
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/worker"
 	"google.golang.org/protobuf/encoding/protojson"
 )
+
+func TestResolveWorkerResources(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "walk")
+	if err := project.Init("../../examples/walk", root); err != nil {
+		t.Fatal(err)
+	}
+	bindings := map[string]worker.Resource{
+		"program": {URL: "https://example.org/edge.jq"},
+		"other":   {Path: "unrelated"},
+	}
+	resolve := func() (*Plan, error) { return ResolveWithResources(root, "compare", bindings) }
+	plan, err := resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Job.Resources) != 1 || plan.Job.Resources["edge.jq"] != bindings["program"] ||
+		len(plan.Job.Inputs) != 1 || plan.Job.Inputs["scores.json"] == "" ||
+		plan.Inputs["program"].Stage != "inputs/edge.jq" || plan.Inputs["program"].Artifact != "program" {
+		t.Fatalf("wrong resource bindings: %+v", plan)
+	}
+	for _, invalid := range []worker.Resource{{}, {URL: "file:///tmp/local"}, {Path: "local", Direct: true}} {
+		bindings["program"] = invalid
+		if _, err := resolve(); err == nil {
+			t.Errorf("invalid resource accepted: %+v", invalid)
+		}
+	}
+	bindings["program"] = plan.Job.Resources["edge.jq"]
+	for _, action := range []string{"expire", "gc"} {
+		if report, err := project.Cleanup(root, project.CleanupOptions{
+			Action: action, Apply: true, IncludeImports: true, IDs: []string{"program"},
+		}); err != nil {
+			t.Fatalf("%s: %v, %v", action, report, err)
+		}
+		if _, err := resolve(); !errors.Is(err, project.ErrUnavailable) {
+			t.Errorf("trusted binding bypassed %s: %v", action, err)
+		}
+		if _, err := plan.Run(t.Context()); !errors.Is(err, project.ErrUnavailable) {
+			t.Errorf("previous plan bypassed %s: %v", action, err)
+		}
+	}
+}
 
 func TestReconstructionGraphs(t *testing.T) {
 	for _, name := range []string{"ios-3d-scanner", "insta-360"} {

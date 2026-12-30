@@ -21,7 +21,7 @@ type Input struct {
 	project.MediaTypes
 	Artifact string `json:"artifact"`
 	Source   string `json:"source"`
-	Stage    string `json:"stage"`
+	Stage    string `json:"stage,omitempty"`
 	Upstream string `json:"upstream,omitempty"`
 }
 
@@ -172,6 +172,12 @@ func commandJob(n *proto_project_v1.Node, cmd *proto_compute_v1.Command) (worker
 }
 
 func Resolve(root, selector string) (*Plan, error) {
+	return ResolveWithResources(root, selector, nil)
+}
+
+// ResolveWithResources applies trusted worker bindings by exact artifact ID.
+// Keep the graph's resolved IDs and parents for receipts and retention checks.
+func ResolveWithResources(root, selector string, resources map[string]worker.Resource) (*Plan, error) {
 	p, err := project.Load(root)
 	if err != nil {
 		return nil, err
@@ -222,22 +228,43 @@ func Resolve(root, selector string) (*Plan, error) {
 		if parent != nil && !slices.Contains(plan.parents, parent) {
 			plan.parents = append(plan.parents, parent)
 		}
-		file, err := project.Locate(root, p, id)
-		if err != nil {
-			return nil, fmt.Errorf("input %s: %w", port, err)
-		}
 		name := cmd.Inputs[port]
 		in := Input{
 			MediaTypes: project.TypesOf(dep),
 			Artifact:   id,
-			Source:     file,
 			Stage:      "inputs/" + name,
+		}
+		if resource, ok := resources[id]; ok {
+			if _, err := project.AvailableArtifact(p, id); err != nil {
+				return nil, fmt.Errorf("input %s: %w", port, err)
+			}
+			if plan.Job.Resources == nil {
+				plan.Job.Resources = make(map[string]worker.Resource)
+			}
+			plan.Job.Resources[name] = resource
+			delete(plan.Job.Inputs, name)
+			in.Source = resource.Path
+			if in.Source == "" {
+				in.Source = resource.URL
+			}
+			if resource.Direct {
+				in.Stage = ""
+			}
+		} else {
+			file, err := project.Locate(root, p, id)
+			if err != nil {
+				return nil, fmt.Errorf("input %s: %w", port, err)
+			}
+			in.Source = file
+			plan.Job.Inputs[name] = file
 		}
 		if e := dep.GetUpstream(); e != nil {
 			in.Upstream = e.NodeId + "." + e.Port
 		}
 		plan.Inputs[port] = in
-		plan.Job.Inputs[name] = file
+	}
+	if err := plan.Job.Validate(); err != nil {
+		return nil, err
 	}
 	for _, port := range slices.Sorted(maps.Keys(n.Outputs)) {
 		name := cmd.Outputs[port]

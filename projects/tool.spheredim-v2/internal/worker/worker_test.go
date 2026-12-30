@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +41,18 @@ func TestMain(m *testing.M) {
 		fmt.Println("out")
 		fmt.Fprintln(os.Stderr, "err")
 		os.Exit(17)
+	case "range":
+		req, err := http.NewRequest("GET", os.Args[3]+"/prim.usda?path=%2FRoot&attribute=points", nil)
+		must(err)
+		req.Header.Set("Range", "bytes=2-4")
+		res, err := http.DefaultClient.Do(req)
+		must(err)
+		if res.StatusCode != http.StatusPartialContent {
+			os.Exit(3)
+		}
+		_, err = io.Copy(os.Stdout, res.Body)
+		must(err)
+		must(res.Body.Close())
 	case "literal":
 		fmt.Print(os.Args[3])
 	case "link":
