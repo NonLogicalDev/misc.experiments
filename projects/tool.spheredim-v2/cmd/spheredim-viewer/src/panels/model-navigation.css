@@ -396,10 +396,18 @@
   box-shadow: 0 1px 4px #0003;
   pointer-events: auto;
   touch-action: none;
-  user-select: none;
-  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   cursor: grab;
+}
+.touch-sticks [data-stick],
+.touch-sticks [data-stick] * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.touch-sticks [data-stick] * {
+  pointer-events: none;
 }
 .touch-sticks span {
   display: grid;
@@ -407,7 +415,6 @@
   width: 40%;
   aspect-ratio: 1;
   border-radius: 50%;
-  pointer-events: none;
   color: #fcfaff;
   background: #353750a6;
   border: 1px solid #ebe9ff91;
@@ -438,7 +445,6 @@
 }
 .touch-sticks [data-stick="height"] svg {
   z-index: 1;
-  pointer-events: none;
 }
 .touch-sticks button[data-stick="faster"] {
   position: absolute;

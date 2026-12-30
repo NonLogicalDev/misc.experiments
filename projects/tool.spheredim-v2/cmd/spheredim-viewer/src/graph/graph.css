@@ -5,6 +5,9 @@
   min-width: 0;
   min-height: 0;
   touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
   background-image: radial-gradient(#2a3947 0.8px, transparent 0.8px);
   background-size: 18px 18px;
   cursor: grab;

@@ -58,7 +58,7 @@ export function GraphView({
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
-  const dragging = useRef<{ id: number; x: number; y: number } | null>(null);
+  const dragging = useRef<{ id: number; x: number; y: number; pending: boolean } | null>(null);
   const manuallyChanged = useRef(false);
   const shape = useMemo(() => topology(graph, project), [graph, project]);
   const { cards, edges } = shape;
@@ -187,8 +187,21 @@ export function GraphView({
         event.clientY - rect.top,
       );
     };
+    // Pointer capture routes the pan to us, but an embedded browser may
+    // still scroll its parent sheet. Preserve native taps on graph controls.
+    const contain = (event: TouchEvent) => {
+      if (!event.cancelable) return;
+      if (event.type === "touchstart" && (event.target as Element).closest("button, a, .graph-toolbar")) return;
+      event.preventDefault();
+    };
+    element.addEventListener("touchstart", contain, { passive: false });
+    element.addEventListener("touchmove", contain, { passive: false });
     element.addEventListener("wheel", wheel, { passive: false });
-    return () => element.removeEventListener("wheel", wheel);
+    return () => {
+      element.removeEventListener("touchstart", contain);
+      element.removeEventListener("touchmove", contain);
+      element.removeEventListener("wheel", wheel);
+    };
   }, [zoomAt]);
   const trace = result ? traceResult(project, result, attempts) : [];
   const jobs = trace
@@ -217,24 +230,30 @@ export function GraphView({
       className="graph-view"
       ref={viewport}
       onPointerDown={(e) => {
-        if (
-          e.button !== 0 ||
-          (e.target as Element).closest(
-            "button, a, input, textarea, select, [contenteditable]",
-          )
-        )
-          return;
-        // Pointer capture tracks the pan but leaves native text selection active.
-        e.preventDefault();
-        manuallyChanged.current = true;
-        dragging.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
-        e.currentTarget.setPointerCapture(e.pointerId);
+        if (e.button !== 0 || !e.isPrimary) return;
+        const touch = e.pointerType === "touch";
+        const target = e.target as Element;
+        if (target.closest(".graph-toolbar, input, textarea, select, [contenteditable]")) return;
+        if (!touch && target.closest("button, a")) return;
+        // Leave a tap on a node or port with its original target. Once the
+        // finger moves beyond tap slop, capture the drag on the background.
+        dragging.current = { id: e.pointerId, x: e.clientX, y: e.clientY, pending: touch };
+        if (!touch) {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
       }}
       onPointerMove={(e) => {
         const drag = dragging.current;
         if (!drag || drag.id !== e.pointerId) return;
         const dx = e.clientX - drag.x,
           dy = e.clientY - drag.y;
+        if (drag.pending) {
+          if (Math.hypot(dx, dy) < 7) return;
+          drag.pending = false;
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
+        manuallyChanged.current = true;
         drag.x = e.clientX;
         drag.y = e.clientY;
         setView((previous) => ({
@@ -246,8 +265,12 @@ export function GraphView({
       onPointerUp={(e) => {
         if (dragging.current?.id === e.pointerId) dragging.current = null;
       }}
-      onPointerCancel={() => {
-        dragging.current = null;
+      onPointerCancel={(e) => {
+        if (dragging.current?.id === e.pointerId) dragging.current = null;
+      }}
+      onLostPointerCapture={(e) => {
+        if (e.target === e.currentTarget && dragging.current?.id === e.pointerId)
+          dragging.current = null;
       }}
     >
       {hovered && (

@@ -14,6 +14,8 @@
   --teal: #83d7bf;
   scrollbar-color: #46515c transparent;
   scrollbar-width: thin;
+  /* Keep vertical overscroll from pulling the browser sheet. */
+  overscroll-behavior-y: none;
 }
 * {
   box-sizing: border-box;

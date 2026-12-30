@@ -45,9 +45,38 @@ export function bindJoysticks(
     paint();
     fasterPad = undefined;
   }
+  function padOf(event: Event) {
+    return (event.target as Element).closest<HTMLElement>("[data-stick]");
+  }
+  // WebKit can also deliver native touch, pinch and long-press events. Leave
+  // the canvas and other controls alone, even while a thumb holds a stick.
+  function suppress(event: Event) {
+    if (event.cancelable && padOf(event)) event.preventDefault();
+  }
+  for (const type of [
+    "touchstart", "touchmove", "gesturestart", "gesturechange",
+    "contextmenu", "selectstart", "dragstart",
+  ]) panel.addEventListener(type, suppress, { passive: false, signal });
+
+  // A system gesture can cancel touches before pointer cancellation arrives.
+  // Touch identifiers are not pointer IDs. Release only the affected pad.
+  panel.addEventListener("touchcancel", (event) => {
+    if (event.targetTouches.length) return;
+    const pad = padOf(event);
+    if (!pad) return;
+    if (pad === fasterPad) endPress();
+    for (const [id, stick] of active) if (stick.pad === pad) release(id);
+  }, { signal });
+
+  const view = panel.ownerDocument?.defaultView;
+  for (const type of ["blur", "pagehide", "resize"])
+    view?.addEventListener(type, reset, { signal });
+  view?.visualViewport?.addEventListener("resize", reset, { signal });
+
   function move(e: PointerEvent) {
     const stick = active.get(e.pointerId);
     if (!stick) return;
+    if (!stick.pad.hasPointerCapture(e.pointerId)) return release(e.pointerId);
     const { pad, axis, x, y, radius } = stick;
     if (axis === 4) {
       const [, dy] = stickOffset(0, e.clientY - y, radius);
@@ -64,16 +93,23 @@ export function bindJoysticks(
     start();
   }
   function down(e: PointerEvent) {
-    const pad = (e.target as Element).closest<HTMLElement>("[data-stick]");
+    const pad = padOf(e);
     if (!pad || e.button !== 0) return;
     e.preventDefault();
+    if (fasterPad && !fasterPad.isConnected) endPress();
+    if (active.has(e.pointerId) || press?.id === e.pointerId) return;
     for (const stick of active.values()) if (stick.pad === pad) return;
+    if (pad.dataset.stick === "faster" && press) return;
     panel.focus({ preventScroll: true });
+    try {
+      pad.setPointerCapture(e.pointerId);
+    } catch {
+      // The browser already cancelled this pointer.
+      return;
+    }
     if (pad.dataset.stick === "faster") {
-      if (press) return;
       if (pad !== fasterPad) latched = false;
       fasterPad = pad;
-      pad.setPointerCapture(e.pointerId);
       press = { id: e.pointerId, at: e.timeStamp };
       paint();
       return;
@@ -81,7 +117,6 @@ export function bindJoysticks(
     const rect = pad.getBoundingClientRect();
     // Start each drag at rest. The height rocker responds to a direct press.
     const height = pad.dataset.stick === "height";
-    pad.setPointerCapture(e.pointerId);
     active.set(e.pointerId, {
       pad,
       axis: height ? 4 : pad.dataset.stick === "move" ? 0 : 2,
@@ -124,10 +159,12 @@ export function bindJoysticks(
   signal.addEventListener("abort", reset, { once: true });
   return {
     get faster() {
+      if (press && !fasterPad?.hasPointerCapture(press.id)) endPress();
       return !!fasterPad?.isConnected && (latched || !!press);
     },
     get axes() {
-      for (const [id, stick] of active) if (!stick.pad.isConnected) release(id);
+      for (const [id, stick] of active)
+        if (!stick.pad.isConnected || !stick.pad.hasPointerCapture(id)) release(id);
       return axes;
     },
     reset,
