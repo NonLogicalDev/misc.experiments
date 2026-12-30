@@ -1,0 +1,61 @@
+{
+  "id": "track",
+  "revision": "1",
+  "content": {
+    "name": "Camera track",
+    "typedConfig": {
+      "@type": "/spheredim.project.v1.Graph",
+      "nodes": [
+        {
+          "id": "source",
+          "title": "Input scene",
+          "checkpointId": "refined",
+          "typedConfig": { "@type": "/spheredim.project.v1.CheckpointNode" },
+          "viewers": [
+            {
+              "name": "Points",
+              "typedConfig": { "@type": "/spheredim.viewer.v1.Viewport" }
+            }
+          ]
+        },
+        {
+          "id": "measure",
+          "title": "Measure camera track",
+          "notes": "Distances use the synthetic scene's arbitrary units.",
+          "typedConfig": { "@type": "/spheredim.project.v1.CommandNode" },
+          "dependencies": {
+            "poses": { "upstream": { "nodeId": "source", "port": "poses" } }
+          },
+          "outputs": { "report": { "mediaType": "application/json" } },
+          "executor": {
+            "name": "measure",
+            "typedConfig": {
+              "@type": "/spheredim.compute.v1.Command",
+              "environment": {
+                "name": "local",
+                "typedConfig": {
+                  "@type": "/spheredim.compute.v1.Native",
+                  "tools": { "jq": "1" }
+                }
+              },
+              "argv": [
+                "jq", "-ce",
+                "def distance($a;$b): [range(3) as $i | ($a[$i] - $b[$i]) | . * .] | add | sqrt; .positions as $p | {samples: ($p|length), path_length: ([range(1; $p|length) as $i | distance($p[$i-1]; $p[$i])] | add), start_to_end: distance($p[0]; $p[-1])}",
+                "inputs/poses.json"
+              ],
+              "inputs": { "poses": "poses.json" },
+              "outputs": { "report": "report.json" },
+              "stdoutPort": "report"
+            }
+          },
+          "viewers": [
+            {
+              "name": "Track report",
+              "typedConfig": { "@type": "/spheredim.viewer.v1.ArtifactPanel", "port": "report" }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
