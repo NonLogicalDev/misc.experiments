@@ -11,6 +11,8 @@ export type Movement = {
   travelScale: number;
 };
 
+export const LOOK_SPEED = 2.2; // radians per second at full gamepad input
+const TOUCH_LOOK_LIMIT = 1.8 / LOOK_SPEED;
 const DEAD_ZONE = 0.15;
 const clamp = (value: number, low = -1, high = 1) =>
   Math.max(low, Math.min(high, value));
@@ -30,12 +32,12 @@ function stick(
   return [(sx / length) * magnitude, (sy / length) * magnitude];
 }
 // Preserve fine aim through half of the physical stick radius. The extra
-// turn rate starts with zero slope and curvature and reaches full input at the edge.
+// turn rate starts with zero slope and curvature and reaches the touch limit at the edge.
 function touchLook(r: number) {
   const radius = DEAD_ZONE + r * (1 - DEAD_ZONE);
   const outer = Math.max(0, 2 * radius - 1);
   const ramp = outer ** 3 * (2 - outer);
-  return 0.45 * r * (0.25 + 0.75 * r) + 0.55 * ramp;
+  return 0.45 * r * (0.25 + 0.75 * r) + (TOUCH_LOOK_LIMIT - 0.45) * ramp;
 }
 const touchMove = (r: number) => r * (0.15 + 0.85 * r);
 const touchHeight = (r: number) => 0.875 * r * (0.1 + 0.9 * r);

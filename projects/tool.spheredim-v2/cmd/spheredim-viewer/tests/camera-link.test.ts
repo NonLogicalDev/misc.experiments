@@ -122,3 +122,12 @@ test("close and wide zoom settings survive sharing and reload", () => {
     expect(cameraFromURL("?camera=1,2,3,4,5,6," + fov)).toBeUndefined();
   }
 });
+
+test("free camera links keep their framing and default to recorded orientation on entering a track", () => {
+  const link = new URL(cameraURL(href, camera, source));
+  expect(cameraFromURL(link.search)).toMatchObject({
+    follow: false, continuous: true, position: camera.position, target: camera.target,
+  });
+  const fixed = new URL(cameraURL(href, { ...camera, follow_orientation: false }, { ...source, follow: true }));
+  expect(cameraFromURL(fixed.search)).toMatchObject({ follow: true, continuous: false });
+});

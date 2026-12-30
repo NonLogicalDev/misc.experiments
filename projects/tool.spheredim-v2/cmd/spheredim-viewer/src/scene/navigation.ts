@@ -1,9 +1,8 @@
 import { Vector3, type PerspectiveCamera } from "three";
 import { bindJoysticks } from "./joysticks";
-import { MovementRamp, PoseStepper, sampleMovement, type Movement } from "./movement";
+import { LOOK_SPEED, MovementRamp, PoseStepper, sampleMovement, type Movement } from "./movement";
 
 const TRAVEL_SPEED = 2; // scene units per second at 1×
-const LOOK_SPEED = 2.2; // radians per second
 const MAX_PITCH = Math.PI / 2 - 0.001;
 
 /** A position and an aim point, independent of orbit radius and scene up axis. */

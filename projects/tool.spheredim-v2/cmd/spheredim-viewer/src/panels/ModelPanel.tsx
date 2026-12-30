@@ -510,7 +510,7 @@ function SceneView({
   }
   const lensCount = sample?.cameraToWorld ? 1 : (sample?.lenses?.length ?? 0);
   const lens = selected?.lens ?? 0,
-    continuous = selected?.continuous ?? false;
+    continuous = selected?.continuous ?? true;
   const snapPending = useRef(false);
   const setTracking = (
     options: { continuous?: boolean; lens?: number },
@@ -986,7 +986,7 @@ function SceneView({
                     sample?.lensModels?.[restore.current?.lens ?? 0]?.id,
                   track_id: pathRef.current?.id,
                   timestamp_seconds: sample?.timeSeconds,
-                  follow_orientation: restore.current?.continuous ?? false,
+                  follow_orientation: restore.current?.continuous ?? true,
                   lens: sample?.lenses
                     ? (restore.current?.lens ?? 0)
                     : undefined,
@@ -1043,6 +1043,14 @@ function SceneView({
               invalidate();
             };
           };
+          // A splat viewed from outside the capture can obscure the whole scene.
+          // Start inside it, unless a link or a saved camera supplied a view.
+          const first = poses.paths[0]?.indices[0] ?? 0;
+          if (!previous && bookmarkKey && !restoredFreeView &&
+              ["rad", "spz", "splat", "gaussian-ply"].includes(active?.format ?? format ?? "") &&
+              recordedDirection(cameraPoses[first])) {
+            publish({ artifact: bookmarkKey, index: first, follow: true });
+          }
           setTable(poses);
           invalidate();
           navigate.current = (i) => {
@@ -1077,7 +1085,7 @@ function SceneView({
               camera.near = 0.01;
               applyFov(restore.current?.fov ?? 70);
             }
-            const snap = restore.current?.continuous || snapPending.current;
+            const snap = (restore.current?.continuous ?? true) || snapPending.current;
             snapPending.current = false;
             const direction =
               snap &&
@@ -1404,7 +1412,7 @@ function SceneView({
             lens={lens}
             setLens={(value) => setTracking({ lens: value })}
             hasDirection={!!recordedDirection(sample, lens)}
-            continuous={continuous}
+            continuous={continuous && !!recordedDirection(sample, lens)}
             setContinuous={(value) => setTracking({ continuous: value }, value)}
             snap={() => {
               snapPending.current = true;

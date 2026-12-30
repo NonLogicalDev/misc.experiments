@@ -24,7 +24,7 @@ export function cameraFromURL(query: string) {
     index,
     trackId: params.get("track") ?? undefined,
     follow: index !== undefined && params.has("follow"),
-    continuous: params.get("follow") === "snap",
+    continuous: !params.has("follow") || params.get("follow") === "snap",
     lens: lens && /^\d{1,4}$/.test(lens) ? Number(lens) : undefined,
     up: params.get("up") === "Y" ? ("Y" as const) : ("Z" as const),
   };
