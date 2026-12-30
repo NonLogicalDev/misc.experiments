@@ -8,13 +8,15 @@ import (
 	"sync"
 )
 
-// archive/zip makes many small sequential reads for the directory and DEFLATE
-// stream. Batch them on network mounts. Each request owns one read buffer.
-func OpenZip(ctx context.Context, source io.ReaderAt, size int64) (*zip.Reader, error) {
+// Use the source cache for small archive reads. With caching off, keep one
+// sequential read buffer per request to avoid a NAS round trip per record.
+func (m Members) OpenZip(ctx context.Context, source io.ReaderAt, size int64) (*zip.Reader, error) {
 	section := io.NewSectionReader(source, 0, size)
-	return zip.NewReader(&zipSource{
-		ctx: ctx, section: section, reader: bufio.NewReaderSize(section, 512<<10),
-	}, size)
+	z := &zipSource{ctx: ctx, section: section}
+	if m.Cache == nil || m.Cache.limit < 4096 {
+		z.reader = bufio.NewReaderSize(section, 512<<10)
+	}
+	return zip.NewReader(z, size)
 }
 
 type zipSource struct {
@@ -26,11 +28,14 @@ type zipSource struct {
 }
 
 func (s *zipSource) ReadAt(p []byte, offset int64) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := s.ctx.Err(); err != nil {
 		return 0, err
 	}
+	if s.reader == nil {
+		return s.section.ReadAt(p, offset)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if offset != s.next {
 		if _, err := s.section.Seek(offset, io.SeekStart); err != nil {
 			return 0, err

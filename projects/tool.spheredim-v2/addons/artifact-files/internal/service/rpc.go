@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"path"
 	"strings"
 
@@ -23,7 +22,10 @@ var (
 
 func (m *Service) GetCacheInfo(context.Context, *connect.Request[pb.GetCacheInfoIn]) (*connect.Response[pb.GetCacheInfoOut], error) {
 	limit, used := m.members.Cache.Usage()
-	return connect.NewResponse(&pb.GetCacheInfoOut{LimitBytes: limit, UsedBytes: used}), nil
+	source, hits := m.members.Cache.ReadStats()
+	return connect.NewResponse(&pb.GetCacheInfoOut{
+		LimitBytes: limit, UsedBytes: used, SourceBytes: &source, HitBytes: &hits,
+	}), nil
 }
 
 func (m *Service) ListResources(context.Context, *connect.Request[pb.ListResourcesIn]) (*connect.Response[pb.ListResourcesOut], error) {
@@ -121,7 +123,7 @@ func (m *Service) Inspect(ctx context.Context, r *connect.Request[pb.InspectIn])
 }
 
 func (m *Service) inspect(ctx context.Context, item store.Resource, key string) (*pb.InspectOut, error) {
-	f, err := os.Open(item.File)
+	f, err := m.members.Cache.OpenFile(item.File)
 	if err != nil {
 		return nil, unavailable
 	}
@@ -136,7 +138,7 @@ func (m *Service) inspect(ctx context.Context, item store.Resource, key string) 
 	switch ext {
 	case ".zip", ".usdz":
 		if item.Entry == nil {
-			reader, err := store.OpenZip(ctx, data, data.Size())
+			reader, err := m.members.OpenZip(ctx, data, data.Size())
 			if err != nil {
 				return nil, unavailable
 			}
@@ -195,7 +197,7 @@ func (m *Service) ReadPositions(ctx context.Context, r *connect.Request[pb.ReadP
 	if start < 0 || count < 1 || count > 999999999 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid position range"))
 	}
-	f, err := os.Open(item.File)
+	f, err := m.members.Cache.OpenFile(item.File)
 	if err != nil {
 		return nil, unavailable
 	}

@@ -114,7 +114,7 @@
     border-right: 0;
   }
 }
-.zip-cache {
+.file-cache {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -123,9 +123,9 @@
   font-size: 11px;
   color: var(--muted);
 }
-.zip-cache meter {
+.file-cache meter {
   width: 56px;
 }
-.zip-cache meter::-webkit-meter-optimum-value {
+.file-cache meter::-webkit-meter-optimum-value {
   background: var(--teal);
 }

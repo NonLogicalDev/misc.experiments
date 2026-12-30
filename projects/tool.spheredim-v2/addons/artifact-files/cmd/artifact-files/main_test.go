@@ -147,6 +147,10 @@ func TestCacheSize(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
+	source, err := os.Stat(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, bad := range []string{"-1", "nonsense", "1XB", "18446744073709551616", "18446744073709551615MiB"} {
 		cmd, _ := command(t, exe, manifest, "--cache-size="+bad)
 		if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() <= 0 {
@@ -180,12 +184,16 @@ func TestCacheSize(t *testing.T) {
 					t.Fatalf("GET %s, want hit=%t: %d %v %q %v", name, hit, resp.StatusCode, resp.Header, body, err)
 				}
 			}
+			var raw uint64
+			if uint64(source.Size()) <= limit {
+				raw = uint64(source.Size())
+			}
 			check(0)
 			read("aa", false)
-			check(0)
+			check(raw)
 			read("aa", false)
 			read("aa", limit != 0)
-			check(min(2, limit))
+			check(raw + min(2, limit))
 			if limit != 4 {
 				return
 			}
@@ -273,6 +281,64 @@ func TestMaxMemberSize(t *testing.T) {
 			if (allowed && err != nil) || (!allowed && connect.CodeOf(err) != connect.CodeUnavailable) {
 				t.Fatalf("DescribeChunks: %v", err)
 			}
+		})
+	}
+}
+
+func TestMetadataTTL(t *testing.T) {
+	exe, dir := executable(t), t.TempDir()
+	manifest := filepath.Join(dir, "files.json")
+	if err := os.WriteFile(manifest, []byte(`{"file":{"file":"data"},"tree":{"directory":"."}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, ttl := range []string{"-1s", "bad"} {
+		cmd, _ := command(t, exe, manifest, "--metadata-ttl="+ttl)
+		if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() <= 0 {
+			t.Fatalf("expected invalid TTL %s to fail, got %v", ttl, err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"default", nil},
+		{"disabled cache", []string{"--metadata-ttl=60s", "--cache-size=0"}},
+		{"pinned", []string{"--metadata-ttl=300ms"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, "data")
+			if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			client := start(t, exe, manifest, tc.args...)
+			check := func(key, want string) {
+				t.Helper()
+				resp, err := client.Get("http://files/" + key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				data, err := io.ReadAll(resp.Body)
+				if err != nil || resp.StatusCode != 200 || string(data) != want {
+					t.Fatalf("GET %s: %d %q %v, want %q", key, resp.StatusCode, data, err, want)
+				}
+			}
+			check("file", "before")
+			check("tree/data", "before")
+			if err := os.Rename(path, path+".old"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("after"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "pinned" {
+				check("file", "before")
+			}
+			check("tree/data", "after")
+			if tc.name == "pinned" {
+				time.Sleep(350 * time.Millisecond)
+			}
+			check("file", "after")
 		})
 	}
 }

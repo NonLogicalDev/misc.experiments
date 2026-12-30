@@ -40,12 +40,14 @@ func (c *byteSize) UnmarshalText(input []byte) error {
 
 func main() {
 	var opts struct {
-		CacheSize     *byteSize `placeholder:"SIZE" help:"LRU budget for decompressed ZIP members, e.g. 3GB, 128MiB or bytes (default 128MiB, 0 disables)."`
-		MaxMemberSize *byteSize `placeholder:"SIZE" help:"Limit both compressed and expanded sizes of each DEFLATE member (default 96MiB, 0 disables DEFLATE)."`
-		Manifest      string    `arg:"" type:"existingfile" help:"JSON map of public resource names to files, directories or archive entries."`
+		CacheSize     *byteSize     `placeholder:"SIZE" help:"Shared LRU budget for file blocks and decompressed ZIP members, e.g. 3GB, 128MiB or bytes (default 128MiB, 0 disables)."`
+		MetadataTTL   time.Duration `name:"metadata-ttl" placeholder:"DURATION" help:"Reuse registered file descriptors and metadata for a fixed interval, e.g. 60s (default off, requires caching)."`
+		MaxMemberSize *byteSize     `placeholder:"SIZE" help:"Limit both compressed and expanded sizes of each DEFLATE member (default 96MiB, 0 disables DEFLATE)."`
+		Manifest      string        `arg:"" type:"existingfile" help:"JSON map of public resource names to files, directories or archive entries."`
 	}
 	cli := kong.Parse(&opts, kong.Name("artifact-files"), kong.Description("Serve read-only artifacts on the Unix socket passed by SphereDim."))
 	limits := service.DefaultLimits()
+	limits.MetadataTTL = opts.MetadataTTL
 	if opts.CacheSize != nil {
 		limits.CacheBytes = uint64(*opts.CacheSize)
 	}

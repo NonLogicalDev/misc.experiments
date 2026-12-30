@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"strings"
 	"time"
@@ -35,7 +34,7 @@ func (m *Service) memberInfo(archive *zip.Reader, storedOnly bool) []*pb.Inspect
 	return rows
 }
 
-func (m *Service) serveOperation(w http.ResponseWriter, r *http.Request, file *os.File, key, entry, mime, kind, operation string) {
+func (m *Service) serveOperation(w http.ResponseWriter, r *http.Request, file *store.File, key, entry, mime, kind, operation string) {
 	ext := strings.ToLower(path.Ext(key))
 	archive := entry == "" && (ext == ".zip" || ext == ".usdz")
 	if operation == "member" {

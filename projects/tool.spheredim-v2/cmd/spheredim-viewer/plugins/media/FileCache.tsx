@@ -5,7 +5,7 @@ import type { ServiceDetailProps } from "../../src/panels/serviceDetails";
 import { fileService } from "./archive";
 import "./archive.css";
 
-type CacheInfo = { limitBytes?: string; usedBytes?: string };
+type CacheInfo = { limitBytes?: string; usedBytes?: string; sourceBytes?: string; hitBytes?: string };
 
 export async function readCacheInfo(id: string, prefix: string | undefined, signal: AbortSignal) {
   const url = resourceUrl([id, prefix, "rpc", fileService, "GetCacheInfo"].filter(Boolean).join("/"));
@@ -18,16 +18,23 @@ export async function readCacheInfo(id: string, prefix: string | undefined, sign
   }
 }
 
-export function CacheUsage({ limitBytes, usedBytes }: CacheInfo) {
+export function CacheUsage({ limitBytes, usedBytes, sourceBytes, hitBytes }: CacheInfo) {
   const limit = Number(limitBytes ?? 0), used = Number(usedBytes ?? 0);
   if (!Number.isFinite(limit) || !Number.isFinite(used) || used < 0 || used > limit) return null;
-  if (!limit) return <div className="zip-cache">ZIP cache disabled</div>;
+  if (!limit) return <div className="file-cache">File cache disabled</div>;
   // ProtoJSON carries bytes only. Prefer decimal units for round decimal limits.
   const base = limit % 1000 === 0 ? 1000 : 1024;
-  return <div className="zip-cache">
-    ZIP cache
-    <meter aria-label="ZIP cache usage" value={used} max={limit} />
+  const hasReadStats = sourceBytes !== undefined && hitBytes !== undefined;
+  const label = hasReadStats ? "File cache" : "ZIP cache";
+  return <div className="file-cache">
+    {label}
+    <meter aria-label={label + " usage"} value={used} max={limit} />
     <span>{fileSize(used, base)} / {fileSize(limit, base)}</span>
+    {hasReadStats && (
+      <span title="Cumulative file and cache reads since this service started. File reads include read-ahead.">
+        {fileSize(Number(sourceBytes), base)} from files · {fileSize(Number(hitBytes), base)} from cache
+      </span>
+    )}
   </div>;
 }
 

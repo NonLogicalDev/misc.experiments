@@ -15,11 +15,16 @@ service FileService {
   rpc ReadPositions(ReadPositionsIn) returns (ReadPositionsOut);
 }
 
-// Verified DEFLATE member data retained by this process, excluding in-flight reads.
+// File blocks and verified archive members retained by this process.
 message GetCacheInfoIn {}
 message GetCacheInfoOut {
   uint64 limit_bytes = 1;
   uint64 used_bytes = 2;
+  // Cumulative bytes fetched from backing files by the cache, including read-ahead.
+  // These are filesystem reads, independent of any OS or network caches.
+  optional uint64 source_bytes = 3;
+  // Bytes read from cached blocks or reused from verified archive members.
+  optional uint64 hit_bytes = 4;
 }
 
 message ListResourcesIn {}

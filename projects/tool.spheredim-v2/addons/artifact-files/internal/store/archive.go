@@ -13,7 +13,7 @@ import (
 // A compressed member must fit in one buffer so we can verify it before
 // sending any bytes, even for a range request. Stored members use no buffer.
 type Members struct {
-	Cache    *MemberCache
+	Cache    *Cache
 	MaxBytes uint64
 }
 
@@ -52,28 +52,23 @@ func (r *Reader) Close() error {
 }
 
 // A member name is an opaque identifier. Never extract it into the filesystem.
-func (m Members) Section(ctx context.Context, file *os.File, entry string, opts SectionOptions) (*Reader, error) {
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, os.ErrInvalid
-	}
+func (m Members) Section(ctx context.Context, file *File, entry string, opts SectionOptions) (*Reader, error) {
+	info := file.Info
+	source := m.Cache.ReaderAt(file)
 	if entry == "" {
-		return &Reader{SectionReader: io.NewSectionReader(file, 0, info.Size())}, nil
+		return &Reader{SectionReader: io.NewSectionReader(source, 0, info.Size())}, nil
 	}
-	key := memberKey{file.Name(), entry}
+	key := cacheKey{path: file.Name(), member: entry}
 	cache := m.Cache
 	if opts.StoredOnly {
 		cache = nil
 	}
 	if cache != nil {
-		if data := cache.lookup(key, info); data != nil {
-			return &Reader{SectionReader: io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data))), CacheHit: true}, nil
+		if data := cache.member(key, info); data != nil {
+			return &Reader{SectionReader: data, CacheHit: true}, nil
 		}
 	}
-	archive, err := OpenZip(ctx, file, info.Size())
+	archive, err := m.OpenZip(ctx, source, info.Size())
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +90,7 @@ func (m Members) Section(ctx context.Context, file *os.File, entry string, opts 
 	}
 	size := int64(item.UncompressedSize64)
 	if item.Method == zip.Store {
-		return &Reader{SectionReader: io.NewSectionReader(file, offset, size)}, nil
+		return &Reader{SectionReader: io.NewSectionReader(source, offset, size)}, nil
 	}
 	if opts.MetadataOnly {
 		return &Reader{SectionReader: io.NewSectionReader(bytes.NewReader(nil), 0, size)}, nil
@@ -110,10 +105,9 @@ func (m Members) Section(ctx context.Context, file *os.File, entry string, opts 
 		<-inflateSlots
 		return nil, err
 	}
-	if cache != nil {
-		if current, err := file.Stat(); err == nil && sameSource(current, info) {
-			cache.record(key, info, buf)
-		}
+	// Pinned files already validate each physical read.
+	if cache != nil && (file.cache != nil || file.unchanged()) {
+		cache.record(key, info, buf)
 	}
 	return &Reader{SectionReader: io.NewSectionReader(bytes.NewReader(buf), 0, size), inflated: true}, nil
 }
@@ -144,7 +138,7 @@ func EntryName(item Resource) string {
 }
 
 func (m Members) Size(item Resource) (int64, error) {
-	f, err := os.Open(item.File)
+	f, err := m.Cache.OpenFile(item.File)
 	if err != nil {
 		return 0, err
 	}

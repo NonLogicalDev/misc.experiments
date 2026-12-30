@@ -67,7 +67,20 @@ func TestDirectory(t *testing.T) {
 	if w := request("tiles/part.bin", "bytes=1-3"); w.Code != 206 || w.Body.String() != "bcd" || w.Header().Get(header) != "" {
 		t.Fatalf("nested range: %d %v %s", w.Code, w.Header(), w.Body)
 	}
-	for _, rel := range []string{"link/part.bin", "alias", "fifo", "../stage.usda", "tiles/../stage.usda", "/stage.usda", "tiles//part.bin", "missing"} {
+	if w := request("tiles/part.bin", ""); w.Code != 200 || w.Body.String() != "abcdef" {
+		t.Fatalf("cached child: %d %s", w.Code, w.Body)
+	}
+	stats, err := c.GetCacheInfo(t.Context(), connect.NewRequest(&pb.GetCacheInfoIn{}))
+	if err != nil || stats.Msg.GetSourceBytes() != 6 || stats.Msg.GetHitBytes() != 6 {
+		t.Fatal(stats, err)
+	}
+	if err := os.Rename(filepath.Join(tiles, "part.bin"), filepath.Join(tiles, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../stage.usda", filepath.Join(tiles, "part.bin")); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"tiles/part.bin", "link/part.bin", "alias", "fifo", "../stage.usda", "tiles/../stage.usda", "/stage.usda", "tiles//part.bin", "missing"} {
 		if w := request(rel, ""); w.Code == 200 || w.Code == 206 {
 			t.Errorf("%q returned %d", rel, w.Code)
 		}

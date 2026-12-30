@@ -12,7 +12,7 @@ import (
 	"artifact-files/internal/store"
 )
 
-func serveDirectory(w http.ResponseWriter, r *http.Request, root, rel, kind string) {
+func (m *Service) serveDirectory(w http.ResponseWriter, r *http.Request, root, rel, kind string) {
 	file, err := store.OpenChild(root, rel)
 	if err != nil {
 		http.NotFound(w, r)
@@ -25,7 +25,7 @@ func serveDirectory(w http.ResponseWriter, r *http.Request, root, rel, kind stri
 		return
 	}
 	if info.Mode().IsRegular() {
-		serveFile(w, r, file, info.Name(), store.ContentType(info.Name()), "")
+		m.serveFile(w, r, &store.File{File: file, Info: info}, info.Name(), store.ContentType(info.Name()), "")
 		return
 	}
 	if r.Method != http.MethodHead {

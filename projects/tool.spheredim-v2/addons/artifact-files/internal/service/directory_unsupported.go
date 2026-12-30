@@ -9,7 +9,7 @@ import (
 )
 
 // Refuse traversal on platforms without the descriptor-based implementation.
-func serveDirectory(w http.ResponseWriter, r *http.Request, root, rel, kind string) {
+func (m *Service) serveDirectory(w http.ResponseWriter, r *http.Request, root, rel, kind string) {
 	http.Error(w, "Directory resources require Linux or macOS", http.StatusNotImplemented)
 }
 

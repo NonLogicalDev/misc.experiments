@@ -25,19 +25,20 @@ test("cache usage comes from the mounted service and respects the configured uni
       expect(options?.method).toBe("POST");
       expect(options?.body).toBe("{}");
       expect(options?.signal).toBeDefined();
-      return Response.json({ limitBytes: "3000000000", usedBytes: "750000000" });
+      return Response.json({ limitBytes: "3000000000", usedBytes: "750000000", sourceBytes: "2500000000", hitBytes: "100000000" });
     }) as typeof fetch;
     const info = await readCacheInfo("nas", "photos/old scans", controller.signal);
     const html = renderToStaticMarkup(<CacheUsage {...info} />);
     expect(html).toContain("750 MB / 3 GB");
-    expect(html).toContain('aria-label="ZIP cache usage"');
-    expect(html).toContain('value="750000000"');
-    expect(html).toContain('max="3000000000"');
+    expect(html).toContain('aria-label="File cache usage"');
+    expect(html).toContain("2.5 GB from files");
+    expect(html).toContain("100 MB from cache");
   } finally {
     globalThis.fetch = saved;
   }
   expect(renderToStaticMarkup(<CacheUsage limitBytes="134217728" />)).toContain("0 B / 128 MiB");
-  expect(renderToStaticMarkup(<CacheUsage />)).toContain("ZIP cache disabled");
+  expect(renderToStaticMarkup(<CacheUsage limitBytes="1024" />)).toContain("ZIP cache");
+  expect(renderToStaticMarkup(<CacheUsage />)).toContain("File cache disabled");
   expect(renderToStaticMarkup(<CacheUsage limitBytes="0" />)).not.toContain("<meter");
 });
 

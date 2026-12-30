@@ -4,7 +4,7 @@ package store
 
 import (
 	"os"
-	"path"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -34,5 +34,5 @@ func OpenChild(root, rel string) (*os.File, error) {
 		}
 		fd, tail = child, rest
 	}
-	return os.NewFile(uintptr(fd), path.Base(rel)), nil
+	return os.NewFile(uintptr(fd), filepath.Join(root, rel)), nil
 }

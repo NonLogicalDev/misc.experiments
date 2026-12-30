@@ -2,11 +2,12 @@ package service
 
 import (
 	"errors"
+	"io"
 	"math"
 	"net/http"
-	"os"
 	"path"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -21,6 +22,7 @@ type Service struct {
 
 type Limits struct {
 	CacheBytes, MaxMemberBytes uint64
+	MetadataTTL                time.Duration
 }
 
 func DefaultLimits() Limits {
@@ -32,6 +34,9 @@ func Open(path string) (*Service, error) {
 }
 
 func OpenWithLimits(path string, limits Limits) (*Service, error) {
+	if limits.MetadataTTL < 0 {
+		return nil, errors.New("metadata TTL must be nonnegative")
+	}
 	if limits.MaxMemberBytes > math.MaxInt {
 		return nil, errors.New("maximum member size exceeds the addressable buffer size")
 	}
@@ -40,22 +45,22 @@ func OpenWithLimits(path string, limits Limits) (*Service, error) {
 		return nil, err
 	}
 	return &Service{catalog: catalog, members: store.Members{
-		Cache: store.NewMemberCache(limits.CacheBytes), MaxBytes: limits.MaxMemberBytes,
+		Cache: store.NewCache(limits.CacheBytes, limits.MetadataTTL), MaxBytes: limits.MaxMemberBytes,
 	}}, nil
 }
 
-func serveFile(w http.ResponseWriter, r *http.Request, file *os.File, name, mime, kind string) {
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
+func (m *Service) serveFile(w http.ResponseWriter, r *http.Request, file *store.File, name, mime, kind string) {
+	info := file.Info
 	if kind != "" {
 		w.Header().Set("X-SphereDim-Artifact-Type", kind)
 	}
 	w.Header().Set("Content-Type", mime)
-	// Preserve *os.File and the HTTP writer so Go can use sendfile for ranges.
-	http.ServeContent(w, r, name, info.ModTime(), file)
+	// With caching disabled keep *os.File visible to the sendfile fast path.
+	var content io.ReadSeeker = file.File
+	if cache := m.members.Cache; cache != nil {
+		content = io.NewSectionReader(cache.ReaderAt(file), 0, info.Size())
+	}
+	http.ServeContent(w, r, name, info.ModTime(), content)
 }
 
 func (m *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -89,17 +94,17 @@ func (m *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		op := strings.TrimPrefix(strings.TrimPrefix(key, root), "/")
 		if item.Directory != "" {
-			serveDirectory(w, r, item.Directory, op, item.ArtifactType)
+			m.serveDirectory(w, r, item.Directory, op, item.ArtifactType)
 			return
 		}
-		f, err := os.Open(item.File)
+		f, err := m.members.Cache.OpenFile(item.File)
 		if err != nil {
 			http.Error(w, "Resource unavailable", 503)
 			return
 		}
 		defer f.Close()
 		if op == "" && item.Entry == nil {
-			serveFile(w, r, f, root, item.ContentType, item.ArtifactType)
+			m.serveFile(w, r, f, root, item.ContentType, item.ArtifactType)
 			return
 		}
 		m.serveOperation(w, r, f, root, store.EntryName(item), item.ContentType, item.ArtifactType, op)

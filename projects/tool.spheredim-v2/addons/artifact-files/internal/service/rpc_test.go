@@ -53,6 +53,10 @@ func TestFileRPC(t *testing.T) {
 	if err != nil || len(part.Msg.Positions) != 1 || part.Msg.Positions[0].Coordinates[0] != 3 {
 		t.Fatal(part, err)
 	}
+	stats, err := c.GetCacheInfo(ctx, connect.NewRequest(&pb.GetCacheInfoIn{}))
+	if err != nil || stats.Msg.GetSourceBytes() != uint64(info.Msg.Bytes) || stats.Msg.GetHitBytes() != uint64(info.Msg.Bytes) {
+		t.Fatalf("expected ReadPositions to reuse bytes from Inspect, got %v %v", stats, err)
+	}
 	for _, req := range []*pb.ReadPositionsIn{{Start: -1}, {Count: proto.Int64(0)}, {Count: proto.Int64(1000000000)}} {
 		req.Path = "poses.json"
 		if _, err := c.ReadPositions(ctx, connect.NewRequest(req)); connect.CodeOf(err) != connect.CodeInvalidArgument {
