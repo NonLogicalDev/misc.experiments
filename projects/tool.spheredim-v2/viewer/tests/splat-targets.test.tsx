@@ -142,3 +142,50 @@ test("eviction removes a paged alias without hiding the surviving original", () 
   expect(aliases.has("ply-a")).toBe(false);
   expect(choices.some((t) => t.id === "rad-a")).toBe(false);
 });
+
+function mergeWithViewer(): Project {
+  return {
+    id: "merged",
+    checkpoints: [
+      { id: "first", outputs: { poses: "track" } },
+      { id: "other" },
+      {
+        id: "merged", parentIds: ["first", "other"],
+        outputs: { preview: "rad", alternate: "other-rad" },
+        origins: [{ graph: { id: "house", revision: "2" }, nodeId: "page" }],
+      },
+    ],
+    artifacts: [
+      { id: "track", contentType: "application/vnd.spheredim.track+json" },
+      { id: "rad", contentType: "model/vnd.spheredim.splat+rad" },
+      { id: "other-rad", contentType: "model/vnd.spheredim.splat+rad" },
+    ],
+    resources: ["1", "2", "3"].map((revision) => ({
+      id: "house", revision, content: { typedConfig: {
+        "@type": "/spheredim.project.v1.Graph",
+        nodes: [{ id: "page", viewers: [{ typedConfig: {
+          ...panel("ignored", revision === "2" ? "track" : "wrong").component.typedConfig,
+          tracks: [{ id: "garden", poseIndices: [0, 1] }],
+        } }] }],
+      } },
+    })),
+  };
+}
+
+test("selecting a merge in the splat picker respects the original viewer port and graph revision", () => {
+  const merged = mergeWithViewer();
+  const { choices } = splatTargets(merged, []);
+  expect(choices[0].cameraId).toBe("track");
+  expect(choices[0].tracks).toEqual([{ id: "garden", poseIndices: [0, 1] }]);
+  expect(choices[1].cameraId).toBeUndefined();
+  merged.artifacts![0].availability = "EVICTED";
+  expect(splatTargets(merged, []).choices[0].cameraId).toBeUndefined();
+});
+
+test("a merge with conflicting viewer cameras never guesses a track", () => {
+  const merged = mergeWithViewer();
+  merged.checkpoints![2].origins!.push({
+    graph: { id: "house", revision: "3" }, nodeId: "page",
+  });
+  expect(splatTargets(merged, []).choices[0].cameraId).toBeUndefined();
+});

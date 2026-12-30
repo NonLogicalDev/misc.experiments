@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { historyLanes, orderedCheckpoints } from "../src/model/history";
+import { checkpointLinks, historyLanes, orderedCheckpoints } from "../src/model/history";
 
 test("sort by the producing attempt, leave undated captures last and keep the same numbers", () => {
   const checkpoints = [
@@ -49,4 +49,21 @@ test("branches join the same parent even with missing timestamps", () => {
   expect(entries[0].lines.map((l) => l.to)).toEqual([0, 1]);
   expect(entries[1].lane).toBe(1);
   expect(entries[2].lines.some((l) => l.from === 0 && l.to === 1)).toBe(true);
+});
+
+test("compact history retains every direct relation without drawing a dense fan", () => {
+  const sources = Array.from({ length: 96 }, (_, i) => ({ id: String(i) }));
+  const rows = orderedCheckpoints([
+    ...sources,
+    { id: "merge", parentIds: [...sources.map((s) => s.id), "0", "missing"] },
+    { id: "child", parentIds: ["merge"] },
+  ], []);
+  const layout = historyLanes(rows, 7);
+  expect(layout.dense).toBe(true);
+  expect(layout.entries.every((row) => !row.lines.length)).toBe(true);
+  const links = checkpointLinks(layout.entries);
+  expect(links.get("merge")?.parents).toEqual(sources.map((s) => s.id));
+  expect(links.get("merge")?.children).toEqual(["child"]);
+  expect(links.get("0")?.children).toEqual(["merge"]);
+  expect(historyLanes(rows).entries[1].lines.length).toBe(97);
 });

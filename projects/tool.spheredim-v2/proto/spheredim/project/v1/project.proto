@@ -37,6 +37,15 @@ message ResourceRef {
   string revision = 2;
 }
 
+// A descriptive classification, independent of availability. Shared artifacts
+// keep their own classification when a checkpoint is tagged.
+enum RetentionTag {
+  RETENTION_TAG_UNSPECIFIED = 0;
+  MAINLINE = 1; // A selected result or an input worth keeping.
+  INTERMEDIATE = 2; // A reusable step or comparison.
+  TEMP = 3; // A disposable trial. Still requires explicit expiration and GC.
+}
+
 message Artifact {
   string id = 1; // Stable within this project. Never resolves to different bytes.
   string media_type = 2; // MIME type of the transferred bytes, e.g. application/json.
@@ -60,6 +69,7 @@ message Artifact {
     repeated string locations = 2;
   }
   repeated Eviction evictions = 10;
+  RetentionTag retention_tag = 11;
 }
 
 message Checkpoint {
@@ -70,6 +80,7 @@ message Checkpoint {
   repeated Origin origins = 5; // Empty on an import without history.
   map<string, string> outputs = 6; // Name -> artifact ID.
   repeated Extension views = 7; // Scene descriptions. Layouts live separately.
+  RetentionTag retention_tag = 8;
 }
 
 message Origin {

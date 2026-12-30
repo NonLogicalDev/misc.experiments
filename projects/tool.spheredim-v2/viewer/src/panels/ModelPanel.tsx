@@ -1,3 +1,5 @@
+import { useSceneFeatures } from "./SceneFeatures";
+import type { CameraFrame } from "../scene/cameraTrack";
 import { bindOrbitLook, MIN_FOV, MAX_FOV } from "../scene/touchLook";
 import {
   pointLayers,
@@ -178,15 +180,8 @@ function SceneView({
   const size = route.has("size")
     ? Math.max(1, Math.min(10, Number(route.get("size")) || 3))
     : undefined;
+  const dots = route.get("dots") === "1";
   const visibility = JSON.stringify(hidden);
-  const options = useRef<LayerSettings>({ hidden, tint, size });
-  options.current = { hidden, tint, size };
-  useEffect(() => {
-    if (layers.length) {
-      sync.current(options.current);
-      redraw.current();
-    }
-  }, [layers, visibility, tint, size]);
   const findTarget = (id?: string) =>
     id
       ? catalog?.choices.find((t) => t.id === (catalog.aliases.get(id) ?? id))
@@ -200,6 +195,14 @@ function SceneView({
   const id = active?.artifact ?? target?.id ?? initialId;
   const port = active?.port ?? target?.port ?? initialPort;
   const format = target?.format ?? initialFormat;
+  const { filter, controls } = useSceneFeatures(context.project.id,
+    format === "rad" && !active && !panel.preview ? id : undefined);
+  const options = useRef<LayerSettings>({ hidden, tint, size, dots, features: filter });
+  options.current = { hidden, tint, size, dots, features: filter };
+  useEffect(() => {
+    sync.current(options.current);
+    redraw.current();
+  }, [layers, visibility, tint, size, dots, filter]);
   const checkpointId = target?.checkpoint ?? checkpoint?.id;
   const configuredCamera: string | undefined =
     config?.cameraArtifactId ??
@@ -213,7 +216,7 @@ function SceneView({
           ? configuredCamera
           : undefined));
   const trackConfig = JSON.stringify(
-    (id === initialId ? config?.tracks : target?.tracks) ?? [],
+    (id === initialId ? config?.tracks ?? (cameraId === target?.cameraId ? target?.tracks : undefined) : target?.tracks) ?? [],
   );
   const inputs = useMemo(() => {
     if (layers.length || !id || !port || !format || format === "usda")
@@ -435,6 +438,7 @@ function SceneView({
     : undefined;
   const navigationActions = useRef({ toggleOverlays, stepPose });
   navigationActions.current = { toggleOverlays, stepPose };
+  const seekTrack = useRef<(frame: CameraFrame, save: boolean) => void>(() => {});
   const exposeView = useRef<
     () => {
       position: number[];
@@ -459,6 +463,7 @@ function SceneView({
   );
   const pendingPose = useRef<PoseSample | undefined>(undefined);
   function switchTarget(nextId: string) {
+    route.delete("omit");
     if (active) {
       const next = layers.find((l) => l.id === nextId);
       if (!next || next === active) return;
@@ -743,6 +748,21 @@ function SceneView({
         setFov(camera.fov);
         invalidate();
       };
+      seekTrack.current = (view, persist) => {
+        // A recording may end while the movement ramp is still coasting.
+        navigation.resetTravel();
+        anchor = undefined;
+        restoredFreeView = true;
+        controls.enablePan = true;
+        controls.rotateSpeed = 1;
+        camera.position.fromArray(view.position);
+        controls.target.fromArray(view.target);
+        camera.lookAt(controls.target);
+        if (camera.fov !== view.fov_degrees) applyFov(view.fov_degrees);
+        controls.update();
+        invalidate();
+        if (persist) save();
+      };
       changeFov.current = (degrees) => {
         applyFov(degrees);
         save();
@@ -855,7 +875,7 @@ function SceneView({
         cancelAnimationFrame(frame);
         observer.disconnect();
         window.removeEventListener("resize", resize);
-        navigation();
+        navigation.dispose();
         releaseTouch();
         renderer.domElement.removeEventListener("pointerdown", pointerDown);
         renderer.domElement.removeEventListener("pointerup", pointerUp);
@@ -917,7 +937,7 @@ function SceneView({
             });
           };
           await world.sync(
-            active ? options.current : { hidden: [], tint: false },
+            active ? options.current : { hidden: [], tint: false, dots: options.current.dots, features: options.current.features },
           );
           if (disposed) return;
           const bounds = world.bounds();
@@ -1130,6 +1150,7 @@ function SceneView({
       dispose();
       saveView.current = () => {};
       resetView.current = () => {};
+      seekTrack.current = () => {};
       exposeView.current = () => null;
 
       buildOverlay.current = () => {};
@@ -1228,6 +1249,13 @@ function SceneView({
       )}
       {!panel.preview && (
         <ModelActions
+          features={controls}
+          dots={dots}
+          toggleDots={() => {
+            if (dots) route.delete("dots");
+            else route.set("dots", "1");
+            navigateRoute(route, true);
+          }}
           overlay={overlay}
           setOverlay={setOverlay}
           project={context.project.id}
@@ -1251,6 +1279,7 @@ function SceneView({
           sources={sources}
           visit={visitPose}
           read={() => exposeView.current()}
+          seek={(frame, persist) => seekTrack.current(frame, persist)}
         />
       )}
       <div className="model-tools">
@@ -1400,7 +1429,7 @@ function SceneView({
             <p>
               Two-finger pan to look around in place · Pinch or use the mouse wheel to change FOV
             </p>
-            <p>W A S D to move · Q down · E up · Shift to boost</p>
+            <p>W A S D to move · Alt + W A S D to stay level · Q down · E up · Shift to boost</p>
             <p>
               Left stick to move · Right stick to look · Triggers for height ·
               Either bumper to boost

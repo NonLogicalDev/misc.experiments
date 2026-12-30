@@ -1,4 +1,5 @@
 import { useRoute } from "../workspace/routes";
+import { RetentionBadge } from "./RetentionBadge";
 import { ViewerPanel } from "./ViewerPanel";
 import { graphActivity, graphKey } from "../graph/attempts";
 import { ArtifactBinding } from "../inspector/Bindings";
@@ -100,7 +101,9 @@ function InspectorPanel({ panel, context }: PanelProps) {
       <div className="section-label">INSPECTOR</div>
       {checkpoint ? (
         <>
-          <div className="kind">CHECKPOINT</div>
+          <div className="kind">
+            CHECKPOINT <RetentionBadge tag={checkpoint.retentionTag} scope="Checkpoint" />
+          </div>
           <h2>{checkpoint.title || checkpoint.id}</h2>
           <p className="notes">{checkpoint.notes || "No notes."}</p>
           <h3>Outputs</h3>

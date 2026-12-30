@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import type { SplatTarget } from "./splatTargets";
+import { RetentionBadge, retentionLabel } from "./RetentionBadge";
 import "./source-picker.css";
 
 type Source = Pick<SplatTarget, "id" | "title"> & Partial<SplatTarget>;
@@ -17,7 +18,8 @@ const time = (s: Source) => s.published == null ? "Date unknown" : date.format(s
 export function sourceRows(targets: Source[], query: string) {
   const terms = query.toLowerCase().trim().split(/\s+/);
   return targets.filter(s => {
-    const index = [label(s), s.id, s.checkpoint, s.origin, s.port, time(s)].join(" ").toLowerCase();
+    const index = [label(s), s.id, s.checkpoint, s.origin, s.port, time(s),
+      retentionLabel(s.checkpointTag), retentionLabel(s.artifactTag)].join(" ").toLowerCase();
     return terms.every(t => /^#\d+$/.test(t) ? t === "#" + s.number : index.includes(t));
   }).sort((a, b) =>
     (b.published ?? -Infinity) - (a.published ?? -Infinity) ||
@@ -40,6 +42,7 @@ export function SourcePicker({ targets, value, name, choose }: {
   const list = useId();
   const current = targets.find(s => s.id === value);
   const checkpoints = targets.some(s => s.checkpoint);
+  const tagged = targets.some(s => retentionLabel(s.checkpointTag) || retentionLabel(s.artifactTag));
   const rows = open ? sourceRows(targets, query) : [];
   const highlighted = Math.min(cursor, rows.length - 1);
   useEffect(() => {
@@ -85,6 +88,7 @@ export function SourcePicker({ targets, value, name, choose }: {
         <span>Source</span>
         {current?.number && <b>#{current.number}</b>}
         <strong>{current?.title ?? "Choose source"}</strong>
+        <RetentionBadge tag={current?.checkpointTag} scope="Checkpoint" />
         {current?.published != null && <time>{short.format(current.published)}</time>}
         <ChevronDown size={13} />
       </button>
@@ -93,7 +97,7 @@ export function SourcePicker({ targets, value, name, choose }: {
           <Search size={15} />
           <input ref={search} role="combobox" aria-label="Search sources" aria-expanded="true"
             aria-controls={list} aria-activedescendant={rows.length ? list + highlighted : undefined}
-            placeholder={checkpoints ? "Search name, #, date or ID" : "Search layers"}
+            placeholder={tagged ? "Search name, #, tag, date or ID" : checkpoints ? "Search name, #, date or ID" : "Search layers"}
             value={query} onChange={(e) => { setQuery(e.target.value); setCursor(0); }} />
         </label>
         <header><strong>{rows.length} {checkpoints ? "checkpoint" : "layer"}{rows.length === 1 ? "" : "s"}</strong>
@@ -108,6 +112,12 @@ export function SourcePicker({ targets, value, name, choose }: {
               {s.number && <b>#{s.number}</b>}
               <span>
                 <strong>{s.title}</strong>
+                {(retentionLabel(s.checkpointTag) || retentionLabel(s.artifactTag)) && (
+                  <small className="source-retention">
+                    {retentionLabel(s.checkpointTag) && <>Checkpoint <RetentionBadge tag={s.checkpointTag} scope="Checkpoint" /></>}
+                    {retentionLabel(s.artifactTag) && <>Artifact <RetentionBadge tag={s.artifactTag} scope="Artifact" /></>}
+                  </small>
+                )}
                 {checkpoints && <small><time>{time(s)}</time>{s.origin && <span>{s.origin}</span>}</small>}
               </span>
               {s.id === value && <Check size={15} />}

@@ -1,3 +1,5 @@
+import { TrackRecorder } from "./TrackRecorder";
+import type { CameraFrame } from "../scene/cameraTrack";
 import { SourcePicker } from "./SourcePicker";
 import { assetUrl } from "../client/api";
 import { cameraURL } from "./cameraLink";
@@ -5,6 +7,7 @@ import { useEffect, useState, useRef } from "react";
 import {
   Check,
   Radar,
+  ScatterChart,
   Copy,
   Link2,
   Image as Photo,
@@ -20,6 +23,9 @@ import type { CameraSource, Cloud } from "../scene/pointLayers";
 
 export type CameraOverlay = "radar" | "reference" | null;
 type Props = {
+  features?: React.ReactNode;
+  dots: boolean;
+  toggleDots: () => void;
   overlay: CameraOverlay;
   setOverlay: (overlay: CameraOverlay) => void;
   project: string;
@@ -38,9 +44,13 @@ type Props = {
   follow: boolean;
   sources: CameraSource[];
   visit: (pose: RadarPose) => void;
-  read: () => (RadarView & Record<string, unknown>) | null;
+  read: () => (RadarView & CameraFrame & { aspect: number } & Record<string, unknown>) | null;
+  seek: (frame: CameraFrame, persist: boolean) => void;
 };
 export function ModelActions({
+  features,
+  dots,
+  toggleDots,
   overlay,
   setOverlay,
   project,
@@ -58,6 +68,7 @@ export function ModelActions({
   index,
   follow,
   read,
+  seek,
   sources,
   visit,
 }: Props) {
@@ -172,6 +183,31 @@ export function ModelActions({
             choose={switchTarget}
           />
         )}
+        {["rad", "spz", "splat", "gaussian-ply"].includes(format) && (
+          <button
+            type="button"
+            className="gaussian-dots"
+            aria-pressed={dots}
+            aria-label="Gaussian dots"
+            title={dots ? "Show Gaussian splats" : "Show Gaussian centers as dots"}
+            onClick={toggleDots}
+          >
+            <ScatterChart size={15} />
+            <span>Dots</span>
+          </button>
+        )}
+        {features}
+        <TrackRecorder
+          key={artifact}
+          project={project}
+          artifact={artifact}
+          read={read}
+          seek={seek}
+          link={view => cameraURL(location.href, view, {
+            artifact, format, checkpoint, layer: activeLayer?.id,
+            selectable: !!targets?.length, follow: false,
+          }, true)}
+        />
         <button
           onClick={() => copy("link")}
           aria-label={copied === "link" ? "Link copied" : "Copy short link"}

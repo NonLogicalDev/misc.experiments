@@ -33,8 +33,10 @@ export class Flight {
       Math.min(MAX_PITCH, pitch + input.pitch * lookDt * LOOK_SPEED),
     );
     direction.applyAxisAngle(right, nextPitch - pitch);
-    const offset = this.offset
-      .copy(direction)
+    const offset = this.offset;
+    if (input.horizontal) offset.crossVectors(up, right).normalize();
+    else offset.copy(direction);
+    offset
       .multiplyScalar(input.forward)
       .addScaledVector(right, input.right)
       .addScaledVector(up, input.up)
@@ -95,13 +97,18 @@ export function nearestPose(
   return index;
 }
 
-const navigationKeys = new Set([
-  "KeyF",
-  "KeyX",
+const travelKeys = new Set([
   "KeyW",
   "KeyA",
   "KeyS",
   "KeyD",
+]);
+const navigationKeys = new Set([
+  ...travelKeys,
+  "AltLeft",
+  "AltRight",
+  "KeyF",
+  "KeyX",
   "KeyQ",
   "KeyE",
   "ShiftLeft",
@@ -190,7 +197,8 @@ export function bindNavigation(
       moving = true;
       move(input, dt);
     } else finish();
-    if (pad || moving || keys.size) frame = requestAnimationFrame(tick);
+    if (pad || moving || keys.size > Number(keys.has("Alt")))
+      frame = requestAnimationFrame(tick);
     else previous = 0;
   }
   function start() {
@@ -202,11 +210,15 @@ export function bindNavigation(
       event.defaultPrevented ||
       event.ctrlKey ||
       event.metaKey ||
-      event.altKey ||
+      (event.altKey && event.code.startsWith("Key") && !travelKeys.has(event.code)) ||
       event.isComposing ||
       !ownsInput()
     )
       return;
+    // The viewport can gain focus after Alt was pressed.
+    if (event.altKey) keys.add("Alt");
+    else keys.delete("Alt");
+    if (event.code.startsWith("Alt")) return;
     if (event.code.startsWith("Key")) event.preventDefault();
     if (event.code === "KeyX") {
       if (!event.repeat) actions().toggleOverlays();
@@ -221,6 +233,7 @@ export function bindNavigation(
   }
   function keyup(event: KeyboardEvent) {
     keys.delete(event.code);
+    if (!event.altKey) keys.delete("Alt");
   }
   function focusChanged() {
     if (ownsInput()) start();
@@ -242,8 +255,14 @@ export function bindNavigation(
   document.addEventListener("visibilitychange", focusChanged, options);
   document.addEventListener("focusin", focusChanged, options);
   start();
-  return () => {
-    abort.abort();
-    stop();
+  return {
+    resetTravel() {
+      ramp.reset();
+      moving = false;
+    },
+    dispose() {
+      abort.abort();
+      stop();
+    },
   };
 }

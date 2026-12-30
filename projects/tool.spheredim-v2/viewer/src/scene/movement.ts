@@ -1,6 +1,7 @@
 export type Movement = {
   right: number;
   forward: number;
+  horizontal: boolean;
   up: number;
   yaw: number;
   pitch: number;
@@ -130,6 +131,7 @@ export function sampleMovement(
   return {
     right,
     forward,
+    horizontal: keys.has("Alt") && (keys.has("KeyW") || keys.has("KeyS")),
     up,
     yaw: clamp(rightX + lookX),
     pitch: -clamp(rightY + lookY),
@@ -147,6 +149,7 @@ export function sampleMovement(
 export class MovementRamp {
   private right = 0;
   private forward = 0;
+  private horizontal = false;
   private up = 0;
 
   update(input: Movement, dtSeconds: number): Movement {
@@ -159,17 +162,20 @@ export class MovementRamp {
     };
     this.right = advance(this.right, input.right);
     this.forward = advance(this.forward, input.forward);
+    // Keep coasting on the same plane when the chord is released together.
+    if (input.forward || !this.forward) this.horizontal = input.horizontal;
     this.up = advance(this.up, input.up);
     const [right, forward, up] = normalize(this.right, this.forward, this.up);
     this.right = right;
     this.forward = forward;
     this.up = up;
-    return { ...input, right, forward, up };
+    return { ...input, right, forward, up, horizontal: this.horizontal };
   }
 
   reset(): void {
     this.right = 0;
     this.forward = 0;
+    this.horizontal = false;
     this.up = 0;
   }
 }

@@ -11,6 +11,8 @@ import (
 
 	"github.com/alecthomas/kong"
 
+	pb "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
+
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/engine"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/importv1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
@@ -38,6 +40,14 @@ type cleanupArg struct {
 }
 
 var cli struct {
+	Tag struct {
+		Project    string   `arg:"" type:"existingdir"`
+		Tag        string   `arg:"" enum:"mainline,intermediate,temp,clear" help:"mainline, intermediate, temp, or clear to remove a tag."`
+		Checkpoint []string `sep:"none" help:"Exact checkpoint ID. Repeat to select more."`
+		Artifact   []string `sep:"none" help:"Exact artifact ID. Repeat to select more."`
+		Apply      bool     `help:"Save classifications. Omit to preview."`
+	} `cmd:"" help:"Classify selected checkpoints and artifacts without changing file availability."`
+
 	Impact Selection  `cmd:"" help:"Show the effects and blockers of expiring or collecting artifacts."`
 	Expire cleanupArg `cmd:"" help:"Mark artifacts unavailable for later garbage collection."`
 	Retain cleanupArg `cmd:"" help:"Restore access to expired artifacts before collection."`
@@ -117,6 +127,23 @@ func printJSON(data []byte, err error) error {
 
 func execute(c *kong.Context) error {
 	switch c.Args[0] {
+	case "tag":
+		arg := cli.Tag
+		tags := map[string]pb.RetentionTag{
+			"mainline":     pb.RetentionTag_MAINLINE,
+			"intermediate": pb.RetentionTag_INTERMEDIATE,
+			"temp":         pb.RetentionTag_TEMP,
+			"clear":        pb.RetentionTag_RETENTION_TAG_UNSPECIFIED,
+		}
+		tag, ok := tags[arg.Tag]
+		if !ok {
+			return fmt.Errorf("unknown retention tag %q", arg.Tag)
+		}
+		report, err := project.Tag(arg.Project, project.TagSelection{Checkpoints: arg.Checkpoint, Artifacts: arg.Artifact, Tag: tag}, arg.Apply)
+		if err != nil {
+			return err
+		}
+		return printJSON(json.MarshalIndent(report, "", "  "))
 	case "impact", "expire", "retain", "gc":
 		args := cleanupArg{Selection: cli.Impact}
 		switch c.Args[0] {

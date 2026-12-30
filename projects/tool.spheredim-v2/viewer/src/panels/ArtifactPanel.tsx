@@ -1,4 +1,5 @@
 import { fileSize } from "../model/fileSize";
+import { RetentionBadge } from "./RetentionBadge";
 import { unavailableReason } from "../model/types";
 import { canonicalType } from "../model/registry";
 import { panelRegistry } from "../workspace/context";
@@ -201,7 +202,11 @@ function FilePreview({
   if (reason)
     return (
       <div className="workspace-artifact">
-        <div className="file-heading"><strong>{port}</strong><span>{reason}</span></div>
+        <div className="file-heading">
+          <strong>{port}</strong>
+          <RetentionBadge tag={artifact?.retentionTag} scope="Artifact" />
+          <span>{reason}</span>
+        </div>
         <code>{typeLabel(artifact)} · {id}</code>
         <p className="notes">
           {reason === "Expired"
@@ -234,6 +239,7 @@ function FilePreview({
     <div className={"workspace-artifact" + (Panel ? " with-model" : "")}>
       <div className="file-heading">
         <strong>{port}</strong>
+        <RetentionBadge tag={artifact?.retentionTag} scope="Artifact" />
         {id !== renderId && <span>Paged preview</span>}
         {Number.isFinite(size) && (
           <span title={size.toLocaleString() + " bytes"}>{fileSize(size)}</span>

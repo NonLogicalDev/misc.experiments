@@ -2,6 +2,7 @@ import { unavailableReason } from "../model/types";
 import { typeLabel, mediaColor } from "../graph/media";
 import type { Media } from "../model/types";
 import { ArtifactButton } from "../panels/ArtifactPanel";
+import { RetentionBadge } from "../panels/RetentionBadge";
 import React from "react";
 import { ArtifactLocation } from "./ArtifactLocation";
 import type { Project } from "../model/types";
@@ -34,6 +35,7 @@ export function ArtifactBinding({
   return (
     <div className="binding">
       <ArtifactButton port={port} id={id} side={side} />
+      <RetentionBadge tag={artifact?.retentionTag} scope="Artifact" />
       <MediaLabel info={artifact} />
       {unavailableReason(artifact) ? (
         <code>{unavailableReason(artifact)} · {id}</code>

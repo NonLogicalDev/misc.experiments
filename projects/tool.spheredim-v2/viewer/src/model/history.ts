@@ -38,7 +38,10 @@ export function orderedCheckpoints(
   return sorted.concat(rows.filter((_, i) => children[i] > 0));
 }
 
-export function historyLanes(rows: ReturnType<typeof orderedCheckpoints>) {
+export function historyLanes(
+  rows: ReturnType<typeof orderedCheckpoints>,
+  maxLanes = Infinity,
+) {
   const lanes: (string | undefined)[] = [];
   const allocate = (key: string) => {
     const empty = lanes.indexOf(undefined);
@@ -56,7 +59,7 @@ export function historyLanes(rows: ReturnType<typeof orderedCheckpoints>) {
       start: number;
       end: number;
     }[] = [];
-    lanes.forEach((id, i) => {
+    if (lanes.length <= maxLanes) lanes.forEach((id, i) => {
       if (id && i !== lane)
         lines.push({ from: i, to: i, color: i, start: 0, end: 44 });
     });
@@ -75,5 +78,17 @@ export function historyLanes(rows: ReturnType<typeof orderedCheckpoints>) {
     });
     return { ...row, lines, lane };
   });
-  return { entries, width: 12 * lanes.length + 10 };
+  const dense = lanes.length > maxLanes;
+  if (dense) for (const row of entries) row.lines.length = 0;
+  return { entries, width: 12 * lanes.length + 10, dense };
+}
+
+
+export function checkpointLinks(rows: ReturnType<typeof orderedCheckpoints>) {
+  const links = new Map(rows.map(({ checkpoint, number, parents }) => [
+    checkpoint.id, { number, parents, children: [] as string[] },
+  ]));
+  for (const { checkpoint, parents } of rows)
+    for (const parent of parents) links.get(parent)?.children.push(checkpoint.id);
+  return links;
 }

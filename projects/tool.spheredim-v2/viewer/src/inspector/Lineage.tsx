@@ -3,6 +3,7 @@ import type { Attempt, Checkpoint, Project, Selection } from "../model/types";
 import { traceResult } from "../model/lineage";
 import type { Job } from "../panels/ActivityPanel";
 import { ArtifactButton } from "../panels/ArtifactPanel";
+import { RetentionBadge } from "../panels/RetentionBadge";
 
 const shortDate = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -86,7 +87,8 @@ export function Lineage({
         <div className="history-step" key={cp.id}>
           {i > 0 && (
             <button onClick={() => select({ kind: "checkpoint", id: cp.id })}>
-              {cp.title || cp.id}
+              {cp.title || cp.id}{" "}
+              <RetentionBadge tag={cp.retentionTag} scope="Checkpoint" />
             </button>
           )}
           {!jobs.length &&

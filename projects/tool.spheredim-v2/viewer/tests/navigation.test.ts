@@ -307,3 +307,43 @@ test("a D-pad tap steps once and a hold repeats without catching up in bursts", 
   expect(stepper.sample(null, 1105)).toBe(0);
   expect(stepper.sample(right, 1106)).toBe(1);
 });
+
+test("Alt + WASD keeps eye height, view direction and travel speed on both up axes", () => {
+  for (const zUp of [true, false]) {
+    for (const pitch of [-150, -1, 1, 150]) {
+      for (const key of ["KeyW", "KeyS", "KeyA", "KeyD"]) {
+        const c = camera();
+        if (!zUp) c.up.set(0, 1, 0);
+        const flat = zUp ? new Vector3(0, 1, 0) : new Vector3(0, 0, -1);
+        const aim = flat.clone().addScaledVector(c.up, pitch).normalize();
+        c.lookAt(aim);
+        const target = aim.clone();
+        const input = sampleMovement(new Set(["Alt", key]));
+        new Flight().advance(c, target, input, 0.05, 1);
+        const along = key === "KeyW" ? 1 : key === "KeyS" ? -1 : 0;
+        const across = key === "KeyD" ? 1 : key === "KeyA" ? -1 : 0;
+        expect(c.position.dot(c.up)).toBeCloseTo(0, 10);
+        expect(c.position.dot(flat)).toBeCloseTo(0.1 * along, 10);
+        expect(c.position.x).toBeCloseTo(0.1 * across, 10);
+        expect(target.sub(c.position).distanceTo(aim)).toBeLessThan(1e-9);
+      }
+    }
+  }
+});
+
+test("releasing Alt restores pitched flight, releasing WASD first coasts level", () => {
+  const c = camera();
+  const aim = new Vector3(0, 1, -2);
+  c.lookAt(aim);
+  const flight = new Flight();
+  const ramp = new MovementRamp();
+  const diagonal = sampleMovement(new Set(["Alt", "KeyW", "KeyA", "ShiftLeft"]));
+  flight.advance(c, aim, ramp.update(diagonal, 0.05), 0.05, 1);
+  expect(c.position.x).toBeLessThan(0);
+  expect(c.position.length()).toBeCloseTo(0.4 * (1 - Math.exp(-0.4)));
+  flight.advance(c, aim, ramp.update(neutral, 0.05), 0.05, 1);
+  expect(c.position.z).toBeCloseTo(0, 10);
+  const normal = sampleMovement(new Set(["KeyW"]));
+  flight.advance(c, aim, ramp.update(normal, 0.05), 0.05, 1);
+  expect(c.position.z).toBeLessThan(0);
+});

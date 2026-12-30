@@ -47,6 +47,7 @@ export function cameraURL(
   compact = false,
 ) {
   const url = new URL(href);
+  if (url.hash.startsWith("#flight=")) url.hash = "";
   const params = url.searchParams;
   if (source) {
     // The graph selection can be newer than the result on screen.

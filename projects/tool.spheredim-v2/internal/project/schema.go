@@ -56,6 +56,9 @@ func Validate(p *proto_project_v1.Project) error {
 		if !ValidID(a.Id) || assets[a.Id] {
 			return fmt.Errorf("invalid or duplicate artifact %q", a.Id)
 		}
+		if !knownTag(a.RetentionTag) {
+			return fmt.Errorf("unknown retention tag for artifact %s", a.Id)
+		}
 		switch a.Availability {
 		case proto_project_v1.Artifact_AVAILABLE, proto_project_v1.Artifact_EXPIRED:
 		case proto_project_v1.Artifact_EVICTED:
@@ -71,6 +74,9 @@ func Validate(p *proto_project_v1.Project) error {
 	for _, c := range p.Checkpoints {
 		if !ValidID(c.Id) || cps[c.Id] != nil {
 			return fmt.Errorf("invalid or duplicate checkpoint %q", c.Id)
+		}
+		if !knownTag(c.RetentionTag) {
+			return fmt.Errorf("unknown retention tag for checkpoint %s", c.Id)
 		}
 		cps[c.Id] = c
 		for port, id := range c.Outputs {

@@ -1,0 +1,28 @@
+.retention-badge {
+  display: inline-block;
+  flex: none;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 1.4;
+  vertical-align: middle;
+  color: #aecbfa;
+  background: #20334d;
+}
+.retention-badge[data-retention="MAINLINE"] {
+  color: #94e6ce;
+  background: #173c37;
+}
+.retention-badge[data-retention="TEMP"] {
+  color: #ffd096;
+  background: #463323;
+}
+.binding .retention-badge {
+  margin-left: 6px;
+}
+.file-heading:has(.retention-badge),
+.inspector-heading:has(.retention-badge) {
+  flex-wrap: wrap;
+}

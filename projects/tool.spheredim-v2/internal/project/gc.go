@@ -107,6 +107,9 @@ func (report *cleanupPlan) inspect(root string, tx *sql.Tx, p *pb.Project, opts 
 			return fmt.Errorf("%w %q", ErrUnknownArtifact, id)
 		}
 		item := &ArtifactImpact{ID: id, Availability: a.Availability.String()}
+		if a.RetentionTag != pb.RetentionTag_RETENTION_TAG_UNSPECIFIED {
+			item.RetentionTag = a.RetentionTag.String()
+		}
 		selected[id] = item
 		report.Artifacts = append(report.Artifacts, item)
 	}

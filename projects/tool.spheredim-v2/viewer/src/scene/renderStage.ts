@@ -1,3 +1,6 @@
+import { featureFilter } from "./featureFilter";
+import { chunkSize, type FeatureFilter } from "./features";
+import { gaussianDots } from "./gaussianDots";
 import * as THREE from "three";
 import { nativeMaterials, releaseTree } from "./geometry";
 import type { SceneStage, Prim, Attribute } from "./stage";
@@ -75,7 +78,7 @@ function drawGeometry(stage: SceneStage, prim: Prim): THREE.Object3D {
   }
   return obj;
 }
-export type LayerSettings = { hidden: string[]; tint: boolean; size?: number };
+export type LayerSettings = { hidden: string[]; tint: boolean; size?: number; dots?: boolean; features?: FeatureFilter };
 
 // A layer is resident only after it has been shown. Toggling layers never
 // resets the camera, re-parses USD, or starts a second Spark renderer.
@@ -107,6 +110,8 @@ export function mountStage(
       };
     });
   let spark: SparkRenderer | undefined;
+  let features: ReturnType<typeof featureFilter> | undefined;
+  let displayDots: ReturnType<typeof gaussianDots> | undefined;
   const cleanup: (() => void)[] = [];
   let settings: LayerSettings = { hidden: [], tint: false };
   const bounds = () => {
@@ -231,6 +236,7 @@ export function mountStage(
         cleanup.push(() => URL.revokeObjectURL(localURL));
       }
       const {
+        dyno,
         SplatMesh,
         SparkRenderer,
         PagedSplats,
@@ -245,6 +251,8 @@ export function mountStage(
           lodSplatCount: 2_000_000,
           numLodFetchers: 4,
         });
+        displayDots = gaussianDots(spark, renderer.getPixelRatio());
+        displayDots(!!settings.dots);
         scene.add(spark);
       }
       // The paged model has no resident centers until the first page arrives.
@@ -302,8 +310,15 @@ export function mountStage(
       cleanup.push(() => splats.dispose());
       await splats.initialized;
       if (signal.aborted) return;
-      if (splats.paged) await splats.paged.getRadMeta();
-      else r.box = splats.getBoundingBox(true).applyMatrix4(node.matrix);
+      if (splats.paged) {
+        const { meta } = await splats.paged.getRadMeta();
+        if (signal.aborted) return;
+        if (records.length === 1 && meta.chunkSize === chunkSize) {
+          features = featureFilter(splats, dyno, meta.count);
+          cleanup.push(features.dispose);
+          features.sync(settings.features);
+        }
+      } else r.box = splats.getBoundingBox(true).applyMatrix4(node.matrix);
       if (signal.aborted) return;
       node.add(splats);
     }
@@ -311,6 +326,8 @@ export function mountStage(
   }
   function sync(next: LayerSettings) {
     settings = next;
+    features?.sync(next.features);
+    displayDots?.(!!settings.dots);
     const pending = [];
     for (const r of records) {
       style(r);

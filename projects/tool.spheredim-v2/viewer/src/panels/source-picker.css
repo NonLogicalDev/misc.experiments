@@ -15,7 +15,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.source-trigger span, .source-trigger time {
+.source-trigger span:not(.retention-badge), .source-trigger time {
   color: #acbacc;
   font-size: 11px;
 }
@@ -88,6 +88,7 @@
   overflow-wrap: anywhere;
 }
 .source-popup small { margin-top: 3px; font-variant-numeric: tabular-nums; }
+.source-popup .source-retention { flex-wrap: wrap; gap: 4px; }
 .source-popup small span { overflow: hidden; text-overflow: ellipsis; }
 .source-popup button[aria-selected=true] { background: #2c2942; color: #e6dfff; }
 .source-popup button[data-cursor=true] { box-shadow: inset 3px 0 var(--accent); }

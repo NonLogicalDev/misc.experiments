@@ -2,7 +2,7 @@ import { unavailableReason } from "../model/types";
 import { modelFormats, modelSourceKey } from "./previewRegistry";
 import { resolveCheckpoint } from "../model/checkpoints";
 import { matchesType } from "../model/registry";
-import type { Attempt, Checkpoint, Project } from "../model/types";
+import type { Attempt, Checkpoint, Node, Project, RetentionTag } from "../model/types";
 import type { LayoutSpec, WorkspaceSpec } from "../workspace";
 import type { PoseSample } from "../scene/poseCollection";
 
@@ -12,6 +12,8 @@ export type ModelFormat =
 export type SplatTarget = {
   id: string;
   checkpoint: string;
+  checkpointTag?: RetentionTag;
+  artifactTag?: RetentionTag;
   title: string;
   port: string;
   format: Exclude<ModelFormat, "poses">;
@@ -124,6 +126,36 @@ export function modelTargets(
       for (const tab of w.tabs ?? []) visit(tab.root, tab.title);
   }
 
+  // A merge has no single parent to inherit from. Its producing node may
+  // explicitly bind a camera even when the latest workspace predates it.
+  const producers = new Map<string, Node>();
+  for (const resource of project.resources ?? []) {
+    const graph = resource.content.typedConfig;
+    if (!matchesType(graph?.["@type"], "spheredim.project.v1.Graph")) continue;
+    for (const node of graph?.nodes ?? [])
+      producers.set(JSON.stringify([resource.id, resource.revision, node.id]), node);
+  }
+  function originCamera(cp: Checkpoint, port: string, format: SplatTarget["format"],
+                        inherited: Record<string, string>) {
+    const bindings = new Map<string, { cameraId: string; tracks?: unknown }>();
+    for (const { graph, nodeId } of cp.origins ?? []) {
+      if (!graph || !nodeId) continue;
+      const node = producers.get(JSON.stringify([graph.id, graph.revision, nodeId]));
+      for (const viewer of node?.viewers ?? []) {
+        const config = viewer.typedConfig;
+        if (!config || config.port !== port || config.format !== format ||
+            !matchesType(config["@type"], "spheredim.viewer.v1.ModelPanel")) continue;
+        const cameraId = config.cameraArtifactId ?? inherited[config.cameraPort];
+        if (!cameraId) continue;
+        const binding = { cameraId, tracks: config.tracks };
+        bindings.set(JSON.stringify(binding), binding);
+      }
+    }
+    // Conflicting explicit bindings must not silently choose a different track.
+    if (bindings.size > 1) return { cameraId: undefined };
+    return bindings.values().next().value;
+  }
+
   // A new attempt may finish before a workspace has been updated to feature it.
   for (const cp of checkpoints.values()) {
     for (const [port, id] of Object.entries(cp.outputs ?? {})) {
@@ -144,7 +176,9 @@ export function modelTargets(
         title: cp.title || cp.id,
         port,
         format,
-        cameraId: cameras.size === 1 ? [...cameras][0] : undefined,
+        ...(originCamera(cp, port, format, inherited) ?? {
+          cameraId: cameras.size === 1 ? [...cameras][0] : undefined,
+        }),
         scene: capture(cp, checkpoints),
       });
     }
@@ -195,12 +229,15 @@ export function modelTargets(
   });
   // Keep default selection independent of the sort order in the picker.
   const numbers = new Map(project.checkpoints?.map((cp, i) => [cp.id, i + 1]));
+  const tags = new Map(project.artifacts?.map((asset) => [asset.id, asset.retentionTag]));
   for (const t of choices) {
     const job = attempts.find((a) =>
       a.status === "complete" && a.checkpoint_id === t.checkpoint &&
       Object.values(a.outputs ?? {}).includes(t.id)
     );
     t.number = numbers.get(t.checkpoint);
+    t.checkpointTag = checkpoints.get(t.checkpoint)?.retentionTag;
+    t.artifactTag = tags.get(t.id);
     if (job) {
       const stamp = Date.parse(job.updated_at ?? "");
       if (Number.isFinite(stamp)) t.published = stamp;

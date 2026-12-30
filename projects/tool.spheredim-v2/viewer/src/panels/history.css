@@ -1,6 +1,6 @@
 .history-trigger,
 .project-history header,
-.project-history label,
+.history-search,
 .history-entry,
 .checkpoint-row,
 .checkpoint-row a,
@@ -69,7 +69,7 @@
 .project-history header button:last-child {
   margin-left: auto;
 }
-.project-history label {
+.history-search {
   padding: 7px 14px;
   color: var(--muted);
   border-bottom: 1px solid var(--line);
@@ -84,7 +84,7 @@
   font: inherit;
   outline: none;
 }
-.project-history label:focus-within {
+.history-search:focus-within {
   box-shadow: inset 2px 0 var(--accent);
   color: #e8e2ff;
 }
@@ -113,6 +113,8 @@
 }
 .history-entry svg {
   flex: none;
+  max-width: 45%;
+  overflow: hidden;
 }
 .history-entry span {
   min-width: 0;
@@ -135,11 +137,20 @@
   margin-right: 3px;
 }
 .checkpoint-row a {
+  max-width: 33%;
   padding: 4px 6px;
   text-decoration: none;
   gap: 2px;
   font-size: 11px;
   border-radius: 4px;
+}
+.checkpoint-row a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.checkpoint-row a svg {
+  flex: none;
 }
 .checkpoint-row a:hover {
   background: #453a62;
@@ -158,6 +169,18 @@
   border-top: 1px solid var(--line);
 }
 @media (max-width: 560px) {
+  .checkpoint-row a {
+    justify-content: center;
+    min-width: 34px;
+    height: 36px;
+  }
+  .checkpoint-row a span {
+    display: none;
+  }
+  .checkpoint-row a svg {
+    width: 16px;
+    height: 16px;
+  }
   .history-trigger span {
     display: none;
   }
@@ -178,4 +201,32 @@
   .result-ports {
     display: none;
   }
+}
+.history-layout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+.history-layout button, .history-links {
+  color: var(--accent);
+  border-radius: 4px;
+  padding: 5px;
+  white-space: nowrap;
+}
+.history-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 43px;
+  justify-content: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.history-layout button:hover, .history-links:hover {
+  background: #413852;
 }

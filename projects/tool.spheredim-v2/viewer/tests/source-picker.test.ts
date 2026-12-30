@@ -24,3 +24,28 @@ test("file and eviction sizes use the same readable units", () => {
   expect(fileSize(3*1024**3)).toBe("3 GiB");
   expect(fileSize(0)).toBe("0 B");
 });
+
+test("source search distinguishes each checkpoint and artifact tag without changing eligibility", () => {
+  const contentType = "model/vnd.spheredim.splat+rad";
+  const { choices } = modelTargets({
+    id: "test",
+    checkpoints: [
+      { id: "first", outputs: { preview: "a" }, retentionTag: "MAINLINE" },
+      { id: "second", outputs: { preview: "b" }, retentionTag: "TEMP" },
+      { id: "third", outputs: { preview: "c" } },
+      { id: "fourth", outputs: { preview: "d" }, retentionTag: "MAINLINE" },
+    ],
+    artifacts: [
+      { id: "a", contentType, retentionTag: "INTERMEDIATE" },
+      { id: "b", contentType },
+      { id: "c", contentType, retentionTag: "RETENTION_TAG_UNSPECIFIED" },
+      { id: "d", contentType, availability: "EVICTED" },
+    ],
+  }, [], "splat");
+  expect(choices.map(s => s.id)).toEqual(["a", "b", "c"]);
+  expect(choices[0]).toMatchObject({ checkpointTag: "MAINLINE", artifactTag: "INTERMEDIATE" });
+  expect(sourceRows(choices, "Mainline").map(s => s.id)).toEqual(["a"]);
+  expect(sourceRows(choices, "intermediate #1").map(s => s.id)).toEqual(["a"]);
+  expect(sourceRows(choices, "TEMP").map(s => s.id)).toEqual(["b"]);
+  expect(sourceRows(choices, "unspecified")).toEqual([]);
+});

@@ -184,3 +184,9 @@
     position: absolute;
   }
 }
+
+.view-actions .gaussian-dots[aria-pressed="true"] {
+  background: #43385b;
+  color: #efe6ff;
+  box-shadow: inset 0 -2px #c8a8ff;
+}

@@ -13,6 +13,7 @@ import (
 // Report consumers of the bytes separately from immutable records of past runs.
 // A downstream output is independent once published. Never cascade through it.
 type ArtifactImpact struct {
+	RetentionTag string   `json:"retentionTag,omitempty"`
 	ID           string   `json:"id"`
 	Availability string   `json:"availability"`
 	Files        []string `json:"files,omitempty"`

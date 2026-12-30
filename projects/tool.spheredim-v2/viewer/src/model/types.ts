@@ -1,6 +1,12 @@
 export type Extension = { name?: string; typedConfig?: Record<string, any> };
+export type RetentionTag =
+  | "MAINLINE"
+  | "INTERMEDIATE"
+  | "TEMP"
+  | "RETENTION_TAG_UNSPECIFIED";
 export type Checkpoint = {
   id: string;
+  retentionTag?: RetentionTag;
   title?: string;
   notes?: string;
   outputs?: Record<string, string>;
@@ -38,6 +44,7 @@ export type Graph = {
 export type Resource = { id: string; revision: string; content: Extension };
 export type Artifact = Media & {
   id: string;
+  retentionTag?: RetentionTag;
   availability?: "AVAILABLE" | "EXPIRED" | "EVICTED";
   locations?: string[];
   sizeBytes?: string;

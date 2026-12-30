@@ -1,5 +1,6 @@
 import { AmendNode } from "./AmendNode";
 import { Lineage } from "./Lineage";
+import { RetentionBadge } from "../panels/RetentionBadge";
 import type { Selection } from "../model/types";
 import { nodeType } from "../model/registry";
 import React from "react";
@@ -45,6 +46,7 @@ export function Inspector({
         <>
           <div className="inspector-heading">
             <span className="kind">{node ? nodeType(node) : "Checkpoint"}</span>
+            <RetentionBadge tag={(checkpoint ?? result)?.retentionTag} scope="Checkpoint" />
             {attempt && (
               <span
                 className="inspector-status"

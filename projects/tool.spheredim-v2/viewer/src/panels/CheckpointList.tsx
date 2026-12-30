@@ -1,5 +1,6 @@
 import {
   History,
+  GitFork,
   ChevronDown,
   Search,
   ArrowUpRight,
@@ -9,7 +10,8 @@ import {
 } from "lucide-react";
 import { useState, useRef, useMemo } from "react";
 import type { Attempt, Project, Resource, Selection } from "../model/types";
-import { orderedCheckpoints, historyLanes } from "../model/history";
+import { orderedCheckpoints, historyLanes, checkpointLinks } from "../model/history";
+import { RetentionBadge, retentionLabel, retentionLabels } from "./RetentionBadge";
 import { graphKey } from "../graph/attempts";
 import {
   checkpointNode,
@@ -57,12 +59,17 @@ export function CheckpointList({
   const [graphs, setGraphs] = useState(false);
   const [opened, setOpened] = useState(false);
   const [query, setQuery] = useState("");
+  const [retention, setRetention] = useState("");
   const route = useRoute();
-  const { entries, width } = useMemo(
+  const [full, setFull] = useState(false);
+  const [focus, setFocus] = useState("");
+  const { entries, width, dense } = useMemo(
     () =>
-      historyLanes(orderedCheckpoints(project?.checkpoints ?? [], attempts)),
-    [project, attempts],
+      historyLanes(orderedCheckpoints(project?.checkpoints ?? [], attempts), full ? Infinity : 7),
+    [project, attempts, full],
   );
+  const links = useMemo(() => checkpointLinks(entries), [entries]);
+  const related = links.get(focus);
   const selected =
     selection?.kind === "checkpoint"
       ? entries.find((e) => e.checkpoint.id === selection.id)
@@ -70,10 +77,16 @@ export function CheckpointList({
   const search = query.trim().toLowerCase();
   const matches = (...fields: unknown[]) =>
     fields.join(" ").toLowerCase().includes(search);
+  const hasTags = entries.some(({ checkpoint }) =>
+    retentionLabel(checkpoint.retentionTag),
+  );
   const results = entries.filter(({ checkpoint: c, number, time, outputs }) =>
+    (!related || c.id === focus || related.parents.includes(c.id) || related.children.includes(c.id)) &&
+    (!retention || (c.retentionTag ?? "RETENTION_TAG_UNSPECIFIED") === retention) &&
     matches(
       c.id,
       c.title,
+      retentionLabel(c.retentionTag),
       outputs.join(" "),
       "#" + number,
       c.origins?.[0]?.graph?.id,
@@ -97,6 +110,9 @@ export function CheckpointList({
         aria-haspopup="dialog"
         onClick={() => {
           setQuery("");
+          setRetention("");
+          setFocus("");
+          setFull(false);
           setGraphs(false);
           setOpened(true);
           dialog.current?.showModal();
@@ -147,11 +163,12 @@ export function CheckpointList({
               <X size={15} />
             </button>
           </header>
-          <label>
+          <div className="history-search">
             <Search size={14} />
             <input
               type="search"
               autoFocus
+              aria-label={graphs ? "Search graphs" : "Search checkpoints"}
               placeholder={
                 graphs
                   ? "Find a graph or revision"
@@ -160,8 +177,35 @@ export function CheckpointList({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-          </label>
-          <div className="history-rows">
+            {!graphs && hasTags && (
+              <select
+                aria-label="Checkpoint retention"
+                value={retention}
+                onChange={(e) => setRetention(e.target.value)}
+              >
+                <option value="">All tags</option>
+                {Object.entries(retentionLabels).map(([tag, label]) => (
+                  <option key={tag} value={tag}>{label}</option>
+                ))}
+              </select>
+            )}
+          </div>
+          {!graphs && width > 94 && (
+            <div className="history-layout">
+              {related ? (
+                <>
+                  <button onClick={() => setFocus("")}>All checkpoints</button>
+                  <span>#{related.number} · {related.parents.length} inputs · {related.children.length} downstream</span>
+                </>
+              ) : (
+                <>
+                  <span>{dense ? "Select a branch count to inspect dependencies" : "All dependency lines"}</span>
+                  <button onClick={() => setFull(!full)}>{dense ? "Show lines" : "Compact"}</button>
+                </>
+              )}
+            </div>
+          )}
+          <div className="history-rows" key={focus}>
             {!opened
               ? null
               : graphs
@@ -207,6 +251,9 @@ export function CheckpointList({
                   })
                 : results.map(
                     ({ checkpoint: c, lane, lines, number, time, outputs }) => {
+                      const link = links.get(c.id)!;
+                      const description = (ids: string[]) =>
+                        ids.map((id) => "#" + links.get(id)!.number).join(", ") || "none";
                       const origin = c.origins?.[0]?.graph;
                       const definition = revisions.find(
                         (g) =>
@@ -235,18 +282,39 @@ export function CheckpointList({
                         <div
                           className="checkpoint-row"
                           key={c.id}
-                          data-current={selected?.checkpoint.id === c.id}
+                          data-current={(related ? focus : selected?.checkpoint.id) === c.id}
                         >
+                          {(dense || related) && (
+                            <button
+                              className="history-links"
+                              title={`Inputs: ${description(link.parents)}\nDownstream: ${description(link.children)}`}
+                              aria-label={`Dependencies of #${number}, ${link.parents.length} inputs and ${link.children.length} downstream`}
+                              onClick={() => {
+                                setFocus(c.id === focus ? "" : c.id);
+                                setQuery("");
+                                setRetention("");
+                              }}
+                            >
+                              <GitFork size={13} />
+                              {link.parents.length}
+                            </button>
+                          )}
                           <button
                             className="history-entry"
                             onClick={() => {
                               close();
                               select({ kind: "checkpoint", id: c.id });
                             }}
-                            title={c.id}
+                            title={(c.title || c.id) + "\n" + c.id}
                           >
-                            {!search && (
-                              <svg aria-hidden="true" width={width} height="44">
+                            {!dense && !related && !search && !retention && (
+                              <svg
+                                aria-hidden="true"
+                                width={width}
+                                height="44"
+                                viewBox={`0 0 ${width} 44`}
+                                preserveAspectRatio="none"
+                              >
                                 {lines.map(
                                   ({ from, to, start, end, color: ink }, i) => {
                                     const x = 11 + from * 12,
@@ -274,7 +342,9 @@ export function CheckpointList({
                             )}
                             <span>
                               <strong>
-                                <small>#{number}</small> {c.title || c.id}
+                                <small>#{number}</small>
+                                {related && <small>{c.id === focus ? "Selected" : related.parents.includes(c.id) ? "Input" : "Downstream"}</small>}
+                                {c.title || c.id}
                               </strong>
                               <small>
                                 {origin
@@ -289,6 +359,7 @@ export function CheckpointList({
                               </small>
                             </span>
                           </button>
+                          <RetentionBadge tag={c.retentionTag} scope="Checkpoint" />
                           {!!outputs.length && (
                             <span
                               className="result-ports"
@@ -303,6 +374,8 @@ export function CheckpointList({
                           {dest && (
                             <a
                               href={"?" + dest.toString()}
+                              aria-label={actions[index].name || "Open"}
+                              title={actions[index].name || "Open"}
                               onClick={(e) => {
                                 if (
                                   e.ctrlKey ||
@@ -315,7 +388,7 @@ export function CheckpointList({
                                 visit(dest);
                               }}
                             >
-                              {actions[index].name || "Open"}
+                              <span>{actions[index].name || "Open"}</span>
                               <ArrowUpRight size={12} />
                             </a>
                           )}

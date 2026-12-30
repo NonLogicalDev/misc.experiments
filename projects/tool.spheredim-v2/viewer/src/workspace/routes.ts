@@ -78,6 +78,8 @@ export function tabRoute(current: URLSearchParams, tab: string) {
   route.set("tab", tab);
   for (const k of [
     "splat",
+    "dots",
+    "omit",
     "mesh",
     "scene",
     "points",
