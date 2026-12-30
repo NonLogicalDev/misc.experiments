@@ -20,9 +20,9 @@ import (
 	"artifact-files/internal/service"
 )
 
-type cacheSize uint64
+type byteSize uint64
 
-func (c *cacheSize) UnmarshalText(input []byte) error {
+func (c *byteSize) UnmarshalText(input []byte) error {
 	value := string(input)
 	suffix := strings.TrimLeft(value, "0123456789")
 	unit, ok := map[string]uint64{
@@ -32,23 +32,27 @@ func (c *cacheSize) UnmarshalText(input []byte) error {
 	}[strings.ToUpper(suffix)]
 	n, err := strconv.ParseUint(strings.TrimSuffix(value, suffix), 10, 64)
 	if !ok || err != nil || n > math.MaxUint64/unit {
-		return fmt.Errorf("invalid cache size %q: use a nonnegative byte count or a size such as 3GB or 128MiB", value)
+		return fmt.Errorf("invalid size %q: use a nonnegative byte count or a size such as 3GB or 128MiB", value)
 	}
-	*c = cacheSize(n * unit)
+	*c = byteSize(n * unit)
 	return nil
 }
 
 func main() {
 	var opts struct {
-		CacheSize *cacheSize `placeholder:"SIZE" help:"LRU budget for decompressed ZIP members, e.g. 3GB, 128MiB or bytes (default 128MiB, 0 disables)."`
-		Manifest  string     `arg:"" type:"existingfile" help:"JSON map of public resource names to files, directories or archive entries."`
+		CacheSize     *byteSize `placeholder:"SIZE" help:"LRU budget for decompressed ZIP members, e.g. 3GB, 128MiB or bytes (default 128MiB, 0 disables)."`
+		MaxMemberSize *byteSize `placeholder:"SIZE" help:"Limit both compressed and expanded sizes of each DEFLATE member (default 96MiB, 0 disables DEFLATE)."`
+		Manifest      string    `arg:"" type:"existingfile" help:"JSON map of public resource names to files, directories or archive entries."`
 	}
 	cli := kong.Parse(&opts, kong.Name("artifact-files"), kong.Description("Serve read-only artifacts on the Unix socket passed by SphereDim."))
-	limit := uint64(service.DefaultCacheBytes)
+	limits := service.DefaultLimits()
 	if opts.CacheSize != nil {
-		limit = uint64(*opts.CacheSize)
+		limits.CacheBytes = uint64(*opts.CacheSize)
 	}
-	h, err := service.OpenWithCache(opts.Manifest, limit)
+	if opts.MaxMemberSize != nil {
+		limits.MaxMemberBytes = uint64(*opts.MaxMemberSize)
+	}
+	h, err := service.OpenWithLimits(opts.Manifest, limits)
 	cli.FatalIfErrorf(err)
 	listener, err := inheritedListener()
 	cli.FatalIfErrorf(err)

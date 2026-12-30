@@ -1,6 +1,8 @@
 package service
 
 import (
+	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path"
@@ -14,21 +16,32 @@ import (
 
 type Service struct {
 	catalog *store.Manifest
-	members *store.MemberCache
+	members store.Members
 }
 
-const DefaultCacheBytes = 128 << 20
+type Limits struct {
+	CacheBytes, MaxMemberBytes uint64
+}
+
+func DefaultLimits() Limits {
+	return Limits{CacheBytes: 128 << 20, MaxMemberBytes: 96 << 20}
+}
 
 func Open(path string) (*Service, error) {
-	return OpenWithCache(path, DefaultCacheBytes)
+	return OpenWithLimits(path, DefaultLimits())
 }
 
-func OpenWithCache(path string, limit uint64) (*Service, error) {
+func OpenWithLimits(path string, limits Limits) (*Service, error) {
+	if limits.MaxMemberBytes > math.MaxInt {
+		return nil, errors.New("maximum member size exceeds the addressable buffer size")
+	}
 	catalog, err := store.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{catalog: catalog, members: store.NewMemberCache(limit)}, nil
+	return &Service{catalog: catalog, members: store.Members{
+		Cache: store.NewMemberCache(limits.CacheBytes), MaxBytes: limits.MaxMemberBytes,
+	}}, nil
 }
 
 func serveFile(w http.ResponseWriter, r *http.Request, file *os.File, name, mime, kind string) {

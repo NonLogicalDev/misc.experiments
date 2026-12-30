@@ -13,7 +13,7 @@ import (
 	"artifact-files/internal/store"
 )
 
-func memberInfo(archive *zip.Reader, storedOnly bool) []*pb.InspectOut_Member {
+func (m *Service) memberInfo(archive *zip.Reader, storedOnly bool) []*pb.InspectOut_Member {
 	rows := make([]*pb.InspectOut_Member, 0, len(archive.File))
 	seen := make(map[string]int)
 	for _, item := range archive.File {
@@ -26,7 +26,7 @@ func memberInfo(archive *zip.Reader, storedOnly bool) []*pb.InspectOut_Member {
 			continue
 		}
 		row.Bytes = &item.UncompressedSize64
-		if store.Readable(item, storedOnly) {
+		if m.members.Readable(item, storedOnly) {
 			row.Href = "member?name=" + url.QueryEscape(item.Name)
 		}
 		seen[item.Name] = len(rows)
@@ -54,8 +54,8 @@ func (m *Service) serveOperation(w http.ResponseWriter, r *http.Request, file *o
 		http.NotFound(w, r)
 		return
 	}
-	data, err := store.Section(r.Context(), file, entry, store.SectionOptions{
-		Cache: m.members, StoredOnly: archive && ext == ".usdz", MetadataOnly: r.Method == http.MethodHead,
+	data, err := m.members.Section(r.Context(), file, entry, store.SectionOptions{
+		StoredOnly: archive && ext == ".usdz", MetadataOnly: r.Method == http.MethodHead,
 	})
 	if err != nil {
 		if operation == "member" {

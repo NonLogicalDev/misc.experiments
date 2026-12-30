@@ -207,3 +207,72 @@ func TestCacheSize(t *testing.T) {
 		})
 	}
 }
+
+func TestMaxMemberSize(t *testing.T) {
+	exe, dir := executable(t), t.TempDir()
+	manifest := filepath.Join(dir, "files.json")
+	const spec = `{"scan.zip":{"file":"scan.zip"},"model.obj":{"file":"scan.zip","entry":"model.obj"}}`
+	if err := os.WriteFile(manifest, []byte(spec), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Create(filepath.Join(dir, "scan.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(file)
+	for name, method := range map[string]uint16{"model.obj": zip.Deflate, "stored": zip.Store} {
+		w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: method})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(make([]byte, 1024)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for size, allowed := range map[string]bool{"0": false, "1023": false, "1KiB": true, "128MiB": true} {
+		t.Run(size, func(t *testing.T) {
+			client := start(t, exe, manifest, "--max-member-size="+size, "--cache-size=0")
+			rpc := services.NewFileServiceClient(client, "http://files")
+			info, err := rpc.Inspect(t.Context(), connect.NewRequest(&pb.InspectIn{Path: "scan.zip"}))
+			if err != nil || len(info.Msg.Members) != 2 {
+				t.Fatalf("Inspect: %v %v", info, err)
+			}
+			for _, row := range info.Msg.Members {
+				readable := row.Name == "stored" || allowed
+				if (row.Href != "") != readable {
+					t.Fatalf("Inspect: unexpected link for %s: %q", row.Name, row.Href)
+				}
+				req, _ := http.NewRequest("GET", "http://files/scan.zip/member?name="+row.Name, nil)
+				req.Header.Set("Range", "bytes=1020-")
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil || (readable && (resp.StatusCode != 206 || len(body) != 4)) || (!readable && resp.StatusCode != 404) {
+					t.Fatalf("GET %s: %d, %d bytes, %v", row.Name, resp.StatusCode, len(body), err)
+				}
+			}
+			head, err := client.Head("http://files/model.obj")
+			if err != nil {
+				t.Fatal(err)
+			}
+			head.Body.Close()
+			if (allowed && (head.StatusCode != 200 || head.ContentLength != 1024)) || (!allowed && head.StatusCode != 503) {
+				t.Fatalf("HEAD manifest entry: %d, %d bytes", head.StatusCode, head.ContentLength)
+			}
+			_, err = rpc.DescribeChunks(t.Context(), connect.NewRequest(&pb.DescribeChunksIn{Path: "model.obj"}))
+			if (allowed && err != nil) || (!allowed && connect.CodeOf(err) != connect.CodeUnavailable) {
+				t.Fatalf("DescribeChunks: %v", err)
+			}
+		})
+	}
+}

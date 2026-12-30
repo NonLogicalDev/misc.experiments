@@ -22,7 +22,7 @@ var (
 )
 
 func (m *Service) GetCacheInfo(context.Context, *connect.Request[pb.GetCacheInfoIn]) (*connect.Response[pb.GetCacheInfoOut], error) {
-	limit, used := m.members.Usage()
+	limit, used := m.members.Cache.Usage()
 	return connect.NewResponse(&pb.GetCacheInfoOut{LimitBytes: limit, UsedBytes: used}), nil
 }
 
@@ -35,7 +35,7 @@ func (m *Service) ListResources(context.Context, *connect.Request[pb.ListResourc
 	for key, item := range items {
 		row := &pb.ResourceInfo{ArtifactType: item.ArtifactType, Directory: item.Directory != ""}
 		if !row.Directory {
-			n, err := store.Size(item)
+			n, err := m.members.Size(item)
 			if err != nil {
 				return nil, unavailable
 			}
@@ -70,7 +70,7 @@ func (m *Service) DescribeChunks(_ context.Context, r *connect.Request[pb.Descri
 	if chunk <= 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("expected positive chunk size"))
 	}
-	n, err := store.Size(item)
+	n, err := m.members.Size(item)
 	if err != nil {
 		return nil, unavailable
 	}
@@ -127,7 +127,7 @@ func (m *Service) inspect(ctx context.Context, item store.Resource, key string) 
 	}
 	defer f.Close()
 	ext := strings.ToLower(path.Ext(key))
-	data, err := store.Section(ctx, f, store.EntryName(item), store.SectionOptions{Cache: m.members, MetadataOnly: ext != ".ply" && ext != ".json"})
+	data, err := m.members.Section(ctx, f, store.EntryName(item), store.SectionOptions{MetadataOnly: ext != ".ply" && ext != ".json"})
 	if err != nil {
 		return nil, unavailable
 	}
@@ -140,7 +140,7 @@ func (m *Service) inspect(ctx context.Context, item store.Resource, key string) 
 			if err != nil {
 				return nil, unavailable
 			}
-			info.Members = memberInfo(reader, ext == ".usdz")
+			info.Members = m.memberInfo(reader, ext == ".usdz")
 		}
 	case ".ply":
 		lines := bufio.NewScanner(io.LimitReader(data, 64<<10))
@@ -200,7 +200,7 @@ func (m *Service) ReadPositions(ctx context.Context, r *connect.Request[pb.ReadP
 		return nil, unavailable
 	}
 	defer f.Close()
-	data, err := store.Section(ctx, f, store.EntryName(item), store.SectionOptions{Cache: m.members})
+	data, err := m.members.Section(ctx, f, store.EntryName(item), store.SectionOptions{})
 	if err != nil {
 		return nil, unavailable
 	}

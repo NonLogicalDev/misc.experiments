@@ -12,11 +12,14 @@ import (
 
 // A compressed member must fit in one buffer so we can verify it before
 // sending any bytes, even for a range request. Stored members use no buffer.
-const maxMember = 96 << 20
+type Members struct {
+	Cache    *MemberCache
+	MaxBytes uint64
+}
 
 var inflateSlots = make(chan struct{}, 2)
 
-func Readable(f *zip.File, storedOnly bool) bool {
+func (m Members) Readable(f *zip.File, storedOnly bool) bool {
 	const encrypted = 1<<0 | 1<<6 | 1<<13 // Encrypted data, strong encryption or masked headers.
 	if !ValidPath(f.Name) || strings.Contains(f.Name, ":") || !f.Mode().IsRegular() || f.Flags&encrypted != 0 {
 		return false
@@ -25,11 +28,10 @@ func Readable(f *zip.File, storedOnly bool) bool {
 		return f.CompressedSize64 == f.UncompressedSize64
 	}
 	return !storedOnly && f.Method == zip.Deflate && f.CompressedSize64 > 0 &&
-		f.CompressedSize64 <= maxMember && f.UncompressedSize64 <= maxMember
+		f.CompressedSize64 <= m.MaxBytes && f.UncompressedSize64 <= m.MaxBytes
 }
 
 type SectionOptions struct {
-	Cache        *MemberCache
 	StoredOnly   bool // USDZ requires uncompressed members.
 	MetadataOnly bool // Size and HTTP HEAD need no read of compressed bytes.
 }
@@ -50,7 +52,7 @@ func (r *Reader) Close() error {
 }
 
 // A member name is an opaque identifier. Never extract it into the filesystem.
-func Section(ctx context.Context, file *os.File, entry string, opts SectionOptions) (*Reader, error) {
+func (m Members) Section(ctx context.Context, file *os.File, entry string, opts SectionOptions) (*Reader, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
@@ -62,7 +64,7 @@ func Section(ctx context.Context, file *os.File, entry string, opts SectionOptio
 		return &Reader{SectionReader: io.NewSectionReader(file, 0, info.Size())}, nil
 	}
 	key := memberKey{file.Name(), entry}
-	cache := opts.Cache
+	cache := m.Cache
 	if opts.StoredOnly {
 		cache = nil
 	}
@@ -78,7 +80,7 @@ func Section(ctx context.Context, file *os.File, entry string, opts SectionOptio
 	var item *zip.File
 	for _, f := range archive.File {
 		if f.Name == entry {
-			if item != nil || !Readable(f, opts.StoredOnly) {
+			if item != nil || !m.Readable(f, opts.StoredOnly) {
 				return nil, zip.ErrFormat
 			}
 			item = f
@@ -141,13 +143,13 @@ func EntryName(item Resource) string {
 	return ""
 }
 
-func Size(item Resource) (int64, error) {
+func (m Members) Size(item Resource) (int64, error) {
 	f, err := os.Open(item.File)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
-	section, err := Section(context.Background(), f, EntryName(item), SectionOptions{MetadataOnly: true})
+	section, err := m.Section(context.Background(), f, EntryName(item), SectionOptions{MetadataOnly: true})
 	if err != nil {
 		return 0, err
 	}
