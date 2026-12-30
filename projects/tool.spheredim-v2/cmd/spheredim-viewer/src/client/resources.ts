@@ -1,6 +1,6 @@
 // A scene can refer to a project artifact or a named pipeline resource.
 // The colon cannot occur in an artifact ID. Keep this distinction local to
-// scene bindings so resources never enter the graph as artifact records.
+// scene bindings. Graph references still use their own artifact IDs.
 export const resourcePrefix = "resource:";
 
 export function resourceParts(path: string) {

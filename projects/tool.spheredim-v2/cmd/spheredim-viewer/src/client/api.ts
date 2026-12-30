@@ -1,4 +1,4 @@
-import { resourceParts } from "./resources";
+import { resourceParts, resourcePrefix } from "./resources";
 import type { Attempt, Project } from "../model/types";
 export const projectBase =
   typeof location === "undefined"
@@ -26,11 +26,14 @@ export const readProject = (signal?: AbortSignal) =>
 export const readAttempts = (signal?: AbortSignal) =>
   getJson<Attempt[]>(projectBase + "/api/attempts", signal);
 export const readArtifactServers = (signal?: AbortSignal) =>
-  getJson<string[]>(projectBase + "/api/artifact-servers", signal);
+  getJson<string[]>("/api/artifact-servers", signal);
 
-// Paths are relative to a named provider in the current project.
-export const resourceUrl = (path: string) =>
-  projectBase + "/api/resources/" + resourceParts(path).map(encodeURIComponent).join("/");
+// Resource URLs stay stable when the viewer switches projects.
+export function resourceUrl(path: string, query?: URLSearchParams | Record<string, string>) {
+  const endpoint = "/api/resources/" + resourceParts(path).map(encodeURIComponent).join("/");
+  const params = new URLSearchParams(query);
+  return params.size ? endpoint + "?" + params : endpoint;
+}
 export const assetUrl = (id: string) =>
   projectBase + "/api/assets/" + encodeURIComponent(id);
 export const logUrl = (id: string) =>
@@ -77,3 +80,16 @@ export const readImpact = (id: string, signal: AbortSignal) =>
     projectBase + "/api/impact/" + encodeURIComponent(id),
     signal,
   );
+
+// Discover a provider's viewer type without transferring the artifact body.
+export async function inspectResource(path: string, signal?: AbortSignal) {
+  const response = await fetch(resourceUrl(path), { method: "HEAD", signal, cache: "no-store" });
+  if (!response.ok) throw Error("Resource metadata · HTTP " + response.status);
+  return {
+    id: resourcePrefix + path,
+    locations: [path],
+    artifactType: response.headers.get("X-SphereDim-Artifact-Type") ?? undefined,
+    mediaType: response.headers.get("Content-Type") ?? undefined,
+    sizeBytes: response.headers.get("Content-Length") ?? undefined,
+  };
+}

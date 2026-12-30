@@ -12,6 +12,7 @@ import io
 import json
 import math
 import re
+import shutil
 import time
 import zipfile
 from pathlib import Path
@@ -445,6 +446,8 @@ def prepare(args):
                      cameraPoses=poses, up=[0, 0, 1], units="meters",
                      coordinates="Z-up, camera-to-world 3x4 rows, x right y down z forward")
     (out / "poses.json").write_text(json.dumps(pose_json))
+    if getattr(args, "layout", None):
+        shutil.copyfile(args.layout, out / "scene.usda")
     residuals = {}
     for scale, pieces in errors.items():
         if pieces and sum(map(len, pieces)):
@@ -466,6 +469,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--layout", type=Path, help="USDA layout for the fused scene")
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument("--solution", type=Path, help="Absolute metric photo poses from SfM")
     sources.add_argument("--refinement", type=Path, help="Camera corrections from refine.py")

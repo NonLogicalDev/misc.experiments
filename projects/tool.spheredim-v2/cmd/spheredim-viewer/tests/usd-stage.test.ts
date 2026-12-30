@@ -56,14 +56,19 @@ test("stage round-trips all formats and distinguishes IDs despite punctuation an
 });
 
 const usdcat = Bun.which("usdcat");
-test.skipIf(!usdcat)(
+const usdPython = process.env.OPENUSD_PYTHON;
+test.skipIf(!usdcat && !usdPython)(
   "OpenUSD can compose the stage and canonical USDA reads back unchanged",
   () => {
     const dir = mkdtempSync(join(tmpdir(), "spheredim-stage-"));
     try {
       const file = join(dir, "test.usda");
       writeFileSync(file, writeStage(layers));
-      const result = Bun.spawnSync([usdcat!, "--flatten", file]);
+      const result = Bun.spawnSync(usdcat ? [usdcat, "--flatten", file] : [
+        usdPython!, "-B", "-c",
+        "from pxr import Usd; import sys; print(Usd.Stage.Open(sys.argv[1]).Flatten().ExportToString())",
+        file,
+      ]);
       expect(result.stderr.toString()).toBe("");
       expect(result.exitCode).toBe(0);
       expect(readStage(result.stdout.toString())).toEqual(layers);
@@ -240,13 +245,69 @@ def Mesh "Triangle"
 test("a pipeline can supply a layer without importing its bytes into the graph", async () => {
   const { bindStage } = await import("../plugins/scene/layers");
   const { projectSource } = await import("../src/scene/assets");
-  const layer = { ...garden, resource: "walk-data/one tile/cloud.ply" };
+  const layer = { ...garden, resource: "survey/one tile/cloud.ply" };
   const layout = readStage(writeStage([layer]));
   const [live] = bindStage(layout, { poses_1: "track" });
   expect(live.cameraId).toBe("track");
-  expect(projectSource.url!(live.artifact)).toBe("/api/resources/walk-data/one%20tile/cloud.ply");
+  expect(projectSource.url!(live.artifact)).toBe("/api/resources/survey/one%20tile/cloud.ply");
   const [pinned] = bindStage(layout, { poses_1: "track", "garden.ply": "saved" });
   expect(projectSource.url!(pinned.artifact)).toBe("/api/assets/saved");
   for (const resource of ["http://other/data", "/data", "a/", "a/../data", "a/%2f", "a/a?b", "a/\\x"])
     expect(() => writeStage([{ ...garden, resource }])).toThrow();
+});
+
+test("point cloud and pose ports share one server across a saved USD layout", async () => {
+  const { bindStage } = await import("../plugins/scene/layers");
+  const { projectSource } = await import("../src/scene/assets");
+  const cloud = { ...garden, resource: "survey/points.ply" };
+  const track = { ...garden, id: "track", format: "poses", port: "poses_1",
+    cameraPort: undefined, resource: "survey/poses.json" };
+  const layout = readStage(writeStage([cloud, track]));
+  const [points, poses] = bindStage(layout, {});
+  expect(projectSource.url!(points.artifact)).toBe("/api/resources/survey/points.ply");
+  expect(projectSource.url!(points.cameraId!)).toBe("/api/resources/survey/poses.json");
+  expect(poses.artifact).toBe(points.cameraId!);
+  expect(bindStage(layout, { poses_1: "frozen" })[0].cameraId).toBe("frozen");
+  expect(() => bindStage([...layout, { ...track, id: "other", resource: "survey/other.json" }], {}))
+    .toThrow("Conflicting resources");
+});
+
+test("artifact operations keep query parameters separate from the server and path", async () => {
+  const { resourceUrl } = await import("../src/client/api");
+  const url = resourceUrl("survey/model.usdz/member", { name: "maps/A & B.png" });
+  expect(url).toBe("/api/resources/survey/model.usdz/member?name=maps%2FA+%26+B.png");
+  expect(() => resourceUrl("survey/../other")).toThrow();
+});
+
+test("adapter stages resolve relative assets under their artifact server", async () => {
+  const { documentLayers } = await import("../plugins/usd");
+  for (const file of ["ios-3d-scanner/fuse", "ios-3d-scanner/page", "insta-360/page"]) {
+    const text = await Bun.file(join(import.meta.dir, "../../../addons/adapters", file + ".usda")).text();
+    const prims = readStage(text);
+    expect(readStage(writeStage(prims))).toEqual(prims);
+    const layers = bindStage(documentLayers(text, "scene", undefined, "survey/run/scene.usda"), {});
+    for (const layer of layers) {
+      expect(layer.source).toBeTruthy();
+      expect(layer.artifact).toBe("resource:survey/run/" + layer.source);
+    }
+  }
+  for (const source of ["../secret", "/root", "https://other", "a@b", "%2e%2e/file", "d\\file"])
+    expect(() => writeStage([{ ...garden, source }])).toThrow();
+});
+
+test("the native hierarchy keeps prim paths and rejects another package", async () => {
+  const { packageHierarchy } = await import("../plugins/usd/Hierarchy");
+  const stage = `#usda 1.0
+def Mesh "Door" (
+    prepend payload = @../house.usdz@</Door>
+)
+{
+    float3[] extent = [(0, 0, 0), (1, 2, 3)]
+}
+`;
+  const path = "survey/set/house.usdz/stage.usda";
+  const hierarchy = packageHierarchy(stage, path);
+  expect(hierarchy.resource).toBe("survey/set/house.usdz");
+  expect(hierarchy.prims).toEqual([{ path: "/Door", type: "Mesh", extent: [0, 0, 0, 1, 2, 3] }]);
+  expect(() => packageHierarchy(stage.replace("../house", "other"), path)).toThrow();
 });

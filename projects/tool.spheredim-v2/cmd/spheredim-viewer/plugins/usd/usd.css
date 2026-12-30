@@ -42,3 +42,44 @@
     position: absolute;
   }
 }
+
+.usd-stage {
+  display: flex;
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.usd-hierarchy {
+  position: absolute;
+  top: 52px;
+  right: 10px;
+  max-width: min(380px, 94%);
+  max-height: calc(100% - 70px);
+  overflow: auto;
+  border: 1px solid #41505f;
+  border-radius: 6px;
+  padding: 7px 9px;
+  color: #dde7f0;
+  background: #101923ed;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.usd-hierarchy summary {
+  cursor: pointer;
+}
+.usd-hierarchy input,
+.usd-hierarchy select {
+  display: block;
+  width: 100%;
+  margin: 7px 0;
+  background: #18232f;
+  color: inherit;
+  padding: 4px;
+  border: 1px solid #41505f;
+}
+.usd-hierarchy a {
+  display: inline-block;
+  margin: 8px 16px 0 0;
+  color: #cbbaff;
+}

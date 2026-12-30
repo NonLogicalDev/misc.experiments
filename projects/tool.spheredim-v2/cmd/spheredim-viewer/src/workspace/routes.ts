@@ -82,6 +82,7 @@ export function tabRoute(current: URLSearchParams, tab: string) {
     "omit",
     "mesh",
     "scene",
+    "stage",
     "points",
     "hidden",
     "tint",

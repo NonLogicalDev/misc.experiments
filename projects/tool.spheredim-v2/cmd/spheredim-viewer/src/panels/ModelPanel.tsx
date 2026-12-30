@@ -64,9 +64,10 @@ export function ModelPanel(props: PanelProps) {
   const config = panel.component?.typedConfig;
   const Document = sceneFormats.get(config?.format)?.Document;
   const id = config && checkpointFor(panel, context)?.outputs?.[config.port];
-  if (!Document || !id) return <SceneView {...props} />;
+  const path = useRoute().get("stage");
+  if (!config || !Document || (!id && !path)) return <SceneView {...props} />;
   return (
-    <Document key={id} id={id} port={config.port} cameraPort={config.cameraPort}>
+    <Document key={path || id} id={id ?? ""} port={config.port} cameraPort={config.cameraPort}>
       {(stage) => <SceneView {...props} stage={stage} />}
     </Document>
   );
@@ -88,8 +89,9 @@ function SceneView({
   const initialId = checkpoint?.outputs?.[initialPort];
   const sourceKey = modelSourceKey(initialFormat);
   // Project refreshes return fresh objects, even when all layer bindings are unchanged.
+  const route = useRoute();
   const layerSpec = stage
-    ? JSON.stringify([stage, checkpoint?.outputs ?? {}])
+    ? JSON.stringify([stage, route.get("stage") ? {} : checkpoint?.outputs ?? {}])
     : initialFormat === "points-ply" && config?.layers?.length
       ? JSON.stringify([config.layers, checkpoint?.outputs ?? {}])
       : "";
@@ -132,7 +134,6 @@ function SceneView({
       initialId,
     ],
   );
-  const route = useRoute();
   const choice =
     !route.has("panel") || route.get("panel") === panel.id
       ? (route.get(sourceKey) ?? undefined)

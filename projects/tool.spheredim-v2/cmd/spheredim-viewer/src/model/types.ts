@@ -19,6 +19,7 @@ export type Checkpoint = {
   }[];
 };
 export type Media = {
+  artifactType?: string;
   mediaType?: string;
   contentType?: string;
   memberMediaTypes?: string[];

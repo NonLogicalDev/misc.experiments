@@ -13,6 +13,7 @@ From the v2 root, set `SCAN` to the backup ZIP and run the following in a fresh 
 ```sh
 mkdir -p .local/scan-input
 cp addons/adapters/ios-3d-scanner/project.proto.json addons/adapters/ios-3d-scanner/prepare.py addons/adapters/ios-3d-scanner/refine.py addons/adapters/ios-3d-scanner/surface.py addons/adapters/ios-3d-scanner/train.py addons/adapters/page.py .local/scan-input/
+cp addons/adapters/ios-3d-scanner/fuse.usda addons/adapters/ios-3d-scanner/page.usda .local/scan-input/
 cp "$SCAN" .local/scan-input/scan.zip
 .local/bin/spheredim init .local/scan-input .local/scan
 .local/bin/spheredim run .local/scan sfm
@@ -33,6 +34,7 @@ Set `VIDEO` to the original dual-stream camera recording. Set `REFERENCE` and `R
 ```sh
 mkdir -p .local/walk-input
 cp addons/adapters/insta-360/project.proto.json addons/adapters/insta-360/walk.py addons/adapters/page.py .local/walk-input/
+cp addons/adapters/insta-360/page.usda .local/walk-input/
 cp "$VIDEO" .local/walk-input/walk.insv
 uv run --script addons/adapters/insta-360/walk.py pack --reference "$REFERENCE" --rig "$RIG" --bundle .local/walk-input/rig.zip
 .local/bin/spheredim init .local/walk-input .local/walk
@@ -47,4 +49,10 @@ The projection and image counts in this recipe reproduce a specific experiment. 
 
 ## Inspect results
 
-Select a published checkpoint in Graph. The fusion node offers Mesh and Metrics. The training node offers Render and Metrics. The final streaming node offers Splats. Serving can start as soon as the project exists. Activity follows the worker log while nodes run.
+Select a published checkpoint in Graph. **Scene** opens first on the iOS fusion node and on every paging node. Each writes a small `scene.usda` file. Its layers name the output ports and refer to the original files through USD asset paths. The viewer resolves the ports against the selected checkpoint. The layout stores no geometry or image data.
+
+The iOS fusion scene opens on the mesh. Switch on the depth seeds or photo poses to compare them. Both iOS paging branches use the same calibrated camera track as fusion. The Insta360 scene opens on the paged splats.
+
+You can still open Mesh and Metrics on fusion, Render and Metrics on training, and Splats on paging. Activity follows the worker log while nodes run.
+
+To check the recipe bindings and paging command without a capture, run `python3 -B -m unittest discover -s addons/adapters -p test_scenes.py`.

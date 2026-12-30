@@ -2,6 +2,9 @@ import { nodeType } from "../../src/model/registry";
 import type { Extension, Node, Project } from "../../src/model/types";
 import {
   modelFormats,
+  modelArtifactFormats,
+  modelFormatFor,
+  registerArtifactViewer,
   registeredModelFormats,
   sceneFormats,
   modelPreview,
@@ -28,14 +31,8 @@ function modelViewers(
     const output = node.outputs?.[port];
     const id = output?.artifactId ?? cp?.outputs?.[port];
     const asset = id ? project?.artifacts?.find((a) => a.id === id) : undefined;
-    const type =
-      output?.contentType ??
-      asset?.contentType ??
-      output?.mediaType ??
-      asset?.mediaType;
-    const mime = type?.split(";")[0].trim().toLowerCase();
-    if (mime && Object.hasOwn(available, mime))
-      formats.set(port, available[mime]);
+    const format = modelFormatFor(asset, output, available);
+    if (format) formats.set(port, format);
   }
   const cameraPort = [...formats].find(([, format]) => format === "poses")?.[0];
   const viewers: Extension[] = [];
@@ -63,7 +60,15 @@ function modelViewers(
 }
 
 export function registerModelPreviews() {
-  const remove = [registerNodeViewers(modelViewers)];
+  const remove: (() => void)[] = [];
+  try {
+    for (const [type, format] of Object.entries(modelArtifactFormats))
+      remove.push(registerArtifactViewer(type, (port) => modelPreview(port, format)));
+  } catch (error) {
+    remove.forEach((off) => off());
+    throw error;
+  }
+  remove.push(registerNodeViewers(modelViewers));
   for (const [mime, format] of Object.entries(modelFormats))
     remove.push(registerPreview(mime, (port) => modelPreview(port, format)));
   for (const format of ["rad", "spz", "splat"])

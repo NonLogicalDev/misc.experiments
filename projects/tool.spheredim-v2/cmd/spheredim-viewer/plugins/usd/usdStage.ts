@@ -39,6 +39,11 @@ function validate(prims: StagePrim[]) {
     ids.add(p.id);
     binding(p.port);
     if (p.resource !== undefined) resourceParts(p.resource);
+    if (p.source !== undefined) {
+      if (typeof p.source !== "string" || /[:@"'\[\]]/.test(p.source))
+        throw Error("Expected a relative USD asset path");
+      resourceParts("source/" + p.source);
+    }
     if (p.cameraPort !== undefined) binding(p.cameraPort);
     if (!formats.has(p.format))
       throw Error("Unsupported stage format " + p.format);
@@ -63,6 +68,7 @@ const id = "custom string spheredim:id";
 const title = "custom string spheredim:title";
 const format = "custom token spheredim:format";
 const port = "custom string spheredim:port";
+const source = "custom asset spheredim:source";
 const resource = "custom string spheredim:resource";
 const camera = "custom string spheredim:cameraPort";
 const size = "custom double spheredim:pointSizePx";
@@ -74,6 +80,7 @@ const fields = new Set([
   title,
   format,
   port,
+  source,
   resource,
   camera,
   size,
@@ -114,6 +121,7 @@ export function writeStage(prims: StagePrim[]): string {
     attr(title, p.title);
     attr(format, p.format);
     attr(port, p.port);
+    if (p.source) lines.push(`        ${source} = @${p.source}@`);
     attr(resource, p.resource);
     attr(camera, p.cameraPort);
     attr(size, p.size);
@@ -236,6 +244,9 @@ function readPrim(key: string, block: string | UsdaBlock): StagePrim {
     if (!fields.has(attr)) throw Error("Unsupported USDA attribute " + attr);
   if (!/^\[\s*"xformOp:transform"\s*\]$/.test(scalar(block, order)))
     throw Error("Only one static xformOp:transform is supported");
+  const asset = source in block ? scalar(block, source) : undefined;
+  if (asset !== undefined && !/^@[^@]+@$/.test(asset))
+    throw Error("Expected a USD asset path");
   const token = string(block, visibility);
   if (token !== "inherited" && token !== "invisible")
     throw Error("Unsupported USD visibility " + token);
@@ -244,6 +255,7 @@ function readPrim(key: string, block: string | UsdaBlock): StagePrim {
     title: string(block, title),
     format: string(block, format),
     port: string(block, port),
+    ...(asset !== undefined && { source: asset.slice(1, -1) }),
     ...(resource in block && { resource: string(block, resource) }),
     ...(camera in block && { cameraPort: string(block, camera) }),
     ...(size in block && { size: number(scalar(block, size)) }),

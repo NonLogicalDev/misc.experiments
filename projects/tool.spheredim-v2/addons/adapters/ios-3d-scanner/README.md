@@ -3,13 +3,14 @@
 Build a metric scene from a 3D Scanner App ZIP. Supply a fresh output directory. The script reads frame metadata, depth, confidence and original JPEGs directly from the archive. It ignores all exported models.
 
 ```sh
-uv run --script addons/adapters/ios-3d-scanner/prepare.py inputs/scan.zip outputs
+uv run --script addons/adapters/ios-3d-scanner/prepare.py inputs/scan.zip outputs --layout addons/adapters/ios-3d-scanner/fuse.usda
 ```
 
 Add `--limit 36` to try the first 36 depth frames. By default, the full run uses every depth frame. Only frames with an original JPEG contribute color or become training cameras.
 
 | Output | Contents |
 | --- | --- |
+| `scene.usda` | With `--layout`, a USD stage that references the mesh, seed points and camera poses. |
 | `mesh.ply` | Binary little-endian triangle mesh with vertex colors. Gray marks vertices without RGB observations. |
 | `points.ply` | ASCII colored seeds sampled on a 25 mm grid. Vertices without measured color are excluded. |
 | `poses.json` | Photo positions and camera-to-world matrices, in meters with Z up. Camera axes point right, down and forward. |
@@ -34,6 +35,8 @@ To keep the original ARKit poses, use the standalone command at the top. The def
 ## Compare the surface with the trained model
 
 The optional `surface` node chooses a sharp photograph for each patch using depth, viewing angle and distance. It matches each photograph to the measured colors at the same surface points before painting the mesh. Thin Gaussian discs represent the triangles. This can preserve the detail of a framed print, but a missing spoke in the depth scan still leaves a hole. The original JPEGs stay unchanged.
+
+Both `page` and `page-surface` publish a USD scene that references `preview.rad` and uses the `poses` port for camera playback. The `surface` node forwards the calibrated `poses.json` because it joins two checkpoints. This lets you compare both scenes from the same camera positions.
 
 ## Fuse an independent camera solution
 

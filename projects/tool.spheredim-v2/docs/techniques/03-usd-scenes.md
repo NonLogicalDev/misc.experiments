@@ -63,16 +63,29 @@ For another backend, supply `read(artifactId, signal)` returning bytes, with opt
 
 ## Read a layer from an artifact server
 
-A [registered artifact server](../reference.md#expose-resources-from-a-pipeline) can supply the data for a named port. For example, the [sample process](../../examples/resources/README.md) serves a PLY file at `walk-data/data`. A pipeline can publish this layout as its only viewer input.
+A [registered artifact server](../reference.md#expose-resources-from-a-pipeline) can supply the data for a named port. For example, the [sample process](../../examples/resources/README.md) serves a PLY point cloud and camera positions through one registration. A pipeline can publish this layout as its only viewer input.
 
 ```ts
 const layout = writeStage([
   { id: "survey", title: "Survey", format: "points-ply", port: "points",
-    resource: "walk-data/data", visible: true, matrix: identity },
+    resource: "survey/points.ply", cameraPort: "track", visible: true, matrix: identity },
+  { id: "track", title: "Cameras", format: "poses", port: "track",
+    resource: "survey/poses.json", visible: false, matrix: identity },
 ]);
 ```
 
-The writer stores the relative path in `custom string spheredim:resource`. Leave `points` unbound to read the live point cloud. Bind it to an artifact to open a saved revision instead. The server name and path resolve within the current project. A custom viewer can call `readArtifactServers()` to discover names and `resourceUrl("walk-data/data")` to build the URL. Both functions come from the viewer client.
+The writer stores the relative path in `custom string spheredim:resource`. The point cloud uses the camera positions declared on the `track` port. Leave the ports unbound to read both resources directly. Bind either port to a project artifact to pin that input to a saved revision. Every project on the server can use the same resource URLs. A custom viewer can call `readArtifactServers()` to discover names and `resourceUrl("survey/points.ply")` to build the URL. Both functions come from the viewer client.
+
+## Open a served stage
+
+The supplied iOS and Insta360 pipelines publish `scene.usda` as the first preview. The iOS fusion stage describes a mesh, depth points and camera poses. The paging stages reference the existing RAD data. Each layer declares its graph port and a relative USD asset path such as `custom asset spheredim:source = @preview.rad@`.
+
+Open a USDA panel and add one of these parameters to its URL.
+
+- `&stage=survey/run/scene.usda` reads the layout and resolves its relative sources in the same directory. Publish the referenced files there, including the inherited `poses.json` for the iOS paging stage. An explicit `spheredim:resource` can point to another registered server. This mode ignores unrelated checkpoint bindings.
+- `&stage=survey/model.usdz/stage.usda` opens the [OpenUSD hierarchy](../../examples/resources/README.md#query-a-usd-stage) for a package. Expand **USD prims** to search by type or path. Select a mesh to inspect its extent, download its prim or request **Points only**. Geometry and textures stream from the original package by range. The browser uses the hierarchy for inspection and the package's own index for rendering.
+
+Remove the parameter to restore the checkpoint. A saved layout uses the checkpoint's artifact IDs when bound. Relative sources let the same layout travel with its data without embedding PLY, RAD or JSON bytes.
 
 ## What the browser downloads
 
@@ -111,4 +124,4 @@ Standard USD tools can inspect the Xforms and metadata in the layout. SphereDim 
 
 ## Verification
 
-Run `bun test tests/usd-stage.test.ts` from `cmd/spheredim-viewer/`. With OpenUSD tools installed the tests also check a round trip through `usdcat`. For a package, run `usdchecker --arkit model.usdz` and inspect it in the actual target viewer. In particular, verify flat-shaded surfaces, texture boundaries and overlaid camera positions.
+Run `bun test tests/usd-stage.test.ts` from `cmd/spheredim-viewer/`. The round-trip test uses `usdcat` when available. Alternatively, set `OPENUSD_PYTHON` to a Python executable with OpenUSD bindings. For a package, run `usdchecker --arkit model.usdz` and inspect it in the actual target viewer. In particular, verify flat-shaded surfaces, texture boundaries and overlaid camera positions.

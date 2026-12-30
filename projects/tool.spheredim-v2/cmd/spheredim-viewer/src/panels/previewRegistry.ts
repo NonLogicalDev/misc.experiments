@@ -8,8 +8,52 @@ export type Preview =
   | { kind: "panel"; component: Extension };
 type Factory = (port: string) => Preview;
 const registry = new Map<string, Factory[]>();
+const artifactViewers = new Map<string, Factory>();
 const normalized = (type?: string) =>
   type?.split(";")[0].trim().toLowerCase() ?? "";
+
+/** Register an exact, case-sensitive reverse DNS namespace and type name. */
+export function registerArtifactViewer(type: string, factory: Factory) {
+  const [namespace, name, ...extra] = type.split("/");
+  const labels = namespace.split(".");
+  if (
+    extra.length ||
+    namespace.length > 253 ||
+    labels.length < 2 ||
+    labels.some((s) => !/^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s)) ||
+    !name ||
+    !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
+  ) throw Error("Invalid artifact type: " + type);
+  if (artifactViewers.has(type))
+    throw Error("Artifact viewer already registered for " + type);
+  const entry: Factory = (port) => factory(port);
+  artifactViewers.set(type, entry);
+  return () => {
+    if (artifactViewers.get(type) === entry) artifactViewers.delete(type);
+  };
+}
+
+// Existing graphs carry the same identity in contentType. Never normalize it as MIME.
+function artifactTypes(artifact?: Media, hint?: Media) {
+  return [
+    artifact?.artifactType,
+    hint?.artifactType,
+    artifact?.contentType,
+    hint?.contentType,
+  ];
+}
+
+const namespace = "io.github.nonlogicaldev.spheredim.v1/";
+export const modelArtifactFormats: Record<string, string> = {
+  [namespace + "CameraPoses"]: "poses",
+  [namespace + "PointCloud"]: "points-ply",
+  [namespace + "Mesh"]: "mesh-ply",
+  [namespace + "GaussianSplat"]: "rad",
+};
+const sceneArtifactTypes = new Map([
+  ["usda", namespace + "UsdStage"],
+  ["usdz", namespace + "UsdPackage"],
+]);
 
 /** Match an exact MIME type, a family (image/*), a suffix (*+json), or a file extension (.rad). */
 export function registerPreview(type: string, factory: Factory) {
@@ -60,11 +104,14 @@ const scenes = new Map<string, SceneFormat>();
 export const sceneFormats: ReadonlyMap<string, SceneFormat> = scenes;
 export function registerSceneFormat(format: string, adapter: SceneFormat) {
   const previous = scenes.get(format);
-  scenes.set(format, adapter);
   const preview = (port: string) => modelPreview(port, format);
+  const type = sceneArtifactTypes.get(format);
+  const offType = type ? registerArtifactViewer(type, preview) : undefined;
+  scenes.set(format, adapter);
   const offMime = registerPreview(adapter.mime, preview);
   const offFile = registerPreview("." + format, preview);
   return () => {
+    offType?.();
     offFile();
     offMime();
     if (scenes.get(format) !== adapter) return;
@@ -74,11 +121,37 @@ export function registerSceneFormat(format: string, adapter: SceneFormat) {
 }
 
 export function registeredModelFormats(): Record<string, string> {
-  if (!scenes.size) return modelFormats;
-  const formats = { ...modelFormats };
-  for (const [format, adapter] of scenes) formats[adapter.mime] = format;
+  const formats = { ...modelFormats, ...modelArtifactFormats };
+  for (const [format, adapter] of scenes) {
+    formats[adapter.mime] = format;
+    const type = sceneArtifactTypes.get(format);
+    if (type) formats[type] = format;
+  }
   return formats;
 }
+
+export function modelFormatFor(
+  artifact?: Media,
+  hint?: Media,
+  formats = registeredModelFormats(),
+) {
+  for (const type of artifactTypes(artifact, hint)) {
+    if (typeof type !== "string") continue;
+    if (type.startsWith(namespace) && Object.hasOwn(formats, type))
+      return formats[type];
+    if (artifactViewers.has(type)) return;
+  }
+  for (const raw of [
+    hint?.contentType,
+    artifact?.contentType,
+    hint?.mediaType,
+    artifact?.mediaType,
+  ]) {
+    const mime = normalized(raw);
+    if (Object.hasOwn(formats, mime)) return formats[mime];
+  }
+}
+
 export function modelPreview(port: string, format: string): Preview {
   return {
     kind: "panel",
@@ -95,6 +168,10 @@ export function modelPreview(port: string, format: string): Preview {
 
 export function previewFor(artifact: Artifact, port: string, hint?: Media) {
   if (unavailableReason(artifact)) return;
+  for (const type of artifactTypes(artifact, hint)) {
+    const factory = type && artifactViewers.get(type);
+    if (factory) return factory(port);
+  }
   const types = [
     artifact.contentType,
     hint?.contentType,

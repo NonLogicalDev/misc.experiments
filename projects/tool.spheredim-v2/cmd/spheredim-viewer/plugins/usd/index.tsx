@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { sceneUrl } from "../../src/scene/assets";
-import { assetUrl } from "../../src/client/api";
+import { useRoute } from "../../src/workspace/routes";
+import { assetUrl, resourceUrl } from "../../src/client/api";
 import { registerSceneFormat, type LayoutProps } from "../../src/panels/previewRegistry";
 import { registerGeometryReader, type Importer } from "../scene/compose";
 import { stageInputs } from "./inputs";
 import "./usd.css";
+import { Hierarchy, packageHierarchy, type PackageHierarchy } from "./Hierarchy";
 import { identity, readStage, writeStage, type StagePrim } from "./usdStage";
 
 export * from "./usdStage";
@@ -36,11 +38,15 @@ export function register() {
   return () => remove.forEach((off) => off());
 }
 
-export function documentLayers(text: string, port: string, cameraPort?: string): StagePrim[] {
+export function documentLayers(text: string, port: string, cameraPort?: string, path?: string): StagePrim[] {
   if (!text.startsWith("#usda 1.0")) throw Error("Expected a USDA document");
   if (text.includes("spheredim:") || !/\bdef\s+(Mesh|Points|Cube|Sphere|Cylinder|Cone|Capsule)\s+"/.test(text))
-    return readStage(text);
-  return [{ id: "scene", title: port, format: "usda", port, cameraPort, matrix: identity, visible: true }];
+    return readStage(text).map((layer) => {
+      if (!path || !layer.source || layer.resource) return layer;
+      const directory = path.slice(0, path.lastIndexOf("/") + 1);
+      return { ...layer, resource: directory + layer.source };
+    });
+  return [{ id: "scene", title: port, format: "usda", port, cameraPort, ...(path && { resource: path }), matrix: identity, visible: true }];
 }
 
 function StageDocument({ id, port, cameraPort, children }: {
@@ -49,24 +55,39 @@ function StageDocument({ id, port, cameraPort, children }: {
   id: string;
   children: (layers: StagePrim[]) => ReactNode;
 }) {
-  const [doc, setDoc] = useState<StagePrim[]>();
+  const path = useRoute().get("stage") || undefined;
+  const [doc, setDoc] = useState<{ layers: StagePrim[]; hierarchy?: PackageHierarchy }>();
   const [error, setError] = useState("");
   useEffect(() => {
     const abort = new AbortController();
     async function read() {
-      const response = await fetch(assetUrl(id), { signal: abort.signal });
+      const response = await fetch(path ? resourceUrl(path) : assetUrl(id), { signal: abort.signal });
       if (!response.ok) throw Error("USD stage · HTTP " + response.status);
-      const prims = documentLayers(await response.text(), port, cameraPort);
+      const text = await response.text();
+      if (path && /\.usdz\/stage\.usda$/i.test(path)) {
+        const hierarchy = packageHierarchy(text, path);
+        const layer = { id: "model", title: hierarchy.name, resource: hierarchy.resource,
+          port: "model", format: "usdz", matrix: identity, visible: true };
+        if (!abort.signal.aborted) setDoc({ layers: [layer], hierarchy });
+        return;
+      }
+      const prims = documentLayers(text, port, cameraPort, path);
       if (!prims.length) throw Error("Empty USD stage");
-      if (!abort.signal.aborted) setDoc(prims);
+      if (!abort.signal.aborted) setDoc({ layers: prims });
     }
     read().catch((e) => {
       if (!abort.signal.aborted) setError(String(e));
     });
     return () => abort.abort();
-  }, [id, port, cameraPort]);
+  }, [id, port, cameraPort, path]);
+  if (doc?.hierarchy) return (
+    <div className="usd-stage">
+      {children(doc.layers)}
+      <Hierarchy {...doc.hierarchy} />
+    </div>
+  );
   return doc ? (
-    children(doc)
+    children(doc.layers)
   ) : (
     <div className="model-message">{error || "Reading USD stage…"}</div>
   );

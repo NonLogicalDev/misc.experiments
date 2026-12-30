@@ -5,6 +5,7 @@
 """Project original photographs onto measured triangles and sample surface Gaussians."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import shutil
 from pathlib import Path
 import zipfile
 
@@ -235,6 +236,9 @@ def main():
         triangles.tofile(stream)
     print("--- Sample surface Gaussians", flush=True)
     count = sample(outputs/"splat.ply", vertices, triangles, normals, labels, cameras, photos)
+    # This node joins capture and fusion, so its checkpoint cannot inherit
+    # the camera port. Keep the same calibrated track for page-surface.
+    shutil.copyfile(inputs/"poses.json", outputs/"poses.json")
     print(f"Published {count:,} surface Gaussians", flush=True)
 
 

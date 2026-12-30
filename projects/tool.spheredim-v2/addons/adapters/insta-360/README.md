@@ -6,6 +6,8 @@ This adapter repeats the eight-pass experiment on the original recording. It reu
 
 The trainer starts from sparse landmarks and fits a fresh model. It trains on 1,012 observations and scores the other 20. The original pose solve included those 20 observations, so the scores measure image reconstruction at known poses.
 
+The [project recipe](../README.md#insta360-x5) opens the paged result in **Scene**. The USD stage `scene.usda` references `preview.rad` through the `preview` port. **Splats** opens the same file directly. The recipe keeps the camera track separate so you can attach your own.
+
 ## Run on a worker
 
 Install FFmpeg, UV and the Vulkan build of Spirula. The command below assumes UV has already cached the Python dependencies pinned in `walk.py`. Run from a new attempt directory with the script and original dual-stream recording staged under `inputs/`.

@@ -1,4 +1,5 @@
 """Small metric plane with a moving, calibrated camera and one depth-only sample."""
+from contextlib import chdir
 import io
 import json
 from pathlib import Path
@@ -60,9 +61,11 @@ class CaptureTest(unittest.TestCase):
                         z.writestr(f"scan/frame_{n:05d}.jpg", jpg)
                     for tag, arr in (("depth", depth), ("conf", conf)):
                         z.writestr(f"scan/{tag}_{n:05d}.png", cv2.imencode(".png", arr)[1].tobytes())
-            prepare.prepare(SimpleNamespace(output=out, archive=archive, limit=None,
+            layout = Path(__file__).with_name("fuse.usda")
+            prepare.prepare(SimpleNamespace(output=out, archive=archive, limit=None, layout=layout,
                                              voxel=.02, far=5., min_weight=.15, spacing=.025))
 
+            self.assertEqual((out / "scene.usda").read_bytes(), layout.read_bytes())
             metrics = json.loads((out / "metrics.json").read_text())
             self.assertEqual((metrics["depth_frames"], metrics["training_images"]), (3, 2))
             self.assertGreater(metrics["seed_count"], 100)
@@ -89,6 +92,16 @@ class CaptureTest(unittest.TestCase):
                 a,b,c = v["xyz"][tri["indices"]].transpose(1,0,2)
                 self.assertEqual(len(tri), metrics["triangle_count"])
                 self.assertTrue((np.cross(b-a, c-a)[:,1] < 0).all())
+
+            with chdir(out):
+                Path("inputs").mkdir()
+                Path("outputs").mkdir()
+                Path("inputs/scan.zip").symlink_to(archive)
+                for name in ("mesh.ply", "poses.json"):
+                    (Path("inputs") / name).symlink_to(out / name)
+                surface.main()
+                self.assertEqual(Path("outputs/poses.json").read_bytes(), Path("poses.json").read_bytes())
+                self.assertTrue(Path("outputs/splat.ply").is_file())
 
 
 if __name__ == "__main__":

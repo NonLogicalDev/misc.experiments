@@ -182,23 +182,82 @@ To keep the main explorer and mount the [field interface](../cmd/spheredim-viewe
 
 ## Expose resources from a pipeline
 
-A pipeline can run an artifact server alongside SphereDim. It can serve a file in place, read part of an archive or compute a response on demand. The pipeline owns the format and the storage. SphereDim routes requests by project and server name. You can start, replace or stop an artifact server while the viewer is open.
+A pipeline can run an artifact server alongside SphereDim. It can serve a file in place, read part of an archive or compute a response on demand. The pipeline owns the format and the storage. One process registers a name once for the entire SphereDim server. It can then expose any number of artifacts of different types. You can start, replace or stop an artifact server while the viewer is open.
 
-Follow the [Python example](../examples/resources/README.md) to serve a point cloud and a computed summary. The [USD layout example](techniques/03-usd-scenes.md#read-a-layer-from-an-artifact-server) shows how to use a resource as a scene layer.
+Follow the [Python example](../examples/resources/README.md) to serve a point cloud and camera poses from one process. The [USD layout example](techniques/03-usd-scenes.md#read-a-layer-from-an-artifact-server) shows how to use a resource as a scene layer.
 
 ### Register a process
 
-Enable registration with `--artifact-token-file PATH` on `spheredim serve` or `spheredim-viewer PROJECT`. With `spheredim-viewer --server URL`, register directly with the project server. Keep the token private. It grants a trusted local process registration access to all projects on that server. The token controls registration only. Anyone with access to a project's HTTP endpoint can read its published resources.
+Enable registration with `--artifact-token-file PATH` on `spheredim serve` or `spheredim-viewer PROJECT`. With `spheredim-viewer --server URL`, register directly with the project server. Keep the token private. It grants a trusted local process permission to register a name. Anyone who can reach the SphereDim server can read published resources.
 
 1. Listen on a free port on `127.0.0.1`. Generate a random 32-character lowercase hexadecimal instance ID once per process.
-2. Send `PUT /projects/<id>/api/artifact-servers/<name>` over loopback with `Authorization: Bearer <token>`, `Content-Type: application/json` and a body such as `{"port":49152,"instance":"6ac8bb91469a4c7894f9d6fd888bbf03"}`. The name follows the project ID syntax. A successful response gives the lease duration in seconds as `{"ttlSeconds":30}`.
+2. Send `PUT /api/artifact-servers/<name>` over loopback with `Authorization: Bearer <token>`, `Content-Type: application/json` and a body such as `{"port":49152,"instance":"6ac8bb91469a4c7894f9d6fd888bbf03"}`. The name follows the project ID syntax. A successful response gives the lease duration in seconds as `{"ttlSeconds":30}`.
 3. Repeat the same request every 10 seconds. If SphereDim restarts, the next renewal registers the process again. A different port or instance claiming an active name receives HTTP 409.
 4. Send `DELETE` to the same URL with the same headers and body on shutdown. If the process disappears, SphereDim stops routing new requests when the lease expires.
 
-### Read resources
+### Read resources and query artifacts
 
-- `GET /projects/<id>/api/artifact-servers` lists registered names. The first project also accepts the shorter `/api/` prefix.
-- `GET` or `HEAD /projects/<id>/api/resources/<name>/<path>` reaches `http://127.0.0.1:<port>/<id>/<path>`. SphereDim passes the query string, range and conditional request headers. It strips browser credentials and rejects redirects. The artifact server decides which paths and queries to accept.
-- For partial reads, return `206 Partial Content` with a matching `Content-Range`. Keep the bytes stable for the lifetime of a resource URL. Include a revision or content hash in the path when the data changes.
+`GET /api/artifact-servers` lists active server names. SphereDim forwards requests under `/api/resources/<name>/` to the registered process at `http://127.0.0.1:<port>/`. The entire remaining path and query belong to that process. Links work across projects. Existing `/projects/<id>/api/resources/…` URLs are read aliases for the same resources.
+
+For example, one artifact server called `survey` could offer these requests.
+
+| Request under `/api/resources/survey/` | Response |
+| --- | --- |
+| `points.ply` | Point cloud bytes |
+| `poses.json/inspect` | Number of camera positions and available queries |
+| `poses.json/positions?start=10&count=5` | Five positions |
+| `model.usdz/inspect` | Archive members, sizes and links |
+| `model.usdz/member?name=maps%2Fwood.png` | The embedded texture, with byte ranges relative to that member |
+
+The [example process](../examples/resources/provider.py) implements these operations. Other artifact servers can expose different APIs. A viewer plugin can build a URL with `resourceUrl("survey/poses.json/positions", { start: "10", count: "5" })`.
+
+SphereDim forwards GET and HEAD, including range and conditional headers. It strips browser credentials and rejects redirects. For partial reads, return `206 Partial Content` with a matching `Content-Range`. Keep the bytes stable for the lifetime of a resource URL. Include a revision or content hash in the path when the data changes.
 
 Registrations live in memory. They do not create graph artifacts or retain data for replay. Pin a project artifact when a checkpoint must stay reproducible without the service.
+
+### Stream bytes on Linux
+
+Prefer kernel transfers when the artifact server can send bytes unchanged. Choose the system call for the source and destination.
+
+- For a regular file, use [sendfile(2)](https://man7.org/linux/man-pages/man2/sendfile.2.html) with the offset and length of the requested range. The [example provider](../examples/resources/provider.py) uses this for ordinary files, files in shared directories and uncompressed archive members.
+- For a relay between plain sockets, use [splice(2)](https://man7.org/linux/man-pages/man2/splice.2.html) through a pipe. Limit reads to the remaining response body. Drain the pipe to the destination before reading more. Keep headers, framing and the next response out of the transfer.
+- Handle short transfers and interruptions. If the filesystem or socket cannot support the operation, resume with a bounded buffer at the first unsent byte. If the file ends early, close the connection. Appending an error page would corrupt the response.
+- Keep the normal stream writer for userspace TLS, compression and generated responses. Bypassing that writer can send plaintext or invalid data.
+
+These optimizations apply to each connection separately. SphereDim and the standalone viewer use Go HTTP reverse proxies with reusable 32 KiB buffers. Both still copy response bodies. A worker with a local mount can skip the HTTP path entirely.
+
+### Bind worker inputs
+
+A project can identify a capture with `{"id":"capture","locations":["resource:survey/raw/scan.zip"]}`. Initialization records the location without copying the ZIP. When the provider is registered, the viewer can read it through the project's usual `/api/assets/capture` URL.
+
+The worker operator supplies the actual locations on each machine. Pass a trusted JSON file to `spheredim plan PROJECT NODE --resources bindings.json` and use the same flag with `spheredim run`. Key the file by the exact input artifact ID.
+
+```json
+{
+  "capture": {
+    "path": "/mnt/captures/scan.zip",
+    "url": "http://127.0.0.1:5189/api/resources/survey/raw/scan.zip",
+    "direct": true
+  }
+}
+```
+
+Use the SphereDim address reachable from the worker. The loopback example assumes both processes run on one machine. Either location can be omitted. When both are present, the worker first tries to open the local path. If it cannot open the file, it uses the URL. Supply the same revision at both locations. A receipt records the artifact ID and does not compare the two copies.
+
+- For a program that needs a local file, omit `direct`. The worker copies the file or downloads it to the declared input filename under `inputs/`. A failed transfer fails the attempt.
+- For a program that understands a directory or a URL, set `direct` and pass an entire argument such as `{resource:scan.zip}`. Use the executor's input filename here. The worker substitutes the absolute local path or the URL without fetching any bytes. The program chooses which queries or ranges to read. Use a read-only mount if the program must never change the original.
+- For a resolved job sent to `spheredim-worker`, key `resources` by input filename. Each filename belongs in exactly one of `inputs` and `resources`. A staged placeholder resolves to `inputs/scan.zip`.
+
+### Register a viewer for an artifact type
+
+Use a versioned reverse DNS namespace and a case-sensitive type name, such as `io.github.nonlogicaldev.spheredim.v1/UsdStage`. Keep the MIME type in `mediaType` for graph outputs and in the HTTP `Content-Type` header for responses. In the graph schema, put the namespaced type in `contentType`. The example provider uses `artifactType` in its manifest and sends `X-SphereDim-Artifact-Type`.
+
+```ts
+import { registerArtifactViewer } from "../cmd/spheredim-viewer/src";
+
+const unregister = registerArtifactViewer("org.example.survey.v1/FieldNotes", () => ({
+  kind: "text",
+}));
+```
+
+A plugin can call `previewFor(await inspectResource("survey/notes.txt"), "notes")` to select a viewer with a HEAD request. Exact type registrations take precedence over MIME and extension matching. Duplicate registrations fail. Call the returned function when unloading a plugin.

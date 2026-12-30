@@ -6,6 +6,7 @@ export type LayerSpec = {
   format: string;
   port: string;
   resource?: string;
+  source?: string;
   cameraPort?: string;
   matrix: number[];
   visible: boolean;
@@ -65,10 +66,21 @@ export function bindStage(
   inputs: Record<string, string>,
 ): BoundLayer[] {
   const ids = new Set<string>();
+  // A port can be shared by several layers, including camera references
+  // that precede the poses layer. An explicit input pins it for replay.
+  const resources = new Map<string, string>();
+  for (const { port, resource } of prims) {
+    if (resource === undefined) continue;
+    resourceParts(resource);
+    if (resources.has(port) && resources.get(port) !== resource)
+      throw Error("Conflicting resources for scene input " + port);
+    resources.set(port, resource);
+  }
   const resolve = (port: string) => {
-    if (!Object.hasOwn(inputs, port) || !inputs[port])
-      throw Error("Missing scene input " + port);
-    return inputs[port];
+    if (Object.hasOwn(inputs, port) && inputs[port]) return inputs[port];
+    if (!Object.hasOwn(inputs, port) && resources.has(port))
+      return resourcePrefix + resources.get(port);
+    throw Error("Missing scene input " + port);
   };
   return prims.map((p, index) => {
     if (!p.id || ids.has(p.id)) throw Error("Scene layers require unique IDs");
@@ -76,14 +88,10 @@ export function bindStage(
     validateMatrix(p.matrix);
     const cameraPort =
       p.cameraPort ?? (p.format === "poses" ? p.port : undefined);
-    // An explicit panel binding pins this port to an artifact for replay.
-    if (p.resource !== undefined) resourceParts(p.resource);
-    const artifact = p.resource && !Object.hasOwn(inputs, p.port)
-      ? resourcePrefix + p.resource : resolve(p.port);
     return {
       ...p,
-      artifact,
-      cameraId: cameraPort === p.port ? artifact : cameraPort ? resolve(cameraPort) : undefined,
+      artifact: resolve(p.port),
+      cameraId: cameraPort ? resolve(cameraPort) : undefined,
       size: p.size ?? 3,
       color: colors[index % colors.length],
     };

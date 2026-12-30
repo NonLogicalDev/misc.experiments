@@ -55,6 +55,22 @@
         "surface.py"
       ],
       "contentType": "text/x-python"
+    },
+    {
+      "id": "fuse-layout",
+      "mediaType": "text/plain",
+      "contentType": "model/vnd.usda",
+      "locations": [
+        "fuse.usda"
+      ]
+    },
+    {
+      "id": "page-layout",
+      "mediaType": "text/plain",
+      "contentType": "model/vnd.usda",
+      "locations": [
+        "page.usda"
+      ]
     }
   ],
   "checkpoints": [
@@ -166,6 +182,9 @@
                     "nodeId": "sfm",
                     "port": "corrections"
                   }
+                },
+                "layout": {
+                  "artifactId": "fuse-layout"
                 }
               },
               "outputs": {
@@ -195,6 +214,10 @@
                     "image/jpeg",
                     "text/plain"
                   ]
+                },
+                "scene": {
+                  "mediaType": "model/vnd.usda",
+                  "contentType": "io.github.nonlogicaldev.spheredim.v1/UsdStage"
                 }
               },
               "executor": {
@@ -215,23 +238,35 @@
                     "inputs/scan.zip",
                     "outputs",
                     "--refinement",
-                    "inputs/corrections.json"
+                    "inputs/corrections.json",
+                    "--layout",
+                    "inputs/fuse.usda"
                   ],
                   "inputs": {
                     "source": "scan.zip",
                     "program": "prepare.py",
-                    "corrections": "corrections.json"
+                    "corrections": "corrections.json",
+                    "layout": "fuse.usda"
                   },
                   "outputs": {
                     "mesh": "mesh.ply",
                     "metrics": "metrics.json",
                     "poses": "poses.json",
                     "points": "points.ply",
-                    "colmap": "colmap.zip"
+                    "colmap": "colmap.zip",
+                    "scene": "scene.usda"
                   }
                 }
               },
               "viewers": [
+                {
+                  "name": "Scene",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ModelPanel",
+                    "port": "scene",
+                    "format": "usda"
+                  }
+                },
                 {
                   "name": "Mesh",
                   "typedConfig": {
@@ -350,12 +385,19 @@
                 },
                 "program": {
                   "artifactId": "converter"
+                },
+                "layout": {
+                  "artifactId": "page-layout"
                 }
               },
               "outputs": {
                 "preview": {
                   "mediaType": "application/octet-stream",
                   "contentType": "model/vnd.spheredim.splat+rad"
+                },
+                "scene": {
+                  "mediaType": "model/vnd.usda",
+                  "contentType": "io.github.nonlogicaldev.spheredim.v1/UsdStage"
                 }
               },
               "executor": {
@@ -373,18 +415,30 @@
                     "run",
                     "--script",
                     "inputs/page.py",
-                    "build-lod"
+                    "build-lod",
+                    "--layout",
+                    "inputs/page.usda"
                   ],
                   "inputs": {
                     "splat": "splat.ply",
-                    "program": "page.py"
+                    "program": "page.py",
+                    "layout": "page.usda"
                   },
                   "outputs": {
-                    "preview": "preview.rad"
+                    "preview": "preview.rad",
+                    "scene": "scene.usda"
                   }
                 }
               },
               "viewers": [
+                {
+                  "name": "Scene",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ModelPanel",
+                    "port": "scene",
+                    "format": "usda"
+                  }
+                },
                 {
                   "name": "Splats",
                   "typedConfig": {
@@ -434,6 +488,13 @@
                 "splat": {
                   "mediaType": "application/octet-stream",
                   "contentType": "model/vnd.spheredim.splat+ply"
+                },
+                "poses": {
+                  "mediaType": "application/json",
+                  "contentType": "application/vnd.spheredim.track+json",
+                  "memberMediaTypes": [
+                    "application/vnd.spheredim.pose+json"
+                  ]
                 }
               },
               "executor": {
@@ -460,7 +521,8 @@
                   },
                   "outputs": {
                     "mesh": "mesh.ply",
-                    "splat": "splat.ply"
+                    "splat": "splat.ply",
+                    "poses": "poses.json"
                   }
                 }
               },
@@ -492,12 +554,19 @@
                 },
                 "program": {
                   "artifactId": "converter"
+                },
+                "layout": {
+                  "artifactId": "page-layout"
                 }
               },
               "outputs": {
                 "preview": {
                   "mediaType": "application/octet-stream",
                   "contentType": "model/vnd.spheredim.splat+rad"
+                },
+                "scene": {
+                  "mediaType": "model/vnd.usda",
+                  "contentType": "io.github.nonlogicaldev.spheredim.v1/UsdStage"
                 }
               },
               "executor": {
@@ -515,18 +584,30 @@
                     "run",
                     "--script",
                     "inputs/page.py",
-                    "build-lod"
+                    "build-lod",
+                    "--layout",
+                    "inputs/page.usda"
                   ],
                   "inputs": {
                     "splat": "splat.ply",
-                    "program": "page.py"
+                    "program": "page.py",
+                    "layout": "page.usda"
                   },
                   "outputs": {
-                    "preview": "preview.rad"
+                    "preview": "preview.rad",
+                    "scene": "scene.usda"
                   }
                 }
               },
               "viewers": [
+                {
+                  "name": "Scene",
+                  "typedConfig": {
+                    "@type": "/spheredim.viewer.v1.ModelPanel",
+                    "port": "scene",
+                    "format": "usda"
+                  }
+                },
                 {
                   "name": "Splats",
                   "typedConfig": {

@@ -1,5 +1,10 @@
 import { unavailableReason } from "../model/types";
-import { registeredModelFormats, modelSourceKey, sceneFormats } from "./previewRegistry";
+import {
+  modelFormatFor,
+  registeredModelFormats,
+  modelSourceKey,
+  sceneFormats,
+} from "./previewRegistry";
 import { resolveCheckpoint } from "../model/checkpoints";
 import { matchesType } from "../model/registry";
 import type { Attempt, Checkpoint, Node, Project, RetentionTag } from "../model/types";
@@ -53,27 +58,29 @@ export function modelTargets(
   family: ReturnType<typeof modelSourceKey>,
   verifiedGaussian?: string,
 ) {
-  const formats = Object.fromEntries(
-    Object.entries(registeredModelFormats()).filter(
-      ([, fmt]) =>
+  const available = registeredModelFormats();
+  const formats = new Set(
+    Object.values(available).filter(
+      (fmt) =>
         fmt !== "poses" && !sceneFormats.get(fmt)?.Document && modelSourceKey(fmt) === family,
     ),
-  ) as Record<string, SplatTarget["format"]>;
+  );
   const checkpoints = new Map(project.checkpoints?.map((cp) => [cp.id, cp]));
   const types = new Map(
-    project.artifacts?.map((a) => [a.id, a.contentType ?? a.mediaType]),
+    project.artifacts?.map((a) => [a.id, modelFormatFor(a, undefined, available)]),
   );
   // Older imports only recorded the file encoding. A PLY header or an explicit
   // model panel can identify a Gaussian. A generic .ply suffix cannot.
   for (const asset of project.artifacts ?? []) {
     if (
+      !asset.artifactType &&
       !asset.contentType &&
       asset.locations?.[0]?.toLowerCase().endsWith(".rad")
     )
-      types.set(asset.id, "model/vnd.spheredim.splat+rad");
+      types.set(asset.id, "rad");
   }
   if (verifiedGaussian)
-    types.set(verifiedGaussian, "model/vnd.spheredim.splat+ply");
+    types.set(verifiedGaussian, "gaussian-ply");
   const targets = new Map<string, SplatTarget>();
   const names = new Map<string, string>();
 
@@ -90,14 +97,13 @@ export function modelTargets(
       !matchesType(config?.["@type"], "spheredim.viewer.v1.ModelPanel")
     )
       return;
-    if (!config || !Object.values(formats).includes(config.format)) return;
+    if (!config || !formats.has(config.format)) return;
     const cp = resolveCheckpoint(project, checkpoints.get(panel.checkpointId));
     const id = cp?.outputs?.[config.port];
     if (
       !cp ||
       !id ||
-      (family !== "points" &&
-        types.get(id) === "model/vnd.spheredim.points+ply") ||
+      (family !== "points" && types.get(id) === "points-ply") ||
       targets.has(id)
     )
       return;
@@ -159,16 +165,11 @@ export function modelTargets(
   // A new attempt may finish before a workspace has been updated to feature it.
   for (const cp of checkpoints.values()) {
     for (const [port, id] of Object.entries(cp.outputs ?? {})) {
-      const format = formats[types.get(id) ?? ""];
-      if (!format || targets.has(id)) continue;
+      const format = types.get(id) as SplatTarget["format"] | undefined;
+      if (!format || !formats.has(format) || targets.has(id)) continue;
       const inherited = resolveCheckpoint(project, cp)?.outputs ?? {};
       const cameras = new Set(
-        Object.values(inherited).filter((a) =>
-          [
-            "application/vnd.spheredim.track+json",
-            "application/vnd.spheredim.poses+json",
-          ].includes(types.get(a) ?? ""),
-        ),
+        Object.values(inherited).filter((a) => types.get(a) === "poses"),
       );
       targets.set(id, {
         id,

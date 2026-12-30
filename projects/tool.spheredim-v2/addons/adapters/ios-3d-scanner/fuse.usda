@@ -1,0 +1,46 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def Xform "Layer_mesh"
+    {
+        custom string spheredim:id = "mesh"
+        custom string spheredim:title = "Fused surface"
+        custom token spheredim:format = "mesh-ply"
+        custom string spheredim:port = "mesh"
+        custom asset spheredim:source = @mesh.ply@
+        custom string spheredim:cameraPort = "poses"
+        token visibility = "inherited"
+        matrix4d xformOp:transform = ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def Xform "Layer_points"
+    {
+        custom string spheredim:id = "points"
+        custom string spheredim:title = "Depth seeds"
+        custom token spheredim:format = "points-ply"
+        custom string spheredim:port = "points"
+        custom asset spheredim:source = @points.ply@
+        custom string spheredim:cameraPort = "poses"
+        custom double spheredim:pointSizePx = 3
+        token visibility = "invisible"
+        matrix4d xformOp:transform = ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+    def Xform "Layer_poses"
+    {
+        custom string spheredim:id = "poses"
+        custom string spheredim:title = "Photo poses"
+        custom token spheredim:format = "poses"
+        custom string spheredim:port = "poses"
+        custom asset spheredim:source = @poses.json@
+        token visibility = "invisible"
+        matrix4d xformOp:transform = ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+}

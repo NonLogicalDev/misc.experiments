@@ -29,6 +29,7 @@ export {
 export * from "./model/lineage";
 
 export {
+  registerArtifactViewer,
   registerPreview,
   previewFor,
   type Preview,
