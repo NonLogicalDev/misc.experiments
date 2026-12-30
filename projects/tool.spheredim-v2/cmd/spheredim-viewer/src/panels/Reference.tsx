@@ -1,6 +1,7 @@
 import type { CameraTable } from "../../plugins/scene/pointLayers";
 import { useState, useEffect, useRef } from "react";
-import { referenceUrl } from "../client/api";
+import { referencePhotoUrl } from "../scene/referencePhoto";
+import { useViewer } from "../workspace";
 
 import { canProject, uprightTurns } from "./referenceProjection";
 import "./reference.css";
@@ -37,14 +38,16 @@ export function Reference({
   const outline = useRef<HTMLSpanElement>(null);
   const live = useRef(read);
   live.current = read;
-  const url = referenceUrl(id, index);
   const pose = records?.cameraPoses[index];
-  const image = frame?.url === url ? frame.image : undefined;
+  const { project: snapshot } = useViewer();
+  const url = referencePhotoUrl(id, index, pose?.reference, snapshot.artifacts);
+  const image = url && frame?.url === url ? frame.image : undefined;
   const available = canProject(pose);
   const project = aligned && available;
   useEffect(() => setAligned(follow), [follow]);
 
   useEffect(() => {
+    if (!url) return;
     const img = new Image();
     img.onload = () => setFrame({ url, image: img });
     img.onerror = () => setFrame({ url });
@@ -161,7 +164,7 @@ export function Reference({
           />
         ) : (
           <span>
-            {frame?.url === url ? "Reference unavailable" : "Seeking…"}
+            {!url || frame?.url === url ? "Reference unavailable" : "Seeking…"}
           </span>
         )}
         {project && image && (

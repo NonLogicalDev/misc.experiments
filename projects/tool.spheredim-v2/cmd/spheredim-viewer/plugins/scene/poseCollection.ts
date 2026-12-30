@@ -1,3 +1,4 @@
+import type { ReferencePhoto } from "../../src/scene/referencePhoto";
 import type { CameraRecord } from "../../src/panels/referenceProjection";
 type Model = {
   projection?: string;
@@ -21,6 +22,7 @@ type LensModel = Omit<Model, "intrinsics"> & {
   intrinsics?: number[][];
 };
 export type PoseSample = CameraRecord & {
+  reference?: ReferencePhoto;
   name?: string;
   id?: string;
   timeSeconds?: number;
