@@ -1,4 +1,4 @@
-package server
+package main
 
 import (
 	"net/http/httptest"
@@ -34,7 +34,7 @@ func TestViewerSelection(t *testing.T) {
 		{override, "/projects/walk/", "custom"},
 		{override, "/api/project", "walk"},
 	} {
-		handler, err := (Options{Project: root, Flags: Flags{Web: tc.web}}).handler(files)
+		handler, err := (command{Project: root, Web: tc.web}).handler(files)
 		if err != nil {
 			t.Fatal(err)
 		}

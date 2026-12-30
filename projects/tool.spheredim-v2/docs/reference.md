@@ -60,13 +60,15 @@ If SphereDim is already serving projects, give the viewer the server URL. For a 
 
 Open [the local viewer](http://127.0.0.1:5190/). The project picker lists every project the server publishes at `/api/projects`. It refreshes every 30 seconds and when the browser window regains focus. Selecting a project opens `/projects/<id>/`. Use that path to bookmark a specific project.
 
-The launcher serves the interface and plugins you built locally. It forwards read requests for project data, named viewers and scene features to the configured server. You do not need the project directories on the viewer machine. Connect only to a trusted server. The viewer listens on loopback by default. Anyone who can reach the viewer can read the projects available through it.
+The launcher serves the interface and plugins you built locally. It forwards read requests for project data and scene features to the configured server. Mount named viewers on the launcher with `--viewer NAME=PATH`. You do not need the project directories on the viewer machine. Connect only to a trusted server. The viewer listens on loopback by default. Anyone who can reach the viewer can read the projects available through it.
 
 To publish several projects from one server, start it with the first directory and repeat `--also` for each additional one.
 
 ```sh
 .local/bin/spheredim serve /path/to/first --also /path/to/second
 ```
+
+The default API address is [http://127.0.0.1:5189/api/projects](http://127.0.0.1:5189/api/projects). The server runs without browser files. Open project links such as `/projects/walk/` on the viewer at port 5190. Use `/projects/walk/api/project` on the API server to read the project directly.
 
 ## Extend the project
 
@@ -169,7 +171,7 @@ Use a [USD stage](techniques/03-usd-scenes.md) to compare a Blender USDZ, splats
 
 Run trusted commands only. The native worker inherits its host's permissions. Each attempt has `inputs/`, `scratch/`, `outputs/` and `run.log`. Published files stay in `outputs/`. Copy the complete project when moving it. The separate `spheredim-worker` accepts one resolved job over stdin. The local CLI runs the same worker code directly. Dispatch across machines and environment provisioning are still external.
 
-For development, `go run build.go web` builds the browser interface in `cmd/spheredim-viewer/dist`. From the v2 root, `spheredim serve PROJECT` reads that directory. Run the full build again to embed interface changes in the standalone launcher. Both commands accept `--web` to use a trusted directory or ZIP instead.
+For development, `go run build.go web` builds the browser interface in `cmd/spheredim-viewer/dist`. From the v2 root, run `go run ./cmd/spheredim-viewer PROJECT` to serve that directory. Run the full build again to embed interface changes in the standalone launcher. Only `spheredim-viewer` accepts `--web` and `--viewer`. Both options work with a local project or `--server URL`.
 
 You can also [serve multiple projects](#connect-to-a-spheredim-server) directly with `spheredim-viewer path/to/project --also path/to/second`. Each project needs a distinct ID. The first project keeps the root URL. `/api/projects` lists the available projects and `/projects/<id>/` opens one directly. It supports byte ranges for large artifacts and log tails. The default listener is loopback. Anyone who can reach the listener can read the selected projects’ inputs, outputs, artifact locations and logs.
 

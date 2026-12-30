@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"image"
 	"image/jpeg"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/compute/v1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
@@ -48,11 +50,22 @@ func TestCameraReferences(t *testing.T) {
 
 	photos := track(`{"cameraPoses":[{"name":"first.jpg"},{"name":"frame_00042.jpg","sourceFrame":42},{"name":"../bad.jpg"}]}`)
 	original := photo(10)
-	archive := viewerZip(t, map[string]string{
-		"images/frame_00042.jpg": string(original),
-		"images/first.jpg":       string(photo(20)),
-		"bad.jpg":                string(photo(30)),
-	})
+	archive := filepath.Join(dir, "capture.zip")
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	if err := z.AddFS(fstest.MapFS{
+		"images/frame_00042.jpg": {Data: original},
+		"images/first.jpg":       {Data: photo(20)},
+		"bad.jpg":                {Data: photo(30)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
 	cp := &proto_project_v1.Checkpoint{
 		Id:      "capture",
 		Outputs: map[string]string{"poses": photos, "colmap": add(archive, "application/zip")},
@@ -98,7 +111,7 @@ func TestCameraReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	handler, err := Handler(root, "")
+	handler, err := Handler(root)
 	if err != nil {
 		t.Fatal(err)
 	}

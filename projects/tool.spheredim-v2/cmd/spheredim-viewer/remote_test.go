@@ -25,7 +25,8 @@ func TestRemoteViewer(t *testing.T) {
 	viewer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "local "+r.URL.Path)
 	})
-	h, err := remoteViewer(upstream.URL+"/sphere/", viewer)
+	bundle := viewerZip(t, map[string]string{"index.html": "local metrics"})
+	h, err := remoteViewer(upstream.URL+"/sphere/", viewer, "metrics="+bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,8 @@ func TestRemoteViewer(t *testing.T) {
 		"/api/project":                          "/sphere/api/project",
 		"/projects/first/api/attempts":          "/sphere/projects/first/api/attempts",
 		"/projects/second/api/logs/run?tail=50": "/sphere/projects/second/api/logs/run?tail=50",
-		"/projects/second/viewers/metrics/":     "/sphere/projects/second/viewers/metrics/",
+		"/viewers/metrics/":                     "local metrics",
+		"/projects/second/viewers/metrics/":     "local metrics",
 		"/projects/first/features/model.json":   "/sphere/projects/first/features/model.json",
 	} {
 		req := httptest.NewRequest("GET", path, nil)

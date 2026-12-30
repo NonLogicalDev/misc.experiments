@@ -2,7 +2,7 @@
 
 [provider.py](provider.py) registers once with SphereDim. Every project on that server can then read the resources in [artifacts.json](artifacts.json). This example shares a point cloud and its camera positions. It needs Python 3.10 or later on Linux or macOS.
 
-Run the commands from `projects/tool.spheredim-v2` after [initializing the walk demo](../../README.md#open-the-scene). Stop the demo viewer if it still occupies port 5189.
+Run the commands from `projects/tool.spheredim-v2` after [initializing the walk demo](../../README.md#open-the-scene). Stop the demo viewer if it still occupies port 5189. The commands below start the API alone. To browse the same project, run `.local/bin/spheredim-viewer --server http://127.0.0.1:5189` and open [the viewer](http://127.0.0.1:5190/).
 
 1. Create a private registration token once, then start SphereDim. Keep the token outside the project and reuse it when restarting the server.
 

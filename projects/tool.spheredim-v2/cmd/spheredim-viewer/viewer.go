@@ -1,4 +1,4 @@
-package server
+package main
 
 import (
 	"archive/zip"
@@ -10,6 +10,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 )
 
 func viewerFiles(web string) (http.Handler, error) {
@@ -60,4 +62,45 @@ func viewerFiles(web string) (http.Handler, error) {
 		}
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 	}), nil
+}
+
+// Keep UI bundles and named viewers local, even when the API is remote.
+func viewerHandler(api, viewer http.Handler, bindings ...string) (http.Handler, error) {
+	pages := http.NewServeMux()
+	if err := mountViewers(pages, bindings); err != nil {
+		return nil, err
+	}
+	pages.Handle("GET /", viewer)
+	mux := http.NewServeMux()
+	mux.Handle("/api/", api)
+	mux.Handle("/projects/{id}/api/", api)
+	mux.Handle("/projects/", http.NotFoundHandler())
+	mux.HandleFunc("/projects/{id}/", func(w http.ResponseWriter, r *http.Request) {
+		http.StripPrefix("/projects/"+r.PathValue("id"), pages).ServeHTTP(w, r)
+	})
+	mux.Handle("/", pages)
+	return mux, nil
+}
+
+func mountViewers(mux *http.ServeMux, bindings []string) error {
+	// Unknown names must not fall through to the main viewer.
+	mux.Handle("GET /viewers/", http.NotFoundHandler())
+	seen := make(map[string]bool)
+	for _, binding := range bindings {
+		name, path, ok := strings.Cut(binding, "=")
+		if !ok || !project.ValidID(name) || strings.TrimSpace(path) == "" {
+			return fmt.Errorf("invalid --viewer %q: expected name=path", binding)
+		}
+		if seen[name] {
+			return fmt.Errorf("duplicate viewer name %q", name)
+		}
+		seen[name] = true
+		viewer, err := viewerFiles(path)
+		if err != nil {
+			return fmt.Errorf("viewer %q: %w", name, err)
+		}
+		prefix := "/viewers/" + name
+		mux.Handle("GET "+prefix+"/", http.StripPrefix(prefix, viewer))
+	}
+	return nil
 }

@@ -10,9 +10,9 @@ import (
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/server"
 )
 
-// Keep the local viewer and its selected plugins at every project URL. Only
-// project data and named viewers come from the operator's configured server.
-func remoteViewer(address string, viewer http.Handler) (http.Handler, error) {
+// Keep the local viewer and its selected plugins at every project URL. Forward
+// only read requests for project data and legacy scene features.
+func remoteViewer(address string, viewer http.Handler, bindings ...string) (http.Handler, error) {
 	target, err := url.Parse(address)
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https") ||
 		target.Hostname() == "" || target.User != nil || target.RawQuery != "" || target.Fragment != "" {
@@ -41,15 +41,15 @@ func remoteViewer(address string, viewer http.Handler) (http.Handler, error) {
 		}
 		proxy.ServeHTTP(w, r)
 	})
-	mux := http.NewServeMux()
-	for _, path := range []string{"api/", "viewers/", "features/"} {
-		mux.Handle("GET /"+path, forward)
-		mux.Handle("GET /projects/{id}/"+path, forward)
+	api := http.NewServeMux()
+	api.Handle("GET /", forward)
+	pages, err := viewerHandler(api, viewer, bindings...)
+	if err != nil {
+		return nil, err
 	}
-	mux.Handle("GET /", viewer)
-	mux.Handle("GET /projects/", http.NotFoundHandler())
-	mux.HandleFunc("GET /projects/{id}/", func(w http.ResponseWriter, r *http.Request) {
-		http.StripPrefix("/projects/"+r.PathValue("id"), viewer).ServeHTTP(w, r)
-	})
+	mux := http.NewServeMux()
+	mux.Handle("GET /features/", forward)
+	mux.Handle("GET /projects/{id}/features/", forward)
+	mux.Handle("/", pages)
 	return mux, nil
 }

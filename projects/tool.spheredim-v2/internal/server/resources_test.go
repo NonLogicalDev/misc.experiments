@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
@@ -67,8 +66,7 @@ func TestResourceProviders(t *testing.T) {
 		return root
 	}
 	opts := Options{Project: initProject("walk"), Flags: Flags{Also: []string{initProject("photos")}}}
-	viewer := fstest.MapFS{"index.html": {Data: []byte("viewer")}}
-	unconfigured, err := opts.handler(viewer)
+	unconfigured, err := opts.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +76,7 @@ func TestResourceProviders(t *testing.T) {
 		t.Fatalf("unconfigured route: %d", rec.Code)
 	}
 	token := strings.Repeat("a", 32)
-	h, err := catalog([]string{opts.Project, opts.Also[0]}, http.FileServerFS(viewer), "", token)
+	h, err := catalog([]string{opts.Project, opts.Also[0]}, "", token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +158,7 @@ func TestLogicalLocationServesRegisteredFile(t *testing.T) {
 	}))
 	defer service.Close()
 	registry := newRegistry("test")
-	handler, err := registry.handlerForMachine(root, nil, "test")
+	handler, err := registry.handlerForMachine(root, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -134,7 +134,7 @@ var cli struct {
 		Checkpoint  string `help:"Checkpoint ID. Defaults to the project's preferred checkpoint."`
 		CameraLayer string `help:"Layer ID of a camera track or a set of photo poses."`
 	} `cmd:"" help:"Open the point cloud and cameras in the native viewer."`
-	Serve server.Options `cmd:"" help:"Serve the project and viewer read-only."`
+	Serve server.Options `cmd:"" help:"Serve the project API. Use spheredim-viewer for the browser interface."`
 }
 
 func printJSON(data []byte, err error) error {
@@ -260,7 +260,7 @@ func execute(c *kong.Context) error {
 		}
 		return err
 	case "serve":
-		return cli.Serve.Serve(nil)
+		return cli.Serve.Serve()
 	default:
 		return fmt.Errorf("unsupported command %q", c.Command())
 	}

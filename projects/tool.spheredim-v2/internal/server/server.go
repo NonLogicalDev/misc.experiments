@@ -1,10 +1,9 @@
-// Package server exposes read-only project snapshots and streams viewer assets.
+// Package server exposes read-only project snapshots and streams artifacts.
 package server
 
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"mime"
 	"net/http"
 	"os"
@@ -14,27 +13,12 @@ import (
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 )
 
-// Handler serves the latest published state without reopening the viewer.
-// The project package resolves artifact IDs. Named viewers live under /viewers/.
-func Handler(root, web string, viewers ...string) (http.Handler, error) {
-	var viewer http.Handler
-	if web != "" {
-		var err error
-		viewer, err = viewerFiles(web)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return HandlerForMachine(root, viewer, "", viewers...)
+// Handler serves the project API with the system hostname.
+func Handler(root string) (http.Handler, error) {
+	return newRegistry("").handlerForMachine(root, "")
 }
 
-// HandlerForMachine lets the operator advertise a reachable machine name even
-// when the server is reached through localhost or a forwarding proxy.
-func HandlerForMachine(root string, viewer http.Handler, machine string, viewers ...string) (http.Handler, error) {
-	return newRegistry("").handlerForMachine(root, viewer, machine, viewers...)
-}
-
-func (a *artifactRegistry) handlerForMachine(root string, viewer http.Handler, machine string, viewers ...string) (http.Handler, error) {
+func (a *artifactRegistry) handlerForMachine(root, machine string) (http.Handler, error) {
 	if machine == "" {
 		var err error
 		machine, err = os.Hostname()
@@ -77,36 +61,7 @@ func (a *artifactRegistry) handlerForMachine(root string, viewer http.Handler, m
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		api.ServeHTTP(w, r)
 	})
-	if err := mountViewers(mux, viewers); err != nil {
-		return nil, err
-	}
-	if viewer != nil {
-		mux.Handle("GET /", viewer)
-	}
 	return mux, nil
-}
-
-func mountViewers(mux *http.ServeMux, bindings []string) error {
-	// Unknown names must not fall through to the main viewer.
-	mux.Handle("GET /viewers/", http.NotFoundHandler())
-	seen := make(map[string]bool)
-	for _, binding := range bindings {
-		name, path, ok := strings.Cut(binding, "=")
-		if !ok || !project.ValidID(name) || strings.TrimSpace(path) == "" {
-			return fmt.Errorf("invalid --viewer %q: expected name=path", binding)
-		}
-		if seen[name] {
-			return fmt.Errorf("duplicate viewer name %q", name)
-		}
-		seen[name] = true
-		viewer, err := viewerFiles(path)
-		if err != nil {
-			return fmt.Errorf("viewer %q: %w", name, err)
-		}
-		prefix := "/viewers/" + name
-		mux.Handle("GET "+prefix+"/", http.StripPrefix(prefix, viewer))
-	}
-	return nil
 }
 
 func snapshot(root string, read func(string) ([]byte, error)) http.HandlerFunc {

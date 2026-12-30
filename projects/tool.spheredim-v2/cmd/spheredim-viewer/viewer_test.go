@@ -1,4 +1,4 @@
-package server
+package main
 
 import (
 	"archive/zip"
@@ -42,7 +42,7 @@ func TestViewerZip(t *testing.T) {
 		"gpu/view.wasm":      wasm,
 		"api/assets/missing": "shadowed",
 	})
-	handler, err := Handler(t.TempDir(), web)
+	handler, err := testUI(web)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestViewerZip(t *testing.T) {
 
 func TestViewerZipRequiresRootIndex(t *testing.T) {
 	web := viewerZip(t, map[string]string{"dist/index.html": "nested"})
-	if _, err := Handler(t.TempDir(), web); err == nil {
+	if _, err := testUI(web); err == nil {
 		t.Fatal("accepted nested index without root index.html")
 	}
 }
@@ -96,7 +96,7 @@ func TestMountViewers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("diagnostic"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := Handler(t.TempDir(), web, "photos="+zipViewer, "gpu-debug="+dir)
+	handler, err := testUI(web, "photos="+zipViewer, "gpu-debug="+dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,8 +128,16 @@ func TestRejectInvalidViewerBindings(t *testing.T) {
 		"unbound", "=" + bundle, "empty=", "none=  ", "bad/name=" + bundle, "../=" + bundle,
 		"{name}=" + bundle, "duplicate=" + bundle, "missing=" + filepath.Join(root, "absent"),
 	} {
-		if _, err := Handler(root, "", "duplicate="+bundle, binding); err == nil {
+		if _, err := testUI(bundle, "duplicate="+bundle, binding); err == nil {
 			t.Errorf("accepted invalid binding %q", binding)
 		}
 	}
+}
+
+func testUI(path string, bindings ...string) (http.Handler, error) {
+	viewer, err := viewerFiles(path)
+	if err != nil {
+		return nil, err
+	}
+	return viewerHandler(http.NotFoundHandler(), viewer, bindings...)
 }

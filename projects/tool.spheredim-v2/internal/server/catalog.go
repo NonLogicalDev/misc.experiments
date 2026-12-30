@@ -14,13 +14,9 @@ type entry struct {
 	URL   string `json:"url"`
 }
 
-// Catalog mounts only the projects named by the operator. The first project
-// keeps its original URLs so existing clients can still use /api/project.
-func Catalog(roots []string, viewer http.Handler, machine string, viewers ...string) (http.Handler, error) {
-	return catalog(roots, viewer, machine, "", viewers...)
-}
-
-func catalog(roots []string, viewer http.Handler, machine string, token string, viewers ...string) (http.Handler, error) {
+// Mount only the projects named by the operator. The first project
+// keeps its original API paths for single-project clients.
+func catalog(roots []string, machine, token string) (http.Handler, error) {
 	mux := http.NewServeMux()
 	registry := newRegistry(token)
 	registry.mount(mux)
@@ -36,15 +32,15 @@ func catalog(roots []string, viewer http.Handler, machine string, token string, 
 			return nil, fmt.Errorf("invalid or duplicate project ID %q", p.Id)
 		}
 		seen[p.Id] = true
-		handler, err := registry.handlerForMachine(root, viewer, machine, viewers...)
+		handler, err := registry.handlerForMachine(root, machine)
 		if err != nil {
 			return nil, err
 		}
 		prefix := "/projects/" + p.Id
 		registry.mountReads(mux, prefix)
-		mux.Handle("GET "+prefix+"/", http.StripPrefix(prefix, handler))
+		mux.Handle("GET "+prefix+"/api/", http.StripPrefix(prefix, handler))
 		if i == 0 {
-			mux.Handle("GET /", handler)
+			mux.Handle("GET /api/", handler)
 		}
 		entries = append(entries, entry{p.Id, p.Title, prefix + "/"})
 	}

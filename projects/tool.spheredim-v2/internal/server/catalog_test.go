@@ -18,14 +18,20 @@ func TestCatalog(t *testing.T) {
 		}
 		roots = append(roots, root)
 	}
-	if _, err := Catalog([]string{roots[0], roots[0]}, nil, ""); err == nil {
+	if _, err := catalog([]string{roots[0], roots[0]}, "", ""); err == nil {
 		t.Fatal("accepted duplicate ID")
 	}
-	mux, err := Catalog(roots, nil, "")
+	mux, err := (Options{Project: roots[0], Flags: Flags{Also: roots[1:]}}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, code := range map[string]int{"/api/projects": 200, "/api/assets/cameras": 200, "/projects/walk/api/assets/cameras": 404, "/projects/walk/api/assets/points": 200, "/projects/unknown/api/project": 404, "/projects/photos/api/assets/points": 404} {
+	for path, code := range map[string]int{
+		"/": 404, "/index.html": 404, "/assets/app.js": 404, "/viewers/metrics/": 404,
+		"/projects/walk/": 404, "/projects/walk/index.html": 404, "/projects/walk/assets/app.js": 404,
+		"/projects/walk/viewers/metrics/": 404, "/api/projects": 200, "/api/assets/cameras": 200,
+		"/projects/walk/api/assets/cameras": 404, "/projects/walk/api/assets/points": 200,
+		"/projects/unknown/api/project": 404, "/projects/photos/api/assets/points": 404,
+	} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
 		if rec.Code != code {

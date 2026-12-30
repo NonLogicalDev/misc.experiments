@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
@@ -35,7 +34,7 @@ func registrationFixture(t *testing.T) (http.Handler, string) {
 	opts := Options{Project: filepath.Join(dir, "walk"), Flags: Flags{
 		Also: []string{filepath.Join(dir, "photos")}, ArtifactTokenFile: file,
 	}}
-	h, err := opts.handler(fstest.MapFS{"index.html": {Data: []byte("viewer")}})
+	h, err := opts.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

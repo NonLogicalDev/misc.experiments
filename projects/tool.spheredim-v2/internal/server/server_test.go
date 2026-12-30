@@ -13,11 +13,7 @@ import (
 )
 
 func TestReadOnlyRoutes(t *testing.T) {
-	web := t.TempDir()
-	if err := os.WriteFile(filepath.Join(web, "index.html"), []byte("viewer"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	handler, err := Handler(t.TempDir(), web)
+	handler, err := Handler(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +21,6 @@ func TestReadOnlyRoutes(t *testing.T) {
 		method, path string
 		code         int
 	}{
-		{"GET", "/", http.StatusOK},
 		{"GET", "/api/assets/missing", http.StatusNotFound},
 		{"GET", "/api/locations/missing", http.StatusNotFound},
 		{"GET", "/api/logs/missing", http.StatusNotFound},
@@ -75,7 +70,7 @@ func TestUSDAssetHeadersAndRanges(t *testing.T) {
 	if err := project.Init("../../examples/walk", root); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := Handler(root, "")
+	handler, err := Handler(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +131,7 @@ func TestLocationFollowsLocalProject(t *testing.T) {
 	if err := project.Init("../../examples/walk", root); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := HandlerForMachine(root, nil, "worker.test")
+	handler, err := newRegistry("").handlerForMachine(root, "worker.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +153,7 @@ func TestExpiredEndpointsAndRestoredImport(t *testing.T) {
 	if err := project.Init("../../examples/walk", root); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := Handler(root, "")
+	handler, err := Handler(root)
 	if err != nil {
 		t.Fatal(err)
 	}
