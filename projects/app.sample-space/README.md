@@ -44,9 +44,11 @@ To explore a repeatable combination, enter a seed and choose **Mix dimensions**.
 
 ## Find sounds from examples
 
-Select a sample and choose **Add selected as center**. Repeat to add other examples, such as a kick, a snare and a clap. Each compatible sound is assigned to its nearest selected center using cosine similarity of the full CLAP vectors. The ranked list under each center shows similarity scores; use **Show all matches** to expand a group. These scores are not confidence percentages.
+Select a sound and create an example group. Add examples to a group to guide its automatic matches. Compatible sounds join the group containing their closest example, subject to **Minimum similarity**. Open a group to see its examples and assigned sounds; select **Show all** to see every match. Scores describe similarity, not confidence.
 
-Adjust **Minimum similarity** to leave weaker matches unassigned. Sounds without compatible embeddings are also unassigned. The centers stay fixed to the selected samples. Their colors show membership, and larger matched points indicate higher similarity to their assigned center. Gray means unassigned. Group membership uses the high-dimensional vectors, so a group's colors can cross boundaries on the two-dimensional map. Remove an individual center with **Remove**, or choose **Clear** to remove all centers.
+Select a sound in the pool or map, choose a group in **Group for selected sound**, and use **Add to group** or **Remove from group**. These manual choices override automatic matching and persist locally. Removing a sound leaves it unassigned; **Use automatic match** clears the override. Examples determine similarity, so remove an example from its group's Examples list before changing its assignment. Removing the final example deletes that group. Deleting a group clears manual assignments to it.
+
+Group colors show membership, and larger automatically matched points indicate stronger similarity. Gray means unassigned. Groups use full CLAP vectors, so colors can cross boundaries on the two-dimensional map. Manually assigned sounds are labeled **Manual** rather than given a similarity score.
 
 ## Match a recording
 
@@ -61,6 +63,8 @@ cd frontend
 mkdir -p /tmp/sample-space-dimension-tests
 ./node_modules/.bin/tsc src/dimensions.ts --target es2020 --module commonjs --skipLibCheck --outDir /tmp/sample-space-dimension-tests
 node tests/dimensions.cjs /tmp/sample-space-dimension-tests/dimensions.js
+./node_modules/.bin/esbuild src/groupAssignments.ts --bundle --platform=node --format=cjs --outfile=/tmp/sample-space-dimension-tests/group-assignments.cjs
+node tests/group-assignments.cjs /tmp/sample-space-dimension-tests/group-assignments.cjs
 npm run build
 ```
 

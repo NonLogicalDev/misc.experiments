@@ -8,6 +8,8 @@ import { FolderQueue } from './FolderQueue';
 import { RangeFilter } from './RangeFilter';
 import { rangeMaximum, within } from './filterRange';
 import { fitGroupMix } from './groupMix';
+import { applyGroupOverrides, remapGroupOverrides } from './groupAssignments';
+import type { GroupOverrides } from './groupAssignments';
 import type { GroupMixResult } from './groupMix';
 import './similar-filter.css';
 import { backend, emptyLearned, emptyLibrary, emptyScan } from './types';
@@ -25,6 +27,13 @@ function savedExampleGroups(): string[][] {
     const used = new Set<string>();
     return parsed.filter(Array.isArray).map(group => group.filter((id: unknown): id is string => { if (typeof id !== 'string' || !id || used.has(id)) return false; used.add(id); return true; })).filter(group => group.length > 0);
   } catch { return []; }
+}
+function savedGroupOverrides(): GroupOverrides {
+  try {
+    const data: unknown = JSON.parse(saved('group-overrides', '{}'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+    return Object.fromEntries(Object.entries(data).filter(([id, group]) => id && (group === null || typeof group === 'string' && group.length > 0)));
+  } catch { return {}; }
 }
 function savedFitted(): FittedMap | null {
   try {
@@ -62,8 +71,11 @@ export default function App() {
   const centers = useMemo(() => exampleGroups.map(group => group[0]), [exampleGroups]);
   const exampleIds = useMemo(() => exampleGroups.flat(), [exampleGroups]);
   const [expandedCenters, setExpandedCenters] = useState<string[]>([]);
+  const [groupOverrides, setGroupOverrides] = useState<GroupOverrides>(savedGroupOverrides);
+  const [targetGroup, setTargetGroup] = useState('');
   const [cutoff, setCutoff] = useState('75');
-  const [clusters, setClusters] = useState<ClusterResult | null>(null);
+  const [automaticClusters, setClusters] = useState<ClusterResult | null>(null);
+  const clusters = useMemo(() => applyGroupOverrides(automaticClusters, exampleGroups, groupOverrides, library.samples.map(sample => sample.id)), [automaticClusters, exampleGroups, groupOverrides, library.samples]);
   const [clusterError, setClusterError] = useState('');
   const [panel, setPanel] = useState<'pool' | 'folders'>('pool');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -94,6 +106,8 @@ export default function App() {
   useEffect(() => { save('x-axis', xAxis); save('y-axis', yAxis); save('seed', seed); }, [xAxis, yAxis, seed]);
   useEffect(() => { if (fitted) save('fitted-map', JSON.stringify({ ...fitted, x: fitted.x.parts, y: fitted.y.parts })); }, [fitted]);
   useEffect(() => { save('example-groups', JSON.stringify(exampleGroups)); }, [exampleGroups]);
+  useEffect(() => { save('group-overrides', JSON.stringify(groupOverrides)); }, [groupOverrides]);
+  useEffect(() => { if (!centers.includes(targetGroup)) setTargetGroup(centers[0] ?? ''); }, [centers, targetGroup]);
   const refreshLibrary = useCallback(async () => { const api = backend(); if (api) setLibrary(normalizedLibrary(await api.GetLibrary())); }, []);
   useEffect(() => {
     let live = true;
@@ -155,10 +169,11 @@ export default function App() {
     if (colorMode !== 'cluster') return 4.5;
     const assignment = assignments.get(sample.id);
     if (!assignment) return 3.5;
+    if (groupOverrides[sample.id] === assignment.centerId) return 6;
     const threshold = Math.max(0, Math.min(1, Number(cutoff) / 100 || 0));
     const strength = threshold >= 1 ? 1 : Math.max(0, Math.min(1, (assignment.similarity - threshold) / (1 - threshold)));
     return 4 + strength * 5;
-  }, [colorMode, assignments, cutoff]);
+  }, [colorMode, assignments, cutoff, groupOverrides]);
   const mixedX = useMemo(() => seededMix(library.samples, seed, 'x'), [library.samples, seed]);
   const mixedY = useMemo(() => seededMix(library.samples, seed, 'y'), [library.samples, seed]);
   const axisHasValue = (s: Sample, axis: Axis) => axis === 'projection-x' ? Number.isFinite(s.x) : axis === 'projection-y' ? Number.isFinite(s.y) : axis === 'seeded-x' ? mixedX.evaluate(s) !== null : axis === 'seeded-y' ? mixedY.evaluate(s) !== null : axis === 'fitted-x' ? fitted?.x.evaluate(s) != null : axis === 'fitted-y' ? fitted?.y.evaluate(s) != null : measure(s, axis) !== null;
@@ -232,21 +247,33 @@ export default function App() {
   const addCenter = () => {
     if (!selected || exampleIds.includes(selected.id)) return;
     setExampleGroups(current => [...current, [selected.id]]);
+    setTargetGroup(selected.id);
+    setGroupOverrides(current => { const next = { ...current }; delete next[selected.id]; return next; });
     setColorMode('cluster'); setPanel('pool');
   };
   const addExample = (groupIndex: number) => {
     if (!selected || exampleIds.includes(selected.id)) return;
     setExampleGroups(current => current.map((group, i) => i === groupIndex ? [...group, selected.id] : group));
+    setGroupOverrides(current => { const next = { ...current }; delete next[selected.id]; return next; });
   };
-  const clearCenters = () => { setExampleGroups([]); setClusters(null); setColorMode('brightness'); };
+  const clearCenters = () => { setExampleGroups([]); setGroupOverrides({}); setTargetGroup(''); setClusters(null); setColorMode('brightness'); };
   const removeCenter = (id: string) => {
     if (centers.length === 1 && centers[0] === id) { clearCenters(); return; }
     setExampleGroups(current => current.filter(group => group[0] !== id));
+    setGroupOverrides(current => remapGroupOverrides(current, id));
   };
   const removeExample = (groupIndex: number, sampleId: string) => {
     const group = exampleGroups[groupIndex];
     if (group.length === 1) { removeCenter(group[0]); return; }
+    if (group[0] === sampleId) { setGroupOverrides(current => remapGroupOverrides(current, sampleId, group[1])); setTargetGroup(current => current === sampleId ? group[1] : current); }
     setExampleGroups(current => current.map((items, i) => i === groupIndex ? items.filter(id => id !== sampleId) : items));
+  };
+  const selectedAssignment = selected ? assignments.get(selected.id) : undefined;
+  const selectedIsExample = selected ? exampleIds.includes(selected.id) : false;
+  const selectedIsManual = selected ? Object.prototype.hasOwnProperty.call(groupOverrides, selected.id) : false;
+  const setSelectedGroup = (group: string | null | undefined) => {
+    if (!selected || selectedIsExample) return;
+    setGroupOverrides(current => { const next = { ...current }; if (group === undefined) delete next[selected.id]; else next[selected.id] = group; return next; });
   };
   const randomizeSeed = () => {
     const bytes = new Uint32Array(1);
@@ -276,27 +303,29 @@ export default function App() {
     <div className="workspace">
       <section className="map-stage" aria-label="Sound map">
         <Map samples={library.samples} matchedSamples={visible} domainSamples={library.samples} selected={selectedId} onSelect={select} onAudition={audition} color={colorFor} radius={radiusFor} xAxis={xAxis} yAxis={yAxis} seed={seed} centers={exampleIds} fitted={fitted ?? undefined}/>
-        <div className="map-info"><span title="Projection axes are approximate; measured axes reflect actual audio descriptors">{library.projection || 'MEASURED DESCRIPTORS'}{unplotted > 0 && ` · ${unplotted} not plotted: missing axis values`}{visible.length < library.samples.length && ' · Small, dim points are filtered out'}</span><div>{colorMode === 'cluster' ? <span>Nearest example · larger = more similar · gray = unassigned</span> : <><span>{dimensionLabels[colorMode]}</span><small>low</small><span className="spectrum"/><small>high</small>{missingColor && <small> · gray = unavailable</small>}</>}</div></div>
+        <div className="map-info"><span title="Projection axes are approximate; measured axes reflect actual audio descriptors">{library.projection || 'MEASURED DESCRIPTORS'}{unplotted > 0 && ` · ${unplotted} not plotted: missing axis values`}{visible.length < library.samples.length && ' · Small, dim points are filtered out'}</span><div>{colorMode === 'cluster' ? <span>Groups · auto: larger = more similar · manual: fixed size · gray = unassigned</span> : <><span>{dimensionLabels[colorMode]}</span><small>low</small><span className="spectrum"/><small>high</small>{missingColor && <small> · gray = unavailable</small>}</>}</div></div>
         <div className="seed-controls"><button className="mix-toggle" aria-expanded={mixOpen} onClick={() => setMixOpen(open => !open)}>✣ &nbsp;Random mix</button>{mixOpen && <><label>Seed <input aria-label="Random mix seed" value={seed} onChange={e => setSeed(e.target.value)} /></label><button onClick={() => { setXAxis('seeded-x'); setYAxis('seeded-y'); }}>Mix dimensions</button><button onClick={randomizeSeed} title="Generate a new seed and show its mix">New seed</button>{(xAxis.startsWith('seeded-') || yAxis.startsWith('seeded-')) && <small title="The same seed and library reproduce the same weighted combinations. Sounds missing a required measurement are not plotted.">X: {mixedX.parts.map(p => dimensionLabels[p.key]).join(', ') || 'not enough data'} · Y: {mixedY.parts.map(p => dimensionLabels[p.key]).join(', ') || 'not enough data'}</small>}</>}</div>
         {fitted && (xAxis.startsWith('fitted-') || yAxis.startsWith('fitted-')) && <div className="fitted-map-info"><strong>{fitted.source}</strong><span>{fitted.samplesUsed} sounds · {fitted.groupsUsed} {fitted.groupsUsed === 1 ? 'group' : 'groups'}</span><small>{fitStale ? 'Selection changed since fitting. Refit to update this view.' : 'Approximate fit using measured dimensions available for all sounds.'}</small><small>X: {mixDescription(fitted.x)}</small><small>Y: {mixDescription(fitted.y)}</small><button onClick={() => { setXAxis(fitted.previousX); setYAxis(fitted.previousY); }}>Return to previous axes</button></div>}
       </section>
       <aside className="pool-panel" aria-label="Sample library">
         <label className="search"><input value={filters.text} onChange={e => update('text', e.target.value)} placeholder="Search sounds…" aria-label="Search name or path"/></label>
         <div className="pool-tabs"><button className={panel === 'folders' ? 'active' : ''} onClick={() => setPanel('folders')}>FOLDERS <span>{library.roots.length}</span></button><button className={panel === 'pool' ? 'active' : ''} onClick={() => setPanel('pool')}>POOL <span>{visible.length}</span></button><button className="tab-right" onClick={analyze} disabled={busy || library.samples.length < 3} title="Rebuild learned sound map">Re-analyze</button></div>
-        <section className="center-panel" aria-label="Find sounds from examples">
+        <section className={`center-panel${centersOpen ? ' open' : ''}`} aria-label="Find sounds from examples">
           <div className="center-heading"><button className="center-toggle" aria-expanded={centersOpen} onClick={() => setCentersOpen(open => !open)}><span>Example groups <b>{centers.length}</b></span><span>{centersOpen ? "−" : "+"}</span></button></div>
           {centersOpen && <><div className="center-actions"><button onClick={addCenter} disabled={!selected || exampleIds.includes(selected.id) || busy}>+ New group from selected</button>{centers.length > 0 && <button className="text-button" onClick={clearCenters}>Clear groups</button>}</div>{!selected && centers.length === 0 && <p>Select a sound to create a group of similar sounds.</p>}</>}
-          {centersOpen && centers.length > 0 && <><label>Minimum similarity <input type="number" min="0" max="100" value={cutoff} onChange={e => setCutoff(e.target.value)} aria-label="Minimum similarity percent"/> %</label><p>Sounds join the group with the closest example in audio embedding space. Each example stays in its own group.</p><button className="fit-map-button" onClick={fitExamples} disabled={!clusters}>Fit map to example groups</button>{clusterError && <p className="field-error" role="alert">{clusterError}</p>}{centers.map((id, index) => {
+          {centersOpen && centers.length > 0 && <><label>Minimum similarity <input type="number" min="0" max="100" value={cutoff} onChange={e => setCutoff(e.target.value)} aria-label="Minimum similarity percent"/> %</label><p>Sounds match the closest example automatically. Manual assignments stay in the chosen group; removed sounds stay unassigned until reset.</p><div className="group-picker"><label htmlFor="target-group">Group for selected sound</label><select id="target-group" value={targetGroup} onChange={e => setTargetGroup(e.target.value)}>{centers.map((id, index) => <option value={id} key={id}>{index + 1}. {library.samples.find(sample => sample.id === id)?.name ?? id}</option>)}</select>
+          <small>{!selected ? 'Select a sound in the pool or map.' : selectedIsExample ? 'This sound is an example. Remove it from Examples to change its group.' : selectedAssignment ? `${selected.name}: ${library.samples.find(sample => sample.id === selectedAssignment.centerId)?.name ?? selectedAssignment.centerId} (${selectedIsManual ? 'manual' : 'automatic'})` : `${selected.name}: unassigned${selectedIsManual ? ' (manual)' : ''}`}</small>
+          <div className="group-picker-actions"><button onClick={() => setSelectedGroup(targetGroup)} disabled={!selected || selectedIsExample || !clusters || !targetGroup || busy}>Add to group</button><button onClick={() => setSelectedGroup(null)} disabled={!selected || selectedIsExample || !clusters || selectedAssignment?.centerId !== targetGroup || busy}>Remove from group</button><button onClick={() => setSelectedGroup(undefined)} disabled={!selected || !selectedIsManual || selectedIsExample || busy}>Use automatic match</button></div></div><button className="fit-map-button" onClick={fitExamples} disabled={!clusters}>Fit map to example groups</button>{clusterError && <p className="field-error" role="alert">{clusterError}</p>}{centers.map((id, index) => {
             const center = library.samples.find(s => s.id === id);
             const examples = exampleGroups[index];
             const matches = (clusters?.assignments ?? []).filter(a => a.centerId === id && !examples.includes(a.sampleId));
             const expanded = expandedCenters.includes(id);
             return <div className="center-group" key={id}><strong><i style={{background: clusterColor(index)}}/>{center?.name ?? id}</strong><button className="text-button" onClick={() => removeCenter(id)} aria-label={`Remove group ${center?.name ?? id}`}>Remove</button>
-              <div className="group-examples"><small>EXAMPLES · {examples.length}</small>{examples.map(exampleId => { const example = library.samples.find(s => s.id === exampleId); return <div className="group-example" key={exampleId}><button className="example-name" title={example?.path} onClick={() => example && select(example)}>{example?.name ?? exampleId}</button><button className="text-button" onClick={() => removeExample(index, exampleId)} aria-label={`Remove example ${example?.name ?? exampleId}`}>×</button></div>; })}<button className="text-button add-example" onClick={() => addExample(index)} disabled={!selected || exampleIds.includes(selected.id) || busy}>+ Add selected to this group</button></div>{clusters && <small>{matches.length} matching sounds</small>}
-              {(expanded ? matches : matches.slice(0, 8)).map(match => { const sample = library.samples.find(s => s.id === match.sampleId); return <button className="center-match" key={match.sampleId} onClick={() => sample && select(sample)}><span>{sample?.name ?? match.sampleId}</span><small>{(match.similarity * 100).toFixed(0)}% similarity</small></button>; })}
+              <div className="group-examples"><small>EXAMPLES · {examples.length}</small>{examples.map(exampleId => { const example = library.samples.find(s => s.id === exampleId); return <div className="group-example" key={exampleId}><button className="example-name" title={example?.path} onClick={() => example && select(example)}>{example?.name ?? exampleId}</button><button className="text-button" onClick={() => removeExample(index, exampleId)} aria-label={`Remove example ${example?.name ?? exampleId}`}>×</button></div>; })}<button className="text-button add-example" onClick={() => addExample(index)} disabled={!selected || exampleIds.includes(selected.id) || busy}>+ Add selected as example</button></div>{clusters && <small>{matches.length} other sounds · {examples.length} examples</small>}
+              {(expanded ? matches : matches.slice(0, 8)).map(match => { const sample = library.samples.find(s => s.id === match.sampleId); return <button className="center-match" key={match.sampleId} onClick={() => sample && select(sample)}><span>{sample?.name ?? match.sampleId}</span><small>{groupOverrides[match.sampleId] === id ? 'Manual' : `${(match.similarity * 100).toFixed(0)}% similarity`}</small></button>; })}
               {matches.length > 8 && <button className="text-button" aria-expanded={expanded} onClick={() => setExpandedCenters(current => expanded ? current.filter(item => item !== id) : [...current, id])}>{expanded ? 'Show fewer' : `Show all ${matches.length} matches`}</button>}
             </div>;
-          })}{clusters && clusters.unassigned.length > 0 && <small>{clusters.unassigned.length} unassigned: below cutoff or missing compatible audio embeddings.</small>}</>}
+          })}{clusters && clusters.unassigned.length > 0 && <small>{clusters.unassigned.length} unassigned: manually removed, below cutoff, or missing compatible embeddings.</small>}</>}
         </section>
         {scan.running && <div className="job" role="status"><strong>Scanning {scan.scanned} / {scan.total || '…'}</strong><progress max={scan.total || 1} value={scan.total ? scan.scanned : undefined}/><small title={scan.current}>{scan.current}</small></div>}
         {scan.error && <div className="job" role="alert"><strong className="field-error">{scan.error}</strong></div>}
