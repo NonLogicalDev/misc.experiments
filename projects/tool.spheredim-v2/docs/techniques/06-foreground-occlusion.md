@@ -163,3 +163,31 @@ C_without = F + (C - F - T a c) / (1 - a)
 Use linear radiance when the renderer operates in linear light. Skip nearly opaque samples when the renderer stopped before evaluating the background. A missing contribution behind a surface can make the subtraction unstable. Re-render the shortlisted changes together with normal visibility and ordering. Removing two overlapping points can reveal a third surface that neither individual test saw.
 
 Compare the result with photographs excluded from the selection step. Inspect the revealed surface in a lateral sweep. A reduction in depth conflicts accompanied by a new bright slit, missing branch or broken highlight is a reason to restore those points and reconstruct the background first.
+
+## Check a whole scene away from the capture path
+
+A splat can reproduce the original photographs while a cloud of low-opacity Gaussians hides the next room from a position a step to the side. Save two separate sets of cameras before fitting a candidate.
+
+- Reserve photographs across the capture, including return passes and changes in exposure. Record whether those images contributed to camera tracking, initialization or texture projection. Excluding a photo from optimization alone still lets its pixels influence initialization.
+- Sample free cameras independently of the recorded path. Look along walls, across doorways in both directions, up toward the ceiling and down along the floor. Vary height and lateral offset. Replay recorded problem routes as additional tests. Keep field of view and aspect ratio fixed for each comparison.
+
+For an RGB-D capture, unproject reliable measurements into world coordinates and project them into each test camera. Group nearby frames by capture time before counting agreement. Estimate the closest depth supported by several groups. Exclude discontinuities, ambiguous pixels and regions with too little evidence. Record how much of each image remains. A depth map derived from the same scan can reveal disagreement with the fit, but cannot independently establish the true geometry.
+
+For each valid pixel, sum the front-to-back opacity contributions of Gaussians closer than the measured depth minus a tolerance. Allow for depth uncertainty and the spacing of the surface samples. Report the average foreground opacity separately from the fraction of the entire image with low accumulated opacity. A foreground score can improve when a wall disappears. Inspect the two images together and rank the worst regressions by room. If a new surface encloses an evaluation camera, check its position against the photographs and repeat the view from nearby walkable space. Keep the original result in the comparison.
+
+### Separate camera errors from depth errors
+
+Match features between separated photos. Withhold entire image pairs and nearby tracks for validation. Compare the reprojection error of depth samples with the epipolar error of the photo matches. If moving the cameras reduces reprojection error but increases epipolar error, test the depth estimates with the cameras fixed. Check scale changes on repeated visits and on both sides of room transitions. A scale that helps one part of a trajectory can double an edge elsewhere.
+
+### Limit drift from measured surfaces
+
+Keep the measured surface samples before fitting appearance. Train a separate candidate initialized with thin Gaussians oriented along the surface normals. Compare that initialization, the trained splat and a copy with unsupported centers attenuated. [DN-Splatter](https://maturk.github.io/dn-splatter/) describes depth and normal supervision. [2D Gaussian Splatting](https://surfsplatting.github.io/) describes oriented surface elements and depth distortion. These are related approaches with different rendering and training requirements.
+
+For a first test, build a nearest-neighbor index over the measured surface samples. Let `d` be the distance from a fitted center to the nearest sample. Choose `near` and `far` from the observed registration error and surface spacing in a well-measured region. Scale opacity in probability space before converting back to the model's representation.
+
+```text
+t = clamp((d - near) / (far - near), 0, 1)
+opacity_after = opacity_before * (1 - t*t*(3 - 2*t))
+```
+
+Use this test only where the reference surface is reliable. Thin furniture, mirrors and windows can have valid photo evidence and no useful scanner depth. Preserve them separately and mark inferred replacements. Compare source photographs again after filtering, including close views of high-contrast textures. A reduction in floating fragments can still cost detail in those views.
