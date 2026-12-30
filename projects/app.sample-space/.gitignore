@@ -1,0 +1,14 @@
+.DS_Store
+frontend/node_modules/
+frontend/dist/
+frontend/wailsjs/
+build/bin/
+analysis/.venv/
+analysis/models/
+analysis/__pycache__/
+analysis/**/__pycache__/
+analysis/*.json
+
+analysis/*.egg-info/
+frontend/*.tsbuildinfo
+frontend/package.json.md5
