@@ -1,6 +1,50 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ResourcePreview, readOverview } from "../plugins/media/ResourcePreview";
+import { ProjectFilePreview, ResourcePreview, readOverview } from "../plugins/media/ResourcePreview";
+import type { Artifact } from "../src/model/types";
+import { assetUrl } from "../src/client/api";
+import { archiveListing } from "../src/panels/assetRead";
+
+test("local previews use the project asset and respect availability and size", () => {
+  function render(name: string, info: Partial<Artifact> = {}) {
+    const artifact = { id: "photo 45", locations: ["file.jpg", "resource:other/file.jpg"], ...info };
+    return renderToStaticMarkup(<ProjectFilePreview name={name} artifact={artifact} />);
+  }
+  const photo = render("frame", { sizeBytes: "3456", mediaType: "image/jpeg", contentType: "example/Frame" });
+  expect(photo).toContain('src="' + assetUrl("photo 45") + '"');
+  expect(photo).not.toContain("/api/resources/");
+  expect(render("large.png", { sizeBytes: "1000000000" })).not.toContain("src=");
+  expect(render("photo.png")).toContain("Load image");
+  expect(render("audio.wav")).toContain('preload="none"');
+  expect(render("clip.mov")).toContain('preload="none"');
+  expect(render("empty.zip", { sizeBytes: "0" })).toContain("Empty file");
+  expect(render("scene.usdz", { sizeBytes: "1000000000" })).toContain("Reading archive directory");
+  expect(render("old.png", { sizeBytes: "54", availability: "EVICTED" })).toContain("Evicted");
+});
+
+test("local previews bound reads of project archives and text", async () => {
+  const saved = globalThis.fetch;
+  const signal = new AbortController().signal;
+  const url = assetUrl("local");
+  const ranges: string[] = [];
+  try {
+    globalThis.fetch = (async (target, init) => {
+      expect(target).toBe(url);
+      ranges.push(new Headers(init?.headers).get("Range")!);
+      if (ranges.length === 1) {
+        const tail = new Uint8Array(65557);
+        tail.set([0x50, 0x4b, 5, 6], tail.length - 22);
+        return new Response(tail, { status: 206 });
+      }
+      return new Response("hello", { status: 206 });
+    }) as typeof fetch;
+    expect(await archiveListing("local", 1e9, signal)).toBe("Empty archive");
+    expect(await readOverview({ name: "notes.txt", size: 1e9, url }, signal)).toContain("preview truncated");
+    expect(ranges).toEqual(["bytes=999934443-999999999", "bytes=0-65535"]);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
 
 test("provider previews use same-origin URLs and defer expensive content", () => {
   function render(name: string, size?: number) {

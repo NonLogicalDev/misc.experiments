@@ -36,7 +36,7 @@ export {
 } from "./panels/previewRegistry";
 
 export { registerNodeViewers } from "./workspace/nodeViewers";
-export { registerServiceDetail, type ServiceDetailProps } from "./panels/serviceDetails";
+export { registerProjectArtifactAction, registerServiceDetail, type ServiceDetailProps } from "./panels/serviceDetails";
 export { bindStage } from "../plugins/scene/pointLayers";
 
 export {

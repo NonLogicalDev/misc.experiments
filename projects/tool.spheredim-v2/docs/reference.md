@@ -246,7 +246,9 @@ Follow the [artifact server example](../examples/resources/README.md) to serve a
 
 ### Browse files in the viewer
 
-Open **Artifacts** and choose **Browse** on a provider. The media plugin adds this button to each route that advertises `spheredim.files.v1.FileService`. The list includes all files and directories that route publishes, even when the current project uses only a few of them.
+Open **Artifacts** and choose **Browse** on a provider. The media plugin adds this button to each route that advertises `spheredim.files.v1.FileService`. **This project** shows files and directories referenced by available artifacts in the selected project. **All files** shows everything the route publishes. The filter changes what you see and does not restrict access.
+
+**Project storage** lists files saved in the project itself. A file with both a local path and a provider URI appears in both places. The provider count shows how many available artifacts in this project reference the provider. It can be zero even when the provider serves many files for other projects.
 
 Search by name or path, open a directory or inspect a ZIP or USDZ archive. The viewer requests the archive index first and waits for you to choose a member. You can preview a file, download it or copy its `resource:` URI for a graph. Text previews stop at 64 KiB. For PLY files the viewer shows the header when it fits in that range.
 

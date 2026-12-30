@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { resourceUrl } from "../../src/client/api";
+import { assetUrl, resourceUrl } from "../../src/client/api";
 import { resourcePrefix } from "../../src/client/resources";
 import { fileSize } from "../../src/model/fileSize";
+import { unavailableReason, type Artifact } from "../../src/model/types";
 import { ArchiveBrowser } from "./ArchiveBrowser";
 import { previewBytes, readMemberText } from "./archive";
 import "./resource-preview.css";
@@ -35,6 +36,20 @@ export function ResourcePreview({ uri, ...info }: FileInfo & { uri: string }) {
     {archive ? <ArchiveBrowser uri={uri} preview={entry =>
       <FilePreview name={entry.name} size={entry.size} url={entry.url!} />} /> :
       <FilePreview {...info} url={url} />}
+  </div>;
+}
+
+export function ProjectFilePreview({ artifact, name }: { artifact: Artifact; name: string }) {
+  const reason = unavailableReason(artifact);
+  if (reason) return <p>File unavailable ({reason}).</p>;
+  const { id, sizeBytes } = artifact;
+  const info = { name, size: Number(sizeBytes), contentType: artifact.mediaType || artifact.contentType };
+  // Restrict archives to the project asset. A secondary resource location
+  // would switch ArchiveBrowser to provider lookup and project navigation.
+  return <div className="resource-preview" key={id}>
+    {fileKind(info) === "archive" && info.size !== 0
+      ? <ArchiveBrowser artifact={{ id, sizeBytes }} />
+      : <FilePreview {...info} url={assetUrl(id)} />}
   </div>;
 }
 

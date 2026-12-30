@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from "bun:test";
-import { listResources } from "../plugins/media/resources";
+import { listResources, projectFiles, projectFilter } from "../plugins/media/resources";
 
 const signal = new AbortController().signal;
 const service = "rpc/spheredim.files.v1.FileService/";
@@ -72,4 +72,25 @@ test("a response cannot introduce an unsafe root or a descendant as a direct chi
   serve({ resources: { "bad/../path": {} }, children: [{ name: "nested/file" }] });
   await expect(listResources("survey", "", "", signal)).rejects.toThrow();
   await expect(listResources("survey", "", "tree", signal)).rejects.toThrow();
+});
+
+test("project scope follows explicit references through directories and excludes unrelated siblings", () => {
+  const project = { id: "flat", artifacts: [
+    { id: "shared", locations: ["assets/room.zip", "resource:store/photos/day/room.zip"] },
+    { id: "tree", locations: ["resource:store/photos/points"] },
+    { id: "gone", availability: "EVICTED" as const, locations: ["assets/old", "resource:store/photos/day/old"] },
+    { id: "similar", locations: ["resource:store/photos2/other", "resource:store2/photos/other"] },
+    { id: "here", locations: ["attempts/run/outputs/test.ply"] },
+  ] };
+  const match = projectFilter(project, "store/photos");
+  const shown = (path: string, directory = false) => match({ name: path, path, directory });
+  expect(shown("day", true)).toBe(true);
+  expect(shown("day/room.zip")).toBe(true);
+  expect(shown("day/other.zip")).toBe(false);
+  expect(shown("day/old")).toBe(false);
+  expect(shown("points", true)).toBe(true);
+  expect(shown("points/detail/a.ply")).toBe(true);
+  expect(shown("points2/detail/a.ply")).toBe(false);
+  expect(shown("other")).toBe(false);
+  expect(projectFiles(project).map(row => row.path)).toEqual(["assets/room.zip", "attempts/run/outputs/test.ply"]);
 });

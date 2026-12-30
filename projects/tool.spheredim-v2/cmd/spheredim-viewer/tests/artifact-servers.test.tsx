@@ -80,3 +80,19 @@ test("the media plugin offers Browse for each mounted file service", () => {
   }
   expect(view()).not.toContain("Browse files on");
 });
+
+test("project storage remains accessible when no provider publishes the files", () => {
+  const remove = register();
+  try {
+    const project = { id: "room", artifacts: [
+      { id: "local", locations: ["assets/camera.json"] },
+      { id: "remote", locations: ["resource:survey/data"] },
+    ] };
+    const html = renderToStaticMarkup(<ArtifactServerList project={project} servers={[]} />);
+    expect(html).toContain('aria-label="Browse local project files"');
+    expect(html).toContain('1 local file');
+    expect(html).toContain('survey');
+  } finally {
+    remove();
+  }
+});

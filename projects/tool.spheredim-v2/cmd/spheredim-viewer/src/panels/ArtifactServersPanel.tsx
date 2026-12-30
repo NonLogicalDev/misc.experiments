@@ -3,7 +3,7 @@ import { RefreshCw, Server } from "lucide-react";
 import { readArtifactRegistry, type ArtifactServer } from "../client/api";
 import { resourcePrefix } from "../client/resources";
 import { unavailableReason, type Project } from "../model/types";
-import { serviceActionFor, serviceDetailFor } from "./serviceDetails";
+import { projectArtifactActions, serviceActionFor, serviceDetailFor } from "./serviceDetails";
 import "./artifact-servers.css";
 
 function leaseTime(value: string) {
@@ -31,6 +31,7 @@ export function ArtifactServerList({ servers, project }: {
 
   const missing = [...counts.keys()].filter(id => !servers.some(server => server.id === id));
   return <>
+    {projectArtifactActions().map(([name, Action]) => <Action key={name} project={project} />)}
     {missing.length > 0 && <p className="registry-warning">
       This project references unregistered servers: {missing.join(", ")}
     </p>}
@@ -46,7 +47,7 @@ export function ArtifactServerList({ servers, project }: {
           {server.implementations?.map(impl => impl.services?.map(name => {
             const Action = serviceActionFor(name);
             return Action && <Action key={JSON.stringify([server.endpoint, impl.name, impl.prefix, name])}
-              server={server} implementation={impl} />;
+              project={project} server={server} implementation={impl} />;
           }))}
         </header>
         {server.description && <p>{server.description}</p>}
@@ -62,7 +63,7 @@ export function ArtifactServerList({ servers, project }: {
                 const Detail = serviceDetailFor(name);
                 return <div key={name}>
                   <code>{name}</code>
-                  {Detail && <Detail key={(server.endpoint ?? "") + "/" + (impl.prefix ?? "")} server={server} implementation={impl} />}
+                  {Detail && <Detail key={(server.endpoint ?? "") + "/" + (impl.prefix ?? "")} project={project} server={server} implementation={impl} />}
                 </div>;
               }) : "None"}</td>
             </tr>)}</tbody>
