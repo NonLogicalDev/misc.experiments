@@ -1,0 +1,22 @@
+name: photos
+networks:
+  ingress: {}
+  storage:
+    internal: true
+volumes:
+  photos-db: {}
+pods:
+  web:
+    networks: [ingress, storage]
+    ports: ["8080:8080"]
+    containers:
+      app:
+        image: example/photos:1.2
+      metrics:
+        image: example/metrics:1.0
+  database:
+    networks: [storage]
+    containers:
+      postgres:
+        image: postgres:17
+        volumes: ["photos-db:/var/lib/postgresql/data"]
