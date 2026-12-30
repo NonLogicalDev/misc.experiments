@@ -22,6 +22,8 @@ func Catalog(roots []string, viewer http.Handler, machine string, viewers ...str
 
 func catalog(roots []string, viewer http.Handler, machine string, token string, viewers ...string) (http.Handler, error) {
 	mux := http.NewServeMux()
+	registry := newRegistry(token)
+	registry.mount(mux)
 	var entries []entry
 	seen := map[string]bool{}
 	mux.Handle("GET /projects/", http.NotFoundHandler())
@@ -34,16 +36,14 @@ func catalog(roots []string, viewer http.Handler, machine string, token string, 
 			return nil, fmt.Errorf("invalid or duplicate project ID %q", p.Id)
 		}
 		seen[p.Id] = true
-		handler, err := HandlerForMachine(root, viewer, machine, viewers...)
+		handler, err := registry.handlerForMachine(root, viewer, machine, viewers...)
 		if err != nil {
 			return nil, err
 		}
 		prefix := "/projects/" + p.Id
-		registry := newRegistry(p.Id, token)
-		registry.mount(mux, prefix)
+		registry.mountReads(mux, prefix)
 		mux.Handle("GET "+prefix+"/", http.StripPrefix(prefix, handler))
 		if i == 0 {
-			registry.mount(mux, "")
 			mux.Handle("GET /", handler)
 		}
 		entries = append(entries, entry{p.Id, p.Title, prefix + "/"})

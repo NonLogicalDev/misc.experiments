@@ -22,11 +22,10 @@ const leaseTTL = 30 * time.Second
 
 var instanceID = regexp.MustCompile("^[a-f0-9]{32}$")
 
-// The registry belongs to one published project. Only the local operator
+// One registration covers all paths served by a process. Only the local operator
 // enables registration. Neither project data nor clients choose a target URL.
 type artifactRegistry struct {
 	token   string
-	project string
 	now     func() time.Time
 	mu      sync.Mutex
 	servers map[string]lease
@@ -58,18 +57,26 @@ func artifactToken(path string) (string, error) {
 	return token, nil
 }
 
-func newRegistry(id, token string) *artifactRegistry {
-	return &artifactRegistry{token: token, project: id, now: time.Now, servers: make(map[string]lease)}
+func newRegistry(token string) *artifactRegistry {
+	return &artifactRegistry{token: token, now: time.Now, servers: make(map[string]lease)}
 }
 
-func (a *artifactRegistry) mount(mux *http.ServeMux, prefix string) {
+func (a *artifactRegistry) mount(mux *http.ServeMux) {
 	if a.token == "" {
 		return
 	}
-	base := prefix + "/api/artifact-servers"
-	mux.HandleFunc("GET "+base, a.list)
-	mux.HandleFunc("PUT "+base+"/{name}", a.register)
-	mux.HandleFunc("DELETE "+base+"/{name}", a.register)
+	a.mountReads(mux, "")
+	mux.HandleFunc("PUT /api/artifact-servers/{name}", a.register)
+	mux.HandleFunc("DELETE /api/artifact-servers/{name}", a.register)
+}
+
+// Existing project URLs remain read aliases. All clients see the same
+// namespace, independent of which project was opened or mounted first.
+func (a *artifactRegistry) mountReads(mux *http.ServeMux, prefix string) {
+	if a.token == "" {
+		return
+	}
+	mux.HandleFunc("GET "+prefix+"/api/artifact-servers", a.list)
 	mux.HandleFunc("GET "+prefix+"/api/resources/{provider}/{resource...}", a.serve)
 }
 
@@ -129,7 +136,7 @@ func (a *artifactRegistry) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if entry.handler == nil {
-		entry = lease{registration: req, handler: resourceProxy(a.project, req.Port)}
+		entry = lease{registration: req, handler: resourceProxy(req.Port)}
 	}
 	entry.expires = a.now().Add(leaseTTL)
 	a.servers[name] = entry

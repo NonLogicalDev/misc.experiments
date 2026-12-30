@@ -150,6 +150,11 @@ func (report *cleanupPlan) inspect(root string, tx *sql.Tx, p *pb.Project, opts 
 			item.Blockers = append(item.Blockers, "expire this artifact first")
 		}
 		for _, rel := range a.Locations {
+			// A remote artifact owns no local bytes. Expiration and collection
+			// only update the graph record, never the provider's files.
+			if logicalResource(a) {
+				continue
+			}
 			if strings.HasPrefix(rel, "assets/") && !opts.IncludeImports && opts.Action != "retain" {
 				item.Blockers = append(item.Blockers, "imported asset "+rel+" requires --include-imports")
 			}

@@ -8,17 +8,41 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
+// Reuse the HTTP proxy's scratch space across short range requests. Each
+// active transfer owns its buffer until ReverseProxy has finished copying.
+const proxyBufferSize = 32 << 10
+
+type proxyBuffers struct{ pool sync.Pool }
+
+func (b *proxyBuffers) Get() []byte {
+	if v := b.pool.Get(); v != nil {
+		return v.(*[proxyBufferSize]byte)[:]
+	}
+	return make([]byte, proxyBufferSize)
+}
+
+func (b *proxyBuffers) Put(p []byte) {
+	if cap(p) == proxyBufferSize {
+		b.pool.Put((*[proxyBufferSize]byte)(p[:proxyBufferSize]))
+	}
+}
+
+// ProxyBuffers supplies scratch buffers for both HTTP proxies.
+var ProxyBuffers proxyBuffers
+
 // A registration only supplies a port. Keep the service on loopback even
 // when SphereDim publishes the project's read-only endpoints on the LAN.
-func resourceProxy(id string, port uint16) http.Handler {
+func resourceProxy(port uint16) http.Handler {
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(int(port))}
 	proxy := &httputil.ReverseProxy{
-		Transport: resourceTransport,
+		Transport:  resourceTransport,
+		BufferPool: &ProxyBuffers,
 		Rewrite: func(req *httputil.ProxyRequest) {
-			req.Out.URL.Path = "/" + id + "/" + req.In.PathValue("resource")
+			req.Out.URL.Path = "/" + req.In.PathValue("resource")
 			req.Out.URL.RawPath = ""
 			req.SetURL(target)
 			// Forward range and validation requests, never browser credentials.
@@ -37,6 +61,10 @@ func resourceProxy(id string, port uint16) http.Handler {
 			}
 			res.Header.Del("Set-Cookie")
 			res.Header.Del("Location")
+			// A relative discovery link would point at the graph asset alias.
+			if res.Request != nil && res.Request.PathValue("id") != "" {
+				res.Header.Del("Link")
+			}
 			res.Header.Set("X-Content-Type-Options", "nosniff")
 			res.Header.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 			return nil

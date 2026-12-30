@@ -31,6 +31,10 @@ func Handler(root, web string, viewers ...string) (http.Handler, error) {
 // HandlerForMachine lets the operator advertise a reachable machine name even
 // when the server is reached through localhost or a forwarding proxy.
 func HandlerForMachine(root string, viewer http.Handler, machine string, viewers ...string) (http.Handler, error) {
+	return newRegistry("").handlerForMachine(root, viewer, machine, viewers...)
+}
+
+func (a *artifactRegistry) handlerForMachine(root string, viewer http.Handler, machine string, viewers ...string) (http.Handler, error) {
 	if machine == "" {
 		var err error
 		machine, err = os.Hostname()
@@ -64,8 +68,8 @@ func HandlerForMachine(root string, viewer http.Handler, machine string, viewers
 	api.HandleFunc("GET /api/project", snapshot(root, project.JSON))
 	api.HandleFunc("GET /api/attempts", snapshot(root, project.Attempts))
 	api.HandleFunc("GET /api/references/{id}/{index}", reference(root))
-	api.HandleFunc("GET /api/assets/{id}", stream(root, project.AssetPath, "application/octet-stream"))
-	api.HandleFunc("GET /api/logs/{id}", stream(root, project.LogPath, "text/plain; charset=utf-8"))
+	api.HandleFunc("GET /api/assets/{id}", a.stream(root, project.AssetPath, "application/octet-stream"))
+	api.HandleFunc("GET /api/logs/{id}", a.stream(root, project.LogPath, "text/plain; charset=utf-8"))
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
@@ -125,9 +129,16 @@ func unavailable(w http.ResponseWriter, r *http.Request, err error) {
 	http.NotFound(w, r)
 }
 
-func stream(root string, resolve func(string, string) (string, error), defaultType string) http.HandlerFunc {
+func (a *artifactRegistry) stream(root string, resolve func(string, string) (string, error), defaultType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		path, err := resolve(root, r.PathValue("id"))
+		var ref *project.ResourceLocation
+		if a.token != "" && errors.As(err, &ref) {
+			r.SetPathValue("provider", ref.Provider)
+			r.SetPathValue("resource", ref.Path)
+			a.serve(w, r)
+			return
+		}
 		if err != nil {
 			unavailable(w, r, err)
 			return

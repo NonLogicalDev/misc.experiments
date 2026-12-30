@@ -82,26 +82,62 @@ func available(a *proto_project_v1.Artifact) error {
 	return nil
 }
 
-func Locate(root string, p *proto_project_v1.Project, id string) (string, error) {
+// AvailableArtifact checks the record even when a worker supplies its bytes.
+func AvailableArtifact(p *proto_project_v1.Project, id string) (*proto_project_v1.Artifact, error) {
 	for _, a := range p.Artifacts {
-		if a.Id != id {
-			continue
-		}
-		if err := available(a); err != nil {
-			return "", err
-		}
-		var failures []error
-		for _, rel := range a.Locations {
-			file, err := resolve(root, rel)
-			if err == nil {
-				return file, nil
+		if a.Id == id {
+			if err := available(a); err != nil {
+				return nil, err
 			}
-			failures = append(failures, err)
+			return a, nil
 		}
-		return "", fmt.Errorf("artifact %q has no available local location %v: %v",
-			id, a.Locations, errors.Join(failures...))
 	}
-	return "", fmt.Errorf("unknown artifact %q", id)
+	return nil, fmt.Errorf("unknown artifact %q", id)
+}
+
+// A logical location only names a provider and path. It grants no file or
+// network access. Keep this syntax aligned with the viewer's resourceParts.
+func logicalResource(a *proto_project_v1.Artifact) bool {
+	if len(a.Locations) != 1 {
+		return false
+	}
+	key, ok := strings.CutPrefix(a.Locations[0], "resource:")
+	provider, path, slash := strings.Cut(key, "/")
+	if !ok || !slash || !ValidID(provider) || path == "." || !fs.ValidPath(path) || strings.ContainsAny(path, "\\%?#") {
+		return false
+	}
+	return strings.IndexFunc(path, func(r rune) bool { return r < 0x20 }) < 0
+}
+
+// ResourceLocation indicates that this artifact has no local filename.
+// A server can route it to a registered provider after availability checks.
+type ResourceLocation struct {
+	ID, Provider, Path string
+}
+
+func (r *ResourceLocation) Error() string {
+	return fmt.Sprintf("artifact %q requires a worker resource binding for resource:%s/%s", r.ID, r.Provider, r.Path)
+}
+
+func Locate(root string, p *proto_project_v1.Project, id string) (string, error) {
+	a, err := AvailableArtifact(p, id)
+	if err != nil {
+		return "", err
+	}
+	if logicalResource(a) {
+		provider, path, _ := strings.Cut(strings.TrimPrefix(a.Locations[0], "resource:"), "/")
+		return "", &ResourceLocation{id, provider, path}
+	}
+	var failures []error
+	for _, rel := range a.Locations {
+		file, err := resolve(root, rel)
+		if err == nil {
+			return file, nil
+		}
+		failures = append(failures, err)
+	}
+	return "", fmt.Errorf("artifact %q has no available local location %v: %v",
+		id, a.Locations, errors.Join(failures...))
 }
 
 func AssetPath(root, id string) (string, error) {
@@ -145,6 +181,9 @@ func Init(source, root string) error {
 			// A portable copy carries history, never paths to files we didn't copy.
 			a.Availability = proto_project_v1.Artifact_EVICTED
 			a.Locations = nil
+			continue
+		}
+		if logicalResource(a) {
 			continue
 		}
 		src, err := Locate(source, p, a.Id)

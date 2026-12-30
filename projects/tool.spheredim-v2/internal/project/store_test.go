@@ -1,12 +1,60 @@
 package project
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
 )
+
+func TestInitLogicalResource(t *testing.T) {
+	source := t.TempDir()
+	for _, location := range []string{
+		"resource:survey/raw/path", "resource:survey", "resource:/raw", "resource:survey/.",
+		"resource:survey/../escape", "resource:survey//path", "resource:survey/%2e%2e",
+		"resource:survey/file?query", "resource:survey/file#fragment", "resource:survey/dir\\file",
+		"resource:survey/ctrl\n", "resource:https://example.org/x", "https://example.org/x", "/etc/passwd",
+	} {
+		root := filepath.Join(t.TempDir(), "project")
+		loc, _ := json.Marshal(location)
+		spec := `{"id":"test","artifacts":[{"id":"scan","locations":[` + string(loc) + `]}]}`
+		if err := os.WriteFile(filepath.Join(source, "project.proto.json"), []byte(spec), 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := Init(source, root)
+		if location != "resource:survey/raw/path" {
+			if err == nil {
+				t.Errorf("accepted invalid location %q", location)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := Load(root)
+		if err != nil || p.Artifacts[0].Locations[0] != location {
+			t.Fatalf("logical location lost: %v, %v", p, err)
+		}
+		if files, err := os.ReadDir(filepath.Join(root, "assets")); err != nil || len(files) != 0 {
+			t.Fatalf("unexpected local snapshots: %v, %v", files, err)
+		}
+		if _, err := Locate(root, p, "scan"); err == nil {
+			t.Fatal("resolved logical resource as a local file")
+		}
+		for _, action := range []string{"expire", "retain", "expire", "gc"} {
+			report, err := Cleanup(root, CleanupOptions{Action: action, Apply: true, IDs: []string{"scan"}})
+			if err != nil || report.Bytes != 0 || len(report.Artifacts[0].Files) != 0 {
+				t.Fatalf("%s: %+v %v", action, report, err)
+			}
+		}
+		p, err = Load(root)
+		if err != nil || p.Artifacts[0].Availability != proto_project_v1.Artifact_EVICTED || p.Artifacts[0].Evictions[0].Locations[0] != location {
+			t.Fatalf("lost eviction record: %v %v", p, err)
+		}
+	}
+}
 
 func TestResolveConfinesFilesToProject(t *testing.T) {
 	base := t.TempDir()

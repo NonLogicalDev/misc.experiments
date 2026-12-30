@@ -33,6 +33,8 @@ func TestRemoteViewer(t *testing.T) {
 		"/":                                     "local /",
 		"/projects/first/":                      "local /",
 		"/projects/second/assets/app.js":        "local /assets/app.js",
+		"/api/artifact-servers":                 "/sphere/api/artifact-servers",
+		"/api/resources/survey/track.json":      "/sphere/api/resources/survey/track.json",
 		"/api/projects":                         "/sphere/api/projects",
 		"/api/project":                          "/sphere/api/project",
 		"/projects/first/api/attempts":          "/sphere/projects/first/api/attempts",

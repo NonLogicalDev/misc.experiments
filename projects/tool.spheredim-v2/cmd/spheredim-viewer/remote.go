@@ -6,6 +6,8 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/server"
 )
 
 // Keep the local viewer and its selected plugins at every project URL. Only
@@ -18,6 +20,7 @@ func remoteViewer(address string, viewer http.Handler) (http.Handler, error) {
 	}
 	target.Path = strings.TrimRight(target.Path, "/")
 	proxy := &httputil.ReverseProxy{
+		BufferPool: &server.ProxyBuffers,
 		Rewrite: func(req *httputil.ProxyRequest) {
 			req.SetURL(target)
 			req.Out.Header.Set("X-SphereDim-Viewer", "1")

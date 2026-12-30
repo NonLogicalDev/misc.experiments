@@ -1,0 +1,11 @@
+{
+  "points.ply": {
+    "file": "../walk/points.ply",
+    "artifactType": "io.github.nonlogicaldev.spheredim.v1/PointCloud",
+    "contentType": "model/vnd.spheredim.points+ply"
+  },
+  "poses.json": {
+    "file": "../walk/poses.json",
+    "artifactType": "io.github.nonlogicaldev.spheredim.v1/CameraPoses"
+  }
+}

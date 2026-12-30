@@ -30,7 +30,7 @@ func TestArtifactToken(t *testing.T) {
 
 func TestArtifactServerExpiry(t *testing.T) {
 	now := time.Now()
-	a := newRegistry("walk", "token")
+	a := newRegistry("token")
 	a.now = func() time.Time { return now }
 	a.servers["tiles"] = lease{handler: http.NotFoundHandler(), expires: now.Add(leaseTTL)}
 	if a.current("tiles").handler == nil {
@@ -82,7 +82,7 @@ func TestResourceProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/artifact-servers/tiles", "/projects/photos/api/artifact-servers/layers"} {
+	for _, path := range []string{"/api/artifact-servers/tiles", "/api/artifact-servers/layers"} {
 		body := fmt.Sprintf(`{"port":%d,"instance":"%s"}`, upstream.Listener.Addr().(*net.TCPAddr).Port, token)
 		req := httptest.NewRequest("PUT", path, strings.NewReader(body))
 		req.RemoteAddr = "127.0.0.1:45678"
@@ -98,9 +98,9 @@ func TestResourceProviders(t *testing.T) {
 		method, path, target string
 		code                 int
 	}{
-		{"GET", "/api/resources/tiles/a%20b/17.bin?lod=2&x=a%2Bb", "GET /walk/a%20b/17.bin?lod=2&x=a%2Bb", 206},
-		{"HEAD", "/projects/photos/api/resources/layers/scene.usda", "HEAD /photos/scene.usda", 200},
-		{"GET", "/projects/walk/api/resources/tiles/a", "GET /walk/a", 304},
+		{"GET", "/api/resources/tiles/a%20b/17.bin?lod=2&x=a%2Bb", "GET /a%20b/17.bin?lod=2&x=a%2Bb", 206},
+		{"HEAD", "/projects/photos/api/resources/layers/scene.usda", "HEAD /scene.usda", 200},
+		{"GET", "/projects/walk/api/resources/tiles/a", "GET /a", 304},
 		{"GET", "/api/resources/tiles/redirect", "", 502},
 		{"POST", "/api/resources/tiles/a", "", 405},
 		{"GET", "/projects/other/api/resources/tiles/a", "", 404},
@@ -139,4 +139,44 @@ func TestResourceProviders(t *testing.T) {
 	if got := calls.Load(); got != 4 {
 		t.Fatalf("provider received %d requests, want 4", got)
 	}
+}
+
+func TestLogicalLocationServesRegisteredFile(t *testing.T) {
+	dir := t.TempDir()
+	data := []byte(`{"id":"example","artifacts":[{"id":"scan","locations":["resource:survey/raw/scan.bin"]}]}`)
+	if err := os.WriteFile(filepath.Join(dir, "project.proto.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "project")
+	if err := project.Init(dir, root); err != nil {
+		t.Fatal(err)
+	}
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/raw/scan.bin" {
+			t.Errorf("wrong path %s", r.URL.Path)
+		}
+		w.Header().Set("Link", `<scan.bin/inspect>; rel="describedby"`)
+		http.ServeContent(w, r, "scan.bin", time.Time{}, strings.NewReader("abcdef"))
+	}))
+	defer service.Close()
+	registry := newRegistry("test")
+	handler, err := registry.handlerForMachine(root, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(status int) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/assets/scan", nil)
+		req.Header.Set("Range", "bytes=1-3")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != status || status == 206 && (w.Body.String() != "bcd" || w.Header().Get("Link") != "") {
+			t.Fatalf("got %d %v %s", w.Code, w.Header(), w.Body.String())
+		}
+	}
+	read(404)
+	registry.servers["survey"] = lease{handler: resourceProxy(uint16(service.Listener.Addr().(*net.TCPAddr).Port)), expires: time.Now().Add(leaseTTL)}
+	read(206)
+	delete(registry.servers, "survey")
+	read(404)
 }

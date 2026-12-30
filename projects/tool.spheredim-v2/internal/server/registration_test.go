@@ -44,7 +44,15 @@ func registrationFixture(t *testing.T) (http.Handler, string) {
 
 func TestArtifactServerLifecycle(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.RequestURI != "/walk/scene/17.bin?lod=2" || r.Header.Get("Authorization") != "" {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("forwarded registration credentials")
+		}
+		if r.RequestURI == "/track.json" {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"positions":[]}`)
+			return
+		}
+		if r.RequestURI != "/scene/17.bin?lod=2" {
 			t.Errorf("unexpected upstream request %s or forwarded credentials", r.RequestURI)
 		}
 		http.ServeContent(w, r, "17.bin", time.Time{}, strings.NewReader("abcdef"))
@@ -90,13 +98,12 @@ func TestArtifactServerLifecycle(t *testing.T) {
 			t.Fatalf("GET %s: got %s, want names %v", path, data, want)
 		}
 	}
-	const walk = "/projects/walk/api/artifact-servers"
-	const photos = "/projects/photos/api/artifact-servers"
+	const registry = "/api/artifact-servers"
 	const resource = "/api/resources/tiles/scene/17.bin?lod=2"
-	list(walk)
+	list(registry)
 	send("GET", "/projects/walk"+resource, "", 404)
 	for range 2 {
-		data := send("PUT", walk+"/tiles", body, 200)
+		data := send("PUT", registry+"/tiles", body, 200)
 		var reply struct {
 			TTL int `json:"ttlSeconds"`
 		}
@@ -105,29 +112,43 @@ func TestArtifactServerLifecycle(t *testing.T) {
 		}
 	}
 	for _, mismatch := range []string{other, otherPort} {
-		send("PUT", walk+"/tiles", mismatch, 409)
-		send("DELETE", walk+"/tiles", mismatch, 409)
+		send("PUT", registry+"/tiles", mismatch, 409)
+		send("DELETE", registry+"/tiles", mismatch, 409)
 	}
-	send("PUT", walk+"/layers", body, 200)
-	list(walk, "layers", "tiles")
-	list("/api/artifact-servers", "layers", "tiles")
-	list(photos)
-	send("GET", "/projects/photos"+resource, "", 404)
-	if data := send("GET", "/projects/walk"+resource, "", 206); string(data) != "bcd" {
-		t.Fatalf("range read returned %q", data)
+	// A single registration routes unrelated media types without declaring
+	// any artifacts or formats to SphereDim.
+	res, err := server.Client().Get(server.URL + "/api/resources/tiles/track.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	send("PUT", photos+"/tiles", other, 200)
-	send("DELETE", walk+"/tiles", body, 204)
-	list(walk, "layers")
-	list(photos, "tiles")
-	send("GET", "/projects/walk"+resource, "", 404)
-	send("PUT", walk+"/tiles", other, 200)
-	list(walk, "layers", "tiles")
+	content, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil || res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/json" || string(content) != `{"positions":[]}` {
+		t.Fatalf("unexpected metadata %d %s %v", res.StatusCode, content, err)
+	}
+	list(registry, "tiles")
+	send("PUT", registry+"/layers", body, 200)
+	for _, prefix := range []string{"", "/projects/walk", "/projects/photos"} {
+		list(prefix+registry, "layers", "tiles")
+		if data := send("GET", prefix+resource, "", 206); string(data) != "bcd" {
+			t.Fatalf("range read returned %q", data)
+		}
+	}
+	// A project URL cannot claim, replace, or unregister a global service.
+	send("PUT", "/projects/photos"+registry+"/tiles", other, 405)
+	send("DELETE", "/projects/walk"+registry+"/tiles", body, 405)
+	send("DELETE", registry+"/tiles", body, 204)
+	for _, prefix := range []string{"", "/projects/walk", "/projects/photos"} {
+		list(prefix+registry, "layers")
+		send("GET", prefix+resource, "", 404)
+	}
+	send("PUT", registry+"/tiles", other, 200)
+	list(registry, "layers", "tiles")
 }
 
 func TestArtifactServerRegistrationChecks(t *testing.T) {
 	h, token := registrationFixture(t)
-	const path = "http://127.0.0.1/projects/walk/api/artifact-servers/tiles"
+	const path = "http://127.0.0.1/api/artifact-servers/tiles"
 	const valid = `{"port":8200,"instance":"0123456789abcdef0123456789abcdef"}`
 	for _, tc := range []struct {
 		name, auth, body string
@@ -174,7 +195,7 @@ func TestConcurrentArtifactServerClaims(t *testing.T) {
 	for i := range attempts {
 		go func() {
 			payload := fmt.Sprintf(`{"port":8200,"instance":"%032x"}`, i+1)
-			req := httptest.NewRequest("PUT", "http://127.0.0.1/projects/walk/api/artifact-servers/tiles", strings.NewReader(payload))
+			req := httptest.NewRequest("PUT", "http://127.0.0.1/api/artifact-servers/tiles", strings.NewReader(payload))
 			req.RemoteAddr = "127.0.0.1:12345"
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Content-Type", "application/json")
