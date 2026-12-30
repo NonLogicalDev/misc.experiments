@@ -2,7 +2,6 @@ import type { Attempt, Project } from "../model/types";
 import { Layers } from "lucide-react";
 import { sceneFormats } from "./previewRegistry";
 import type { BoundLayer as Cloud } from "../../plugins/scene/layers";
-import { Range } from "./CameraTimeline";
 import type { LayerSettings as Settings } from "../scene/renderStage";
 export function PointLayers({
   project,
@@ -17,8 +16,6 @@ export function PointLayers({
   settings: Settings;
   change: (next: Settings) => void;
 }) {
-  const size =
-    settings.size ?? layers.find((l) => l.format === "points-ply")?.size ?? 3;
   return (
     <details className="cloud-layers">
       <summary>
@@ -45,30 +42,16 @@ export function PointLayers({
           </label>
         ))}
         {layers.some((l) => l.format === "points-ply") && (
-          <>
-            <label className="scan-tint">
-              <input
-                type="checkbox"
-                checked={settings.tint}
-                onChange={(e) =>
-                  change({ ...settings, tint: e.currentTarget.checked })
-                }
-              />
-              Color by scan
-            </label>
-            <label>
-              Size{" "}
-              <Range
-                min={1}
-                max={10}
-                value={size}
-                label="Point size"
-                valueText={size + " px"}
-                onChange={(size) => change({ ...settings, size })}
-              />
-              {size} px
-            </label>
-          </>
+          <label className="scan-tint">
+            <input
+              type="checkbox"
+              checked={settings.tint}
+              onChange={(e) =>
+                change({ ...settings, tint: e.currentTarget.checked })
+              }
+            />
+            Color by scan
+          </label>
         )}
         {Array.from(sceneFormats, ([format, { LayerControls }]) =>
           LayerControls ? (

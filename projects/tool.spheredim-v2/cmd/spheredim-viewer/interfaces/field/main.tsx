@@ -9,6 +9,8 @@ import {
   useRenderer,
   type Checkpoint,
 } from "../../src";
+import { useRoute } from "../../src/workspace/routes";
+import { PointControls, pointStyle } from "../../src/panels/PointControls";
 import "./field.css";
 
 type Samples = {
@@ -49,11 +51,14 @@ function Review({ checkpoint }: { checkpoint: Checkpoint }) {
   const [visible, setVisible] = useState(true);
   const { selection, send } = useCameraSelection(checkpoint);
   const { index, connected, follow, artifact } = selection;
+  const assets = sceneAssets(checkpoint);
   const { backend, error } = useRenderer(
     mount,
-    sceneAssets(checkpoint),
+    assets,
     selection,
     visible,
+    undefined,
+    pointStyle(useRoute()),
   );
   const [samples, setSamples] = useState<Samples>();
   useEffect(() => {
@@ -76,6 +81,7 @@ function Review({ checkpoint }: { checkpoint: Checkpoint }) {
     <>
       <div className="surface" ref={mount} />
       {error && <p role="alert">{error}</p>}
+      {assets.points && <PointControls defaultSize={assets.pointSize} />}
       <div className="tools">
         <span>{backend}</span>
         <button aria-pressed={visible} onClick={() => setVisible(!visible)}>

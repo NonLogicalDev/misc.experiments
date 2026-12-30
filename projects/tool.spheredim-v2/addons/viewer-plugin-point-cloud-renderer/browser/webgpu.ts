@@ -1,4 +1,4 @@
-import type { CameraChoice, Current } from "./points";
+import type { CameraChoice, Current, PointShape } from "./points";
 
 type GpuViewer = {
   beginLook(): void;
@@ -11,6 +11,8 @@ type GpuViewer = {
     pitch: number,
     fov: number,
     showTrack: boolean,
+    pointSize: number,
+    circle: boolean,
   ): void;
   free(): void;
 };
@@ -51,6 +53,8 @@ export function setupGpu(
   let yaw = 0.6,
     pitch = 0.45,
     fov = 50,
+    pointSize = 4,
+    circle = false,
     frame = 0,
     disposed = false;
   const pointers = new Map<number, { x: number; y: number }>();
@@ -63,7 +67,16 @@ export function setupGpu(
           height = Math.max(1, Math.round(el.clientHeight * dpr));
         const { index, connected, follow } = camera.current;
         viewer.selectCamera(index, connected, follow);
-        viewer.draw(width, height, yaw, pitch, fov, track.current);
+        viewer.draw(
+          width,
+          height,
+          yaw,
+          pitch,
+          fov,
+          track.current,
+          pointSize * dpr,
+          circle,
+        );
       });
   };
   const releaseTouch = bindTouchLook(canvas, () => {
@@ -126,5 +139,13 @@ export function setupGpu(
     viewer.free();
     canvas.remove();
   };
-  return { dispose, invalidate };
+  return {
+    dispose,
+    invalidate,
+    setPoints(size: number, shape: PointShape) {
+      pointSize = size;
+      circle = shape === "circle";
+      invalidate();
+    },
+  };
 }

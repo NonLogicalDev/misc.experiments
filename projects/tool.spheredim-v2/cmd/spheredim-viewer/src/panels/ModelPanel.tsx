@@ -7,6 +7,7 @@ import {
   type CameraTable,
   type CameraSource as PoseSource,
 } from "../../plugins/scene/pointLayers";
+import { PointControls, pointStyle } from "./PointControls";
 import { PointLayers } from "./PointLayers";
 import { modelSourceKey, sceneFormats } from "./previewRegistry";
 import { FileActions } from "./FileActions";
@@ -155,9 +156,7 @@ function SceneView({
         .filter((l) => (stage && choice ? l !== active : !l.visible))
         .map((l) => l.id);
   const tint = route.get("tint") === "1";
-  const size = route.has("size")
-    ? Math.max(1, Math.min(10, Number(route.get("size")) || 3))
-    : undefined;
+  const { size, shape } = pointStyle(route);
   const dots = route.get("dots") === "1";
   const visibility = JSON.stringify(hidden);
   const findTarget = (id?: string) =>
@@ -181,12 +180,12 @@ function SceneView({
   const packageId = isPackage ? id : packagedLayer?.artifact;
   const { filter, controls } = useSceneFeatures(context.project.id,
     format === "rad" && !active && !panel.preview ? id : undefined);
-  const options = useRef<LayerSettings>({ hidden, tint, size, dots, features: filter });
-  options.current = { hidden, tint, size, dots, features: filter };
+  const options = useRef<LayerSettings>({ hidden, tint, size, shape, dots, features: filter });
+  options.current = { hidden, tint, size, shape, dots, features: filter };
   useEffect(() => {
     sync.current(options.current);
     redraw.current();
-  }, [layers, visibility, tint, size, dots, filter]);
+  }, [layers, visibility, tint, size, shape, dots, filter]);
   const checkpointId = target?.checkpoint ?? checkpoint?.id;
   const configuredCamera: string | undefined =
     config?.cameraArtifactId ??
@@ -582,6 +581,12 @@ function SceneView({
   const navigate = useRef<(index: number | null) => void>(() => {});
   const mount = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState("");
+  // A USD package can reveal point primitives as its payloads finish loading.
+  const cloud = inputs.find((layer) => layer.format === "points-ply");
+  const hasPoints = useMemo(
+    () => !!cloud || !!(packagedLayer && loaded?.scene.query("Points").length),
+    [cloud, packagedLayer, loaded, status],
+  );
   const [up, setUp] = useState<"Z" | "Y">(linkedView?.up ?? "Z");
   const upRef = useRef(up);
   upRef.current = up;
@@ -918,9 +923,7 @@ function SceneView({
               }
             });
           };
-          await world.sync(
-            active ? options.current : { hidden: [], tint: false, dots: options.current.dots, features: options.current.features },
-          );
+          await world.sync(options.current);
           if (disposed) return;
           updateVisible = () => world.update(camera);
           // Pose-only stages use the trajectory until geometry is available.
@@ -1226,9 +1229,10 @@ function SceneView({
       }}
     >
       <div className="model-canvas" ref={mount} />
-      {(active || actions || modelStatus) && (
+      {(hasPoints || active || actions || modelStatus) && (
         <div className="model-overlays">
           <div className="model-layer-actions">
+            {hasPoints && <PointControls defaultSize={cloud?.size ?? 3} />}
             {active && (
               <PointLayers
                 attempts={context.attempts}
@@ -1241,7 +1245,6 @@ function SceneView({
                   if (!settings.hidden.length) route.set("hidden", "");
                   if (settings.tint) route.set("tint", "1");
                   else route.delete("tint");
-                  if (settings.size) route.set("size", String(settings.size));
                   navigateRoute(route, true);
                 }}
               />

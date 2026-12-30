@@ -22,7 +22,7 @@ test("preserve node viewer identity while clearing stale camera and source", () 
     revision: "2",
   };
   const old = selectionRoute(
-    new URLSearchParams("tab=splats&camera=1&splat=a&panel=s&foo=x&up=Y"),
+    new URLSearchParams("tab=splats&camera=1&splat=a&panel=s&foo=x&up=Y&size=8&shape=circle"),
     node,
   );
   const next = tabRoute(old, "node-depth-0");

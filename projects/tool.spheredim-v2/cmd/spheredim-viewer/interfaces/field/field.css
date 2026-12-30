@@ -112,7 +112,7 @@ output b {
   width: calc(100% - 6px);
   height: 100%;
 }
-input {
+.profile input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -122,14 +122,14 @@ input {
   cursor: ew-resize;
   touch-action: none;
 }
-input::-webkit-slider-thumb {
+.profile input::-webkit-slider-thumb {
   appearance: none;
   height: 46px;
   width: 5px;
   background: #ffcf78;
   border-radius: 2px;
 }
-input::-moz-range-thumb {
+.profile input::-moz-range-thumb {
   height: 46px;
   width: 5px;
   background: #ffcf78;
@@ -141,7 +141,15 @@ p {
   left: 10%;
   max-width: 80%;
 }
+.point-controls {
+  position: fixed;
+  top: 55px;
+  left: 16px;
+}
 @media (max-width: 650px) {
+  .point-controls {
+    top: 100px;
+  }
   header {
     max-width: calc(100% - 32px);
   }

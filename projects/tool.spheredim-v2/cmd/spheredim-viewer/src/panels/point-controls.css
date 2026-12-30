@@ -1,0 +1,79 @@
+.point-controls {
+  position: relative;
+  z-index: 3;
+  pointer-events: auto;
+  color: #dbe6ed;
+  font-size: 12px;
+}
+.point-controls summary,
+.point-controls > div {
+  background: #101923f7;
+  border: 1px solid #41505f;
+  border-radius: 5px;
+}
+.point-controls summary,
+.point-controls label,
+.point-controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.point-controls summary {
+  padding: 5px 9px;
+}
+.point-controls summary::-webkit-details-marker {
+  display: none;
+}
+.point-controls > div {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  width: min(224px, 90vw);
+  gap: 8px;
+  padding: 9px;
+  box-shadow: 0 5px 16px #0005;
+}
+.point-controls .camera-range {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.point-controls output {
+  min-width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.point-controls [role="group"] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.point-controls button {
+  padding: 7px 5px;
+  border: 1px solid #41505f;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+}
+.point-controls button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.point-controls button:enabled:hover,
+.point-controls summary:hover {
+  background: #283443;
+}
+.point-controls[open] summary,
+.point-controls button[aria-pressed="true"] {
+  background: #43385b;
+  border-color: #aa90e6;
+  color: #efe6ff;
+}
+.scene-wrap > .point-controls {
+  position: absolute;
+  top: 44px;
+  left: 8px;
+}

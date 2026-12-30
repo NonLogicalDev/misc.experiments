@@ -1,4 +1,4 @@
-import { pointCloud, stylePoints } from "@spheredim/point-cloud-renderer";
+import { pointCloud, stylePoints, type PointShape } from "@spheredim/point-cloud-renderer";
 import { featureFilter } from "./featureFilter";
 import { chunkSize, type FeatureFilter } from "./features";
 import { gaussianDots } from "./gaussianDots";
@@ -131,7 +131,14 @@ function drawGeometry(
   }
   return obj;
 }
-export type LayerSettings = { hidden: string[]; tint: boolean; size?: number; dots?: boolean; features?: FeatureFilter };
+export type LayerSettings = {
+  hidden: string[];
+  tint: boolean;
+  size?: number;
+  shape?: PointShape;
+  dots?: boolean;
+  features?: FeatureFilter;
+};
 
 // A layer is resident only after it has been shown. Toggling layers never
 // resets the camera, re-parses geometry, or starts a second Spark renderer.
@@ -196,6 +203,7 @@ export function mountStage(
       settings.tint && layer.data.type === "Xform"
         ? (layer.data.color ?? "#ffffff")
         : undefined,
+      settings.shape,
     );
   }
   const spatial = visibleGeometry(stage, signal,

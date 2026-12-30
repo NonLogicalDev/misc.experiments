@@ -133,9 +133,6 @@
 .cloud-layers .scan-tint {
   border-top: 1px solid #41505f;
 }
-.cloud-layers .camera-range {
-  width: 98px;
-}
 .cloud-layers input {
   margin: 0;
   accent-color: #baa3fa;

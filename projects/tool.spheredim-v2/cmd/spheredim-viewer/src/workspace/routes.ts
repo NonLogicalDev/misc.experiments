@@ -87,6 +87,7 @@ export function tabRoute(current: URLSearchParams, tab: string) {
     "hidden",
     "tint",
     "size",
+    "shape",
     "panel",
     "camera",
     "pose",

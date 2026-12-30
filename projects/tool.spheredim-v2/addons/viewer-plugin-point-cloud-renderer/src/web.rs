@@ -80,6 +80,8 @@ impl Viewer {
         pitch: f32,
         vertical_fov: f32,
         track: bool,
+        point_size: f32,
+        circle: bool,
     ) -> Result<(), JsError> {
         if width == 0 || height == 0 {
             return Ok(());
@@ -108,6 +110,8 @@ impl Viewer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         // Browser zoom changes only the projection. Keep orbit distance fixed.
         self.renderer.vertical_fov = Some(vertical_fov.clamp(1., 170.));
+        self.renderer.point_size = point_size;
+        self.renderer.circle = circle;
         self.renderer.draw(
             &self.queue,
             &mut encoder,

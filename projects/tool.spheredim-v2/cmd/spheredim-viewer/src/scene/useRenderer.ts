@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import type { PointShape } from "@spheredim/point-cloud-renderer";
 import type { CameraChoice } from "./useCameraSelection";
 import { type SceneStage, worldMatrix } from "../../plugins/scene/stage";
 import { identity } from "../../plugins/scene/layers";
@@ -12,7 +13,11 @@ const emptyPly = new TextEncoder().encode(
 );
 const emptyPoses = new TextEncoder().encode('{"positions":[]}');
 
-type Renderer = { dispose(): void; invalidate(): void };
+type Renderer = {
+  dispose(): void;
+  invalidate(): void;
+  setPoints(size: number, shape: PointShape): void;
+};
 
 export function useRenderer(
   mount: RefObject<HTMLDivElement | null>,
@@ -20,6 +25,7 @@ export function useRenderer(
   choice: CameraChoice,
   showTrack: boolean,
   stage?: SceneStage,
+  { size, shape = "square" }: { size?: number; shape?: PointShape } = {},
 ) {
   const renderer = useRef<Renderer | null>(null);
   const [error, setError] = useState("");
@@ -28,6 +34,11 @@ export function useRenderer(
   const trackRef = useRef(showTrack);
   const camera = useRef(choice);
   const posesId = choice.artifact;
+  const appearance = useRef({ size: size ?? pointSize, shape });
+  useEffect(() => {
+    appearance.current = { size: size ?? pointSize, shape };
+    renderer.current?.setPoints(appearance.current.size, shape);
+  }, [size, pointSize, shape]);
   useEffect(() => {
     camera.current = choice;
     trackRef.current = showTrack;
@@ -103,6 +114,7 @@ export function useRenderer(
             bindTouchLook,
             zoomFov,
           );
+          renderer.current.setPoints(appearance.current.size, appearance.current.shape);
           setBackend("WebGPU");
           return;
         } catch (error) {
@@ -126,6 +138,7 @@ export function useRenderer(
         bindOrbitLook,
         transform,
       );
+      renderer.current.setPoints(appearance.current.size, appearance.current.shape);
       setBackend("WebGL");
     }
     start(el).catch((error) => {

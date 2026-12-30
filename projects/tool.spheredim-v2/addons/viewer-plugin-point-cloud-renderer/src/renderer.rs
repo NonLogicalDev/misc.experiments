@@ -5,32 +5,35 @@ use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 const SHADER: &str = r#"
-struct Camera { matrix: mat4x4<f32>, viewport: vec2<f32>, _pad: vec2<f32> };
+struct Camera { matrix: mat4x4<f32>, viewport: vec2<f32>, point_size: f32, circle: u32 };
 @group(0) @binding(0) var<uniform> camera: Camera;
-struct Out { @builtin(position) position: vec4<f32>, @location(0) color: vec3<f32> };
-@vertex fn point(@location(0) position: vec3<f32>, @location(1) color: vec4<f32>, @builtin(vertex_index) index: u32) -> Out {
-    var corners = array<vec2<f32>, 4>(vec2(-1.,-1.), vec2(1.,-1.), vec2(-1.,1.), vec2(1.,1.));
-    var out: Out;
+struct Out {
+    @builtin(position) position: vec4<f32>,
+    @location(0) color: vec3<f32>,
+    @location(1) radial: vec2<f32>,
+};
+fn sprite(position: vec3<f32>, color: vec3<f32>, index: u32, size: f32, circle: bool) -> Out {
+    let corners = array<vec2<f32>, 4>(vec2(-1.,-1.), vec2(1.,-1.), vec2(-1.,1.), vec2(1.,1.));
     let clip = camera.matrix * vec4(position, 1.);
-    out.position = clip + vec4(corners[index] * (4.0 / camera.viewport) * clip.w, 0., 0.);
-    out.color = color.rgb;
-    return out;
+    let offset = corners[index] * (size / camera.viewport) * clip.w;
+    return Out(clip + vec4(offset, 0., 0.), color, select(vec2(0.), corners[index], circle));
+}
+@vertex fn point(@location(0) position: vec3<f32>, @location(1) color: vec4<f32>, @builtin(vertex_index) index: u32) -> Out {
+    return sprite(position, color.rgb, index, camera.point_size, camera.circle != 0u);
+}
+@vertex fn pose(@location(0) position: vec3<f32>, @location(1) color: vec4<f32>, @builtin(vertex_index) index: u32) -> Out {
+    return sprite(position, color.rgb, index, 4., false);
 }
 @vertex fn line(@location(0) position: vec3<f32>, @location(1) color: vec4<f32>) -> Out {
-    var out: Out;
-    out.position = camera.matrix * vec4(position, 1.);
-    out.color = color.rgb;
-    return out;
+    return Out(camera.matrix * vec4(position, 1.), color.rgb, vec2(0.));
 }
 @vertex fn marker(@location(0) position: vec3<f32>, @builtin(vertex_index) index: u32) -> Out {
-    var corners = array<vec2<f32>, 4>(vec2(-1.,-1.), vec2(1.,-1.), vec2(-1.,1.), vec2(1.,1.));
-    var out: Out;
-    let clip = camera.matrix * vec4(position, 1.);
-    out.position = clip + vec4(corners[index] * (10.0 / camera.viewport) * clip.w, 0., 0.);
-    out.color = vec3(1.,0.76,0.28);
-    return out;
+    return sprite(position, vec3(1.,0.76,0.28), index, 10., false);
 }
-@fragment fn fragment(input: Out) -> @location(0) vec4<f32> { return vec4(input.color, 1.); }
+@fragment fn fragment(input: Out) -> @location(0) vec4<f32> {
+    if dot(input.radial, input.radial) > 1. { discard; }
+    return vec4(input.color, 1.);
+}
 "#;
 
 #[repr(C)]
@@ -38,7 +41,8 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) color: vec3<f3
 struct CameraUniform {
     matrix: [[f32; 4]; 4],
     viewport: [f32; 2],
-    padding: [f32; 2],
+    point_size: f32,
+    circle: u32,
 }
 
 /// Resident point cloud and trajectory renderer shared by native and web hosts.
@@ -57,6 +61,9 @@ pub struct Renderer {
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     point_pipeline: wgpu::RenderPipeline,
+    pose_pipeline: wgpu::RenderPipeline,
+    pub(crate) point_size: f32,
+    pub(crate) circle: bool,
     track_pipeline: wgpu::RenderPipeline,
     pub(crate) center: Vec3,
     pub(crate) vertical_fov: Option<f32>,
@@ -120,6 +127,7 @@ impl Renderer {
         const ATTRIBUTES: [wgpu::VertexAttribute; 2] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
         let pipeline = |label, entry, topology, step_mode| {
+            let depth_test = matches!(entry, "point" | "pose");
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -139,12 +147,12 @@ impl Renderer {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth24Plus,
-                    depth_write_enabled: Some(entry == "point"),
+                    depth_write_enabled: Some(depth_test),
                     // Always display the trajectory over scene geometry.
-                    depth_compare: Some(if entry != "point" {
-                        wgpu::CompareFunction::Always
-                    } else {
+                    depth_compare: Some(if depth_test {
                         wgpu::CompareFunction::Less
+                    } else {
+                        wgpu::CompareFunction::Always
                     }),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -200,6 +208,14 @@ impl Renderer {
             camera_buffer,
             camera_bind_group,
             point_pipeline,
+            pose_pipeline: pipeline(
+                "camera positions",
+                "pose",
+                wgpu::PrimitiveTopology::TriangleStrip,
+                wgpu::VertexStepMode::Instance,
+            ),
+            point_size: 4.,
+            circle: false,
             track_pipeline,
             center: scene.center,
             vertical_fov: None,
@@ -266,7 +282,8 @@ impl Renderer {
         let uniform = CameraUniform {
             matrix: (projection * view).to_cols_array_2d(),
             viewport: [width as f32, height as f32],
-            padding: [0.0; 2],
+            point_size: self.point_size,
+            circle: u32::from(self.circle),
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
         if !matches!(&self.depth, Some((w,h,_)) if (*w,*h)==(width,height)) {
@@ -321,6 +338,7 @@ impl Renderer {
         pass.draw(0..4, 0..self.point_count);
         if show_track && self.track_count > 0 {
             pass.set_vertex_buffer(0, self.track_buffer.slice(..));
+            pass.set_pipeline(&self.pose_pipeline);
             pass.draw(0..4, 0..self.track_count);
             if let Some(index) = self.selected {
                 let id = index as u32;

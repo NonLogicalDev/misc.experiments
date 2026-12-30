@@ -1,4 +1,4 @@
-import { pointCloud, type CameraChoice, type Current } from "./points";
+import { pointCloud, setPointAppearance, type PointShape, type CameraChoice, type Current } from "./points";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
@@ -124,6 +124,10 @@ export function setupWebGL(
   resize();
   return {
     invalidate,
+    setPoints(size: number, shape: PointShape) {
+      setPointAppearance(points.material, size, shape);
+      invalidate();
+    },
     dispose() {
       disposed = true;
       cancelAnimationFrame(frame);

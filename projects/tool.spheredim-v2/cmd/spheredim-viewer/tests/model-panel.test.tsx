@@ -37,6 +37,8 @@ test("point-cloud layers stay available during loading and the layout export fol
     <ModelPanel context={context} panel={panel} />,
   );
   expect(html).toContain("Layers");
+  expect(html).toContain("Point shape");
+  expect(html).toContain("Point size");
   for (const { id } of layers) expect(html).toContain(id);
   expect(html).toContain("Loading 3 point clouds");
   expect(html.match(/role="status"/g)).toHaveLength(1);
@@ -110,4 +112,26 @@ test("uses selected checkpoint output and gives useful empty states", () => {
       />,
     ),
   ).toContain("supported format");
+});
+
+test("a single point cloud offers size and shape without requiring a layer list", () => {
+  const checkpoint = { id: "c", outputs: { cloud: "scan" } };
+  const context: PanelContext = {
+    project: { id: "p", checkpoints: [checkpoint] },
+    attempts: [],
+    selection: { kind: "checkpoint", id: "c" },
+    selectedCheckpoint: checkpoint,
+    checkpointList: null,
+    inspector: null,
+    renderGraph: () => null,
+  };
+  const render = (format: string) => renderToStaticMarkup(
+    <ModelPanel context={context} panel={{ component: { typedConfig: { port: "cloud", format } } }} />,
+  );
+  const cloud = render("points-ply");
+  expect(cloud).toContain("Point size");
+  expect(cloud).toContain("Square");
+  expect(cloud).toContain("Circle");
+  expect(render("mesh-ply")).not.toContain("Point shape");
+  expect(render("gaussian-ply")).not.toContain("Point shape");
 });

@@ -4,6 +4,8 @@ import { CameraControls } from "./CameraPicker";
 import { useCameraSelection } from "./useCameraSelection";
 import { useRenderer } from "./useRenderer";
 import { sceneAssets } from "./assets";
+import { useRoute } from "../workspace/routes";
+import { PointControls, pointStyle } from "../panels/PointControls";
 import "./scene.css";
 
 export default function Scene({
@@ -17,12 +19,14 @@ export default function Scene({
   const [showTrack, setShowTrack] = useState(true);
   const controls = useCameraSelection(checkpoint);
   const choice = controls.selection;
+  const assets = sceneAssets(checkpoint);
   const { backend, error, fov } = useRenderer(
     mount,
-    sceneAssets(checkpoint),
+    assets,
     choice,
     showTrack,
     controls.stage,
+    pointStyle(useRoute()),
   );
   return (
     <div className="scene-wrap">
@@ -39,6 +43,7 @@ export default function Scene({
           {choice.connected ? "Track" : "Cameras"}
         </label>
       </div>
+      {assets.points && <PointControls defaultSize={assets.pointSize} />}
       {!externalControls && <CameraControls {...controls} />}
       {error && <div className="scene-error">{error}</div>}
     </div>
