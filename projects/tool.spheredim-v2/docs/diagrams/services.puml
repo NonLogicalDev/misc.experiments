@@ -1,0 +1,55 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontColor #142942
+skinparam ArrowColor #375574
+skinparam ArrowFontColor #183450
+skinparam ArrowFontSize 13
+skinparam componentStyle uml2
+skinparam componentBorderColor #36658C
+skinparam componentBackgroundColor #E8F2FC
+skinparam packageStyle rectangle
+skinparam packageBorderColor #95A7BA
+skinparam packageFontColor #405975
+skinparam nodesep 55
+skinparam ranksep 35
+title SphereDim   /   Components in server mode
+
+package "Viewer" {
+  [Browser\nGraph, Activity, USD plugin] as web
+  [spheredim-viewer --server URL\nUI host and reverse proxy] as viewer
+  web -right-> viewer : HTTP\nUI and API
+}
+
+package "Project API host" {
+  component "spheredim serve" as api {
+    [ProjectService\nAsset and log routes] as projects
+    [ArtifactRegistry\nResource routes] as registry
+    projects -[hidden]right- registry
+  }
+  [spheredim-artifact-server\nConfigured routes] as proxy #D9F3ED
+  [artifact-files\nFileService] as files #D9F3ED
+  [artifact-usd\nUsdService] as usd #D9F3ED
+  registry -down-> proxy : HTTP\nloopback
+  proxy .up.> registry : Register\nProtobuf
+  proxy --> files : HTTP over\nUnix socket
+  proxy --> usd : HTTP over\nUnix socket
+
+  package "Project" {
+    database "project.sqlite\nProtobuf manifest" as db #FFF2D7
+    folder "assets/ and attempts/\nInputs, outputs, logs" as data #FFF2D7
+  }
+  projects --> db : read
+  projects --> data : read
+  [spheredim CLI\nrun · compose] as cli #EDE9FC
+  cli -up-> db : publish checkpoints
+  [worker.Run\nin process] as worker #EDE9FC
+  cli -left-> worker : run only
+  worker -up-> data : inputs and outputs
+}
+viewer --> api : Connect · ProtoJSON\nGET / HEAD · Range
+folder "Provider storage\nFiles, directories, USDZ" as storage #FFF2D7
+files --> storage : read
+usd --> storage : read
+@enduml

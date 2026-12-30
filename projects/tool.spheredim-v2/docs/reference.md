@@ -184,6 +184,8 @@ Open the new checkpoint from history to replay that selection. Opening the viewe
 
 ## Execution and serving
 
+See the [UML component and sequence diagrams](diagrams/README.md) for service boundaries, checkpoint writes and on-demand reads.
+
 Run trusted commands only. The native worker inherits its host's permissions. Each attempt has `inputs/`, `scratch/`, `outputs/` and `run.log`. Published files stay in `outputs/`. Copy the complete project when moving it. The separate `spheredim-worker` accepts one resolved job over stdin. The local CLI runs the same worker code directly. Dispatch across machines and environment provisioning are still external.
 
 For development, `go run build.go web` builds the browser interface in `cmd/spheredim-viewer/dist`. From the v2 root, run `go run ./cmd/spheredim-viewer PROJECT` to serve that directory. Run the full build again to embed interface changes in the standalone launcher. Only `spheredim-viewer` accepts `--web` and `--viewer`. Both options work with a local project or `--server URL`.

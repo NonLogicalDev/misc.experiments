@@ -1,0 +1,72 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontColor #142942
+skinparam sequence {
+  ArrowColor #375574
+  ArrowFontColor #183450
+  ArrowFontSize 13
+  LifeLineBorderColor #97A9BE
+  ParticipantBorderColor #36658C
+  ParticipantBackgroundColor #E8F2FC
+  DividerBackgroundColor #E8F2FC
+  DividerBorderColor #94B2C9
+  GroupBorderColor #8299B1
+  MessageAlign center
+}
+skinparam SequenceMessageAlign center
+skinparam NoteBackgroundColor #F4F7FB
+skinparam NoteBorderColor #BACAD8
+title SphereDim   /   Open the review checkpoint
+
+participant "Browser\nUSD plugin" as ui
+participant "spheredim-viewer\n--server URL" as view
+participant "spheredim serve\nProject API" as api
+database "project.sqlite" as db #FFF2D7
+collections "Project files" as files #FFF2D7
+
+== Load saved bindings ==
+ui -> view : ProjectService.GetProject
+view -> api : Connect · ProtoJSON
+api -> db : Read manifest
+db --> api : Project snapshot
+api --> view : GetProjectOut
+view --> ui : Graph revisions, artifacts and checkpoints
+ui -> ui : Bind review@1/compare to saved IDs
+
+== Read the scene layout ==
+ui -> view : GET /api/assets/scene
+view -> api : Forward project request
+api -> db : Locate scene
+api -> files : Read scene.usda
+files --> api : USDA
+api --> view : Layout
+view --> ui : Layout
+ui -> ui : Resolve layer ports and visibility
+
+== Initial view ==
+loop Each required artifact · poses and color
+  ui -> view : GET /api/assets/{id}
+  view -> api : Forward request
+  api -> db : Locate artifact
+  api -> files : Open artifact
+  files --> api : File bytes
+  api --> view : Stream bytes
+  view --> ui : Camera track or splat
+end
+note over ui, api
+  The height splat, point cloud and survey layer are still hidden.
+end note
+
+== Show the checkpoint point cloud ==
+ui -> view : GET /api/assets/points
+view -> api : Forward request
+api -> db : Locate points
+api -> files : Read points.ply
+files --> api : PLY
+api --> view : Stream bytes
+view --> ui : PLY
+ui -> ui : Draw points at the same camera pose
+@enduml

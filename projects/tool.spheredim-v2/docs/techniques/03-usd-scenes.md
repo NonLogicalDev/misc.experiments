@@ -2,9 +2,7 @@
 
 A stage describes where each result sits and which camera table belongs to it. SphereDim binds the stage's named ports to project artifacts. Two runs can reuse the same layout with different inputs.
 
-![SphereDim architecture. Workers produce camera poses, point clouds and Gaussian splats. The project API tracks the graph and checkpoints. The viewer uses a USD layout to assemble the scene.](../images/spheredim-architecture.png)
-
-The viewer can read project files directly through the project API. For data that lives elsewhere, a pipeline can [run an artifact server](../reference.md#expose-resources-from-a-pipeline). The Files and OpenUSD addons shown here let the viewer read files and inspect scene objects through the same server.
+See the [service diagram](../diagrams/README.md#service-boundaries) for the project API, artifact server and viewer.
 
 Build the viewer with `go run build.go build --plugins=usd`. The USD plugin can open a USDA file with meshes and point clouds directly. To compare those objects with Gaussian splats or use a recorded camera track, bind the other artifacts to named ports in a USDA layout. The layout keeps the original assets separate.
 
@@ -14,7 +12,7 @@ Choose **Source** to see one result. Open **Layers** to show others at the same 
 
 Use the [composition example](../../examples/composition) to save a viewer with a camera track from one checkpoint, a point cloud from another and two splats from a third. The small layout names the layers and their input ports. The [checkpoint](../reference.md#save-a-viewer-as-a-checkpoint) binds those ports to specific artifacts. A layer can also name a resource served by a pipeline.
 
-![SphereDim data flows. Saving a viewer records the graph revision and artifact IDs without copying media. Opening the scene loads the layout and fetches the visible layers on demand.](../images/spheredim-data-flows.png)
+The [viewer sequence diagram](../diagrams/README.md#open-a-checkpoint-and-show-a-layer) traces the requests from opening a checkpoint to enabling a hidden layer.
 
 For example, open the scene with one splat visible. The viewer can show it along the camera track while the point cloud and second splat stay in storage. Turn on the point cloud to fetch it and compare the two reconstructions from the same viewpoint.
 

@@ -1,0 +1,59 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontColor #142942
+skinparam sequence {
+  ArrowColor #375574
+  ArrowFontColor #183450
+  ArrowFontSize 13
+  LifeLineBorderColor #97A9BE
+  ParticipantBorderColor #36658C
+  ParticipantBackgroundColor #E8F2FC
+  DividerBackgroundColor #E8F2FC
+  DividerBorderColor #94B2C9
+  GroupBorderColor #8299B1
+  MessageAlign center
+}
+skinparam SequenceMessageAlign center
+skinparam NoteBackgroundColor #F4F7FB
+skinparam NoteBorderColor #BACAD8
+title SphereDim   /   Execute a node or compose a viewer
+
+participant "spheredim CLI\ninternal/engine" as cli #EDE9FC
+participant "worker.Run\nin process" as worker #EDE9FC
+participant "Pipeline\ncommand" as cmd #EDE9FC
+collections "Project files\nassets/ · attempts/" as fs #FFF2D7
+database "project.sqlite" as db #FFF2D7
+
+== run  /  Produce new artifacts ==
+cli -> db : Read graph revision and resolve inputs
+cli -> fs : Create attempt and save running receipt
+cli -> worker : Run(job, attempt directory)
+worker -> fs : Prepare inputs and working directories
+worker -> cmd : Start command
+cmd -> fs : Write declared outputs
+cmd --> worker : Exit status
+worker --> cli : Exit code or error
+alt Command and validation succeed
+  cli -> fs : Check declared outputs
+  cli -> db : Publish artifacts and checkpoint together
+  cli -> fs : Save completed receipt with checkpoint ID
+else Run fails or is canceled
+  cli -> fs : Save failed or canceled receipt
+end
+
+== compose  /  Reuse existing artifacts ==
+cli -> db : Read manifest for review@1/compare
+db --> cli : ViewerNode, dependencies and parent checkpoints
+cli -> cli : Resolve input ports and check availability
+note over worker, db
+  Camera path → poses     ·     Point cloud → points     ·     Gaussian splats → color, height
+  The scene port refers directly to the USDA layout artifact.
+end note
+cli -> db : Commit review with graph revision, node ID, three parents and five bindings
+note over cli, db
+  Compose reads and writes metadata only. It starts no worker and copies no files.
+end note
+@enduml
