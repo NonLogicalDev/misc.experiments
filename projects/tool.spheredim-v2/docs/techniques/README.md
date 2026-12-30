@@ -13,6 +13,7 @@ Start from the failure you can reproduce. Save the artifact and camera before ch
 | Sparse points or a replacement that stands out | [Recover and blend a physical surface](07-surface-reconstruction.md) |
 | Missing views, flat lighting or reflections that appear painted on | [Render training views in Blender Cycles](08-cycles-training-views.md) |
 | A repair needs to be inspected separately from its surroundings | [Show or hide scene features](09-scene-features.md) |
+| Dual-lens video from an Insta360 X5 | [Reconstruct a scene from Insta360 X5 video](10-insta360-x5.md) |
 
 ## Research by question
 

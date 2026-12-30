@@ -1,4 +1,6 @@
-# Rebuild the X5 walk
+# Insta360 X5
+
+See [Reconstruct a scene from Insta360 X5 video](../../docs/techniques/10-insta360-x5.md) for the camera model, calibration checks and results from the walk.
 
 This adapter repeats the eight-pass experiment on the original recording. It reuses the saved camera solve, lens calibration, operator masks and sparse landmarks. FFmpeg decodes both physical lenses at 516 selected positions. Each lens keeps its own optical center and 4096 × 2048 spherical image. Pixels outside that lens’s mask stay black. There is no stitched panorama or synthetic camera.
 
@@ -32,10 +34,10 @@ The adapter moves the final model to `outputs/splat.ply` and the first evaluatio
 The angle between the lenses and the direction from one lens center to the other describe different parts of the rig. A solve can recover opposite viewing directions while placing one center too far to the side. The following experiment takes the center direction from a fixed rig calibration. It preserves the solved separation in scene units, the relative rotation, and the image split. Use a calibration expressed in the same camera coordinates as the spherical images.
 
 ```sh
-uv run --script adapters/walk/refit_rig.py \
+uv run --script adapters/insta-360/refit_rig.py \
   "$RIG/sparse/0/images.txt" "$FIXED_RIG_JSON" .local/refit \
   --patches "$REFERENCE/walk4k/patches"
-uv run --script adapters/walk/track.py .local/refit/images.txt .local/refit/track.json \
+uv run --script adapters/insta-360/track.py .local/refit/images.txt .local/refit/track.json \
   --timestamps "$REFERENCE/walk4k/poses.json"
 ```
 
@@ -44,7 +46,7 @@ Omit `--patches` to change the baseline alone. With patches, the script adjusts 
 Add `--poses .local/refit/images.txt` to the rebuild command. Add `--reuse-images` when the original images are still in the rig folder. The adapter verifies image and mask hashes before reusing them. Preserve the earlier fit and use a separate attempt. For the graph, bind the new pose file to `poses` and the comparison report to `comparison`. Point a separate viewer at the new track and preview checkpoint.
 
 ```sh
-uv run --script adapters/walk/compare_fits.py "$ORIGINAL_ATTEMPT" "$REFIT_ATTEMPT"
+uv run --script adapters/insta-360/compare_fits.py "$ORIGINAL_ATTEMPT" "$REFIT_ATTEMPT"
 ```
 
 This checks that both fits used identical evaluation photographs and masks. It compares squared RGB error and edge agreement within two pixels. The scores exclude the mask border and weight pixels by spherical area.
@@ -56,7 +58,7 @@ The Operations graph shows which observations produced the latest published prev
 Run from the SphereDim v2 directory. Set `PROJECT` to the initialized walk project. Its workspace must already reference the matching camera track in a ModelPanel. Set `REFERENCE` to the original experiment folder with the full solve and `walk4k/` reports.
 
 ```sh
-uv run --offline --script adapters/walk/operations.py \
+uv run --offline --script adapters/insta-360/operations.py \
   --cli .local/bin/spheredim --project "$PROJECT" \
   --reference "$REFERENCE" --out .local/walk-operations.proto.json
 .local/bin/spheredim add-graph "$PROJECT" .local/walk-operations.proto.json
@@ -70,7 +72,7 @@ Set `CAMERA_ID` to the track artifact ID used by the viewer. The rig folder must
 
 ```sh
 TRACK=$(.local/bin/spheredim locate "$PROJECT" "$CAMERA_ID")
-uv run --offline --script adapters/walk/references.py \
+uv run --offline --script adapters/insta-360/references.py \
   "$TRACK" "$RIG" "$REFERENCE/walk4k/manifest.json" \
   "$PROJECT/references/$CAMERA_ID"
 ```

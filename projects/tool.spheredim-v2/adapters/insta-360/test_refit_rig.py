@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "scipy"]
 # ///
-"""Run with uv run --script adapters/walk/test_refit_rig.py."""
+"""Run with uv run --script adapters/insta-360/test_refit_rig.py."""
 import json
 from pathlib import Path
 import subprocess

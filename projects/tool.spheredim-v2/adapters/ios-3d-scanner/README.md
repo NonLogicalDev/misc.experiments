@@ -1,9 +1,9 @@
-# iOS RGB-D adapter
+# 3D Scanner App for iOS
 
 Build a metric scene from a 3D Scanner App ZIP. Supply a fresh output directory. The script reads frame metadata, depth, confidence and original JPEGs directly from the archive. It ignores all exported models.
 
 ```sh
-uv run --script adapters/ios/prepare.py inputs/scan.zip outputs
+uv run --script adapters/ios-3d-scanner/prepare.py inputs/scan.zip outputs
 ```
 
 Add `--limit 36` to try the first 36 depth frames. By default, the full run uses every depth frame. Only frames with an original JPEG contribute color or become training cameras.
@@ -25,8 +25,8 @@ The depth check projects high-confidence samples into the next frame for camera 
 The project recipe runs `refine.py` before fusion. It matches corners in nearby pictures and revisits, then adjusts the camera poses together using depth and the original ARKit trajectory. It reserves a fifth of the source corners to check the correction. Depth-only frames get interpolated corrections. The scan digest prevents applying the result to a different archive.
 
 ```sh
-uv run --script adapters/ios/refine.py inputs/scan.zip corrections.json
-uv run --script adapters/ios/prepare.py inputs/scan.zip outputs --refinement corrections.json
+uv run --script adapters/ios-3d-scanner/refine.py inputs/scan.zip corrections.json
+uv run --script adapters/ios-3d-scanner/prepare.py inputs/scan.zip outputs --refinement corrections.json
 ```
 
 To keep the original ARKit poses, use the standalone command at the top. The default training recipe runs 6,000 steps. Add `--detail` to the training command for a 12,000-step fit and `--quality` to the paging command to retain more detail.
@@ -40,7 +40,7 @@ The optional `surface` node chooses a sharp photograph for each patch using dept
 Use `--solution` to replace the recorded camera poses with an absolute photo reconstruction. The adapter still reads intrinsics, timestamps, confidence, depth and photographs from the ZIP. Use `--refinement` only for corrections relative to the recorded poses.
 
 ```sh
-uv run --script adapters/ios/prepare.py inputs/scan.zip outputs --solution inputs/solution.json
+uv run --script adapters/ios-3d-scanner/prepare.py inputs/scan.zip outputs --solution inputs/solution.json
 ```
 
 The solution is a JSON object with `digest` (the lowercase SHA-256 hex digest of the ZIP) and `frames` (one record per solved photo). Each record contains the numeric archive frame `index`, a row-major 3 × 4 `cameraToWorld` matrix and an optional `component` identifier. The first three columns describe the camera’s right, down and forward axes in a Z-up world. The final column gives the camera center in meters. Register all components to the same coordinate system before fusion.
@@ -54,7 +54,7 @@ Large scenes use overlapping tiles for surface extraction. Adjacent tiles share 
 The synthetic scan contains a plane 1.25 m away, one depth-only frame and a strip of low-confidence pixels. The test checks scale, triangle orientation, color, camera coordinates, training images and seed parity. Additional tests check recovery of a known camera offset and exposure correction with outliers and missing color measurements. The independent pose tests cover missing photos, gaps between components, camera interpolation and seams between mesh tiles.
 
 ```sh
-cd adapters/ios
+cd adapters/ios-3d-scanner
 uv run --isolated --python 3.12 --with numpy --with opencv-python-headless --with numba --with scipy --with scikit-image python -B -m unittest test_prepare test_solution
 ```
 
@@ -63,7 +63,7 @@ uv run --isolated --python 3.12 --with numpy --with opencv-python-headless --wit
 Generate an Operations graph from a local iOS project after fusion, training and paging have completed. The script reads the saved receipts and registers two small PNG plots with `add-asset`. It leaves the graph in a separate file for review.
 
 ```sh
-uv run --script adapters/ios/operations.py \
+uv run --script adapters/ios-3d-scanner/operations.py \
   --cli ./bin/spheredim --project ios --out ios-operations.proto.json
 ```
 

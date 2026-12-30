@@ -4,21 +4,33 @@ SphereDim is a photogrammetry workbench for flexible, agent-aided or agent-drive
 
 The workbench enables you to collaborate effectively with AI agents over hundreds of iterations, giving them the freedom to build out whatever pipeline your project needs. This combination of flexibility and structured iteration opens the door to extremely tricky 3D reconstructions that would be infeasible to create or clean up by hand.
 
+![The Gaussian splat viewer shows a stand of trees. The Radar panel lists nearby camera poses from the walk.](docs/images/insta360-walk.png)
+
+*An [Insta360 X5 walk](docs/techniques/10-insta360-x5.md) reconstructed with 3D Gaussian Splatting. Move through the scene and use Radar to find the recorded views closest to yours.*
+
 ## How it works
 
-Photogrammetry uses overlapping photographs to reconstruct a scene in 3D. A typical pipeline matches features across images, estimates the position and orientation of each camera and uses those estimates to work out where the features are in 3D.
+You can think of SphereDim as a harness for agent-driven photogrammetry pipelines. You’re not limited to a set of canned pipelines. The project graph gives your agent a canvas to fill in based on the current state of the art and what works for your data.
 
-In SphereDim you can decide how much of that pipeline you want to put together yourself. You can ask an agent to help with a single step or have it choose the tools, write the code, run experiments and evaluate the reconstruction.
+Plug in an existing open source project, bring your own pipeline or mix and match parts of both. Let the agent take over the boring work of connecting everything together and working through the tedious cleanup.
 
-You bring your own AI agent. It uses the same project files and command-line tools you do.
+Photogrammetry uses overlapping photographs to reconstruct a scene in 3D. A typical pipeline matches features across photographs, estimates the camera position and orientation for each shot and works out where those features are in 3D. You might already have a tool you like for matching features and want to try three different ways of estimating camera positions.
 
-- **Build the pipeline.** Each step can run a program written in any language. You specify what files it needs, what command to run and which outputs to keep. Connecting the outputs of one step to the inputs of another gives you a graph you can explore in the browser.
-- **Inspect the reconstruction.** You can follow the work as it runs, compare a 3D view with the original photograph and send the agent a link to exactly what you’re looking at. The agent can also [build a custom viewer](docs/reference.md#add-a-viewer) when you need to see something the built-in viewers don’t show.
-- **Iterate.** Each successful run creates a **checkpoint** linking its outputs to its inputs. You can try several approaches using the same inputs, compare them and [mark the versions worth keeping](docs/reference.md#classify-checkpoints-and-artifacts). As you find problems, the agent can add checks to the pipeline and rerun them on later versions.
+SphereDim records each operation and each iteration in the graph. In this example, all three approaches can reuse the same feature matches. You can follow the experiments in the browser and compare the camera positions they produce.
+
+- Each operation can run a program written in any language. You or your agent specify the command, the files it needs and the outputs to keep.
+- Those files are **artifacts**. They can be anything from a set of camera positions to a 3D model or a report. You can use the built-in viewers or have the agent [create a viewer tailored to an artifact](docs/reference.md#add-a-viewer).
+- Each successful run creates a **checkpoint** linking its outputs to its inputs. You can [mark the versions worth keeping](docs/reference.md#classify-checkpoints-and-artifacts) and test new approaches against them.
+
+You bring your own AI agent. It uses the same project files and command-line tools you do. You can give it a link to the exact view you’re looking at, ask it to work on one step or let it drive the whole reconstruction.
+
+![SphereDim’s graph connects two reconstructions of the walk to a step that compares them from matching camera positions.](docs/images/insta360-graph.png)
+
+*Did adjusting the camera poses help? This graph compares the two reconstructions of the walk from the same viewpoints, including positions off the recorded path.*
 
 ## Try it without a scan or an agent
 
-The [walk example](examples/walk) contains a **point cloud**, a set of colored points in 3D. The points form a knot, and a virtual camera follows a path around it. You'll open the scene, then add a measurement to the project.
+The [synthetic example](examples/walk) contains a **point cloud**, a set of colored points in 3D. The points form a knot, and a virtual camera follows a path around it. You'll open the scene, then add a measurement to the project.
 
 ### Build the command-line tools and browser viewer
 
@@ -61,10 +73,10 @@ The **graph** shows how the steps connect. In this example, a line connects the 
 
 ## Reconstruct your own scan
 
-After building SphereDim, choose a [reconstruction recipe](adapters) that matches your recording. Each lists the additional software and data it needs.
+The [reconstruction recipes](adapters) are starting points for two types of recordings. Each lists the additional software and data it needs.
 
-- The [iOS recipe](adapters/ios) takes a 3D Scanner App backup ZIP with original photos, depth maps and camera poses. A depth map records distances from the camera. A camera pose records its position and orientation. You can combine the depth maps into a triangle mesh, a surface made of connected triangles. You can also use 3D Gaussian Splatting to render new views from the photos.
-- The [Insta360 X5 recipe](adapters/walk) takes a dual-stream recording and an existing calibration and camera trajectory for that recording. It assumes you have already estimated how the camera moved.
+- The [3D Scanner App recipe for iOS](adapters/ios-3d-scanner) takes a 3D Scanner App backup ZIP with original photos, depth maps and camera poses. A depth map records distances from the camera. A camera pose records its position and orientation. You can combine the depth maps into a triangle mesh, a surface made of connected triangles. You can also use 3D Gaussian Splatting to render new views from the photos.
+- The [Insta360 X5 recipe](adapters/insta-360) takes a dual-stream recording and an existing calibration and camera trajectory for that recording. It assumes you have already estimated how the camera moved.
 
 If you have only a folder of photos, neither recipe can reconstruct it directly. You can [define a project](docs/reference.md#extend-the-project) that runs your own photogrammetry tools.
 
