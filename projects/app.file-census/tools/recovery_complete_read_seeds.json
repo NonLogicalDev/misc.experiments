@@ -1,0 +1,121 @@
+{
+  "source_log": "rollout-2026-05-29T20-01-18-019e76d4-3180-7473-b7b1-366ac8014fbd.jsonl",
+  "seeds": [
+    {
+      "id": "react-app-2026-06-13",
+      "path": "ui/src/App.jsx",
+      "timestamp": "2026-06-13T00:28:12.120Z",
+      "bytes": 48974,
+      "lines": 1197,
+      "sha256": "08e3700cb93055105b74c5ffcdf66466a350e99e86ed04e52a6641d95e27cb15",
+      "segments": [
+        { "call_id": "call_on5rvAvH4bVDLojoGUaeQQbS", "command": "sed -n '1,340p' ui/src/App.jsx", "request_line": 10963, "output_line": 10969 },
+        { "call_id": "call_m9CGuQgn6XedKrHrtybXElMa", "command": "sed -n '340,760p' ui/src/App.jsx", "request_line": 10964, "output_line": 10970 },
+        { "call_id": "call_v47CqfZWMr4tPcXLVcXf5OXN", "command": "sed -n '760,1260p' ui/src/App.jsx", "request_line": 10977, "output_line": 10981 }
+      ]
+    },
+    {
+      "id": "react-app-2026-06-14-2331",
+      "path": "ui/src/App.jsx",
+      "timestamp": "2026-06-14T23:31:52.680Z",
+      "bytes": 69800,
+      "lines": 1737,
+      "sha256": "2b15df6cfc1d9c16df27e375450293e20b5eed4ba09dc7a3c94131f8bd0395db",
+      "segments": [
+        { "call_id": "call_tGDKqtwEfHRmr34S1mMKoNtT", "command": "sed -n '1,260p' ui/src/App.jsx", "request_line": 33269, "output_line": 33273 },
+        { "call_id": "call_BOhWGTu1wFtURZMNgOSn1iFF", "command": "sed -n '220,520p' ui/src/App.jsx", "request_line": 33298, "output_line": 33299 },
+        { "call_id": "call_Dq2EmgLehhlZMWIuWjhVCBk1", "command": "sed -n '520,1040p' ui/src/App.jsx", "request_line": 33303, "output_line": 33304 },
+        { "call_id": "call_Y1IuJJoxWzaX8YlilJdnSWGr", "command": "sed -n '1040,1400p' ui/src/App.jsx", "request_line": 33306, "output_line": 33307 },
+        { "call_id": "call_hXm1QNen2sUDOZJkMxqybdZE", "command": "sed -n '1400,1780p' ui/src/App.jsx", "request_line": 33412, "output_line": 33413 }
+      ]
+    },
+    {
+      "id": "backend-db-2026-06-13",
+      "path": "src/backend/src/db.rs",
+      "timestamp": "2026-06-13T00:28:01.877Z",
+      "bytes": 57557,
+      "lines": 1694,
+      "sha256": "6ba821b7ccde75221dc9cc98df02e68ced426512a4ba14e38f4895a0358f94b6",
+      "segments": [
+        { "call_id": "call_LHKlO7yKSg5ohGCHYP8hySm1", "command": "sed -n '1,360p' src/backend/src/db.rs", "request_line": 10945, "output_line": 10951 },
+        { "call_id": "call_9X4pfbZuuxzMdECMlLBwCkpQ", "command": "sed -n '360,820p' src/backend/src/db.rs", "request_line": 10946, "output_line": 10952 },
+        { "call_id": "call_8yW5SypcRKB6NEGbjyowWIK9", "command": "sed -n '820,1320p' src/backend/src/db.rs", "request_line": 10961, "output_line": 10967 },
+        { "call_id": "call_0hvQ3RpKR1JBBKbHX2xwf1Mh", "command": "sed -n '1320,1740p' src/backend/src/db.rs", "request_line": 10962, "output_line": 10968 }
+      ]
+    },
+    {
+      "id": "backend-scanner-2026-06-13",
+      "path": "src/backend/src/scanner.rs",
+      "timestamp": "2026-06-13T00:27:48.999Z",
+      "bytes": 24901,
+      "lines": 765,
+      "sha256": "ec94329ec2613b198ed31792960e471af36c05c1ca2fb6113582ca8fc701d9fe",
+      "segments": [
+        { "call_id": "call_14vYumcEjPWuFjgiZb1chRSr", "command": "sed -n '1,360p' src/backend/src/scanner.rs", "request_line": 10947, "output_line": 10953 },
+        { "call_id": "call_azgmUHG8gWnqN8dQi4stQnJt", "command": "sed -n '360,820p' src/backend/src/scanner.rs", "request_line": 10948, "output_line": 10954 }
+      ]
+    },
+    {
+      "id": "backend-scanner-2026-06-13-0141",
+      "path": "src/backend/src/scanner.rs",
+      "timestamp": "2026-06-13T01:41:44.267Z",
+      "bytes": 44905,
+      "lines": 1385,
+      "sha256": "c4f329308c5cf95cbfef88c335289cc1cc6d313842a1de48af793ea0dd674579",
+      "segments": [
+        { "call_id": "call_jBj5cKF5DedWsVmct7uHcIjz", "command": "sed -n '1,140p' src/backend/src/scanner.rs", "request_line": 12641, "output_line": 12645 },
+        { "call_id": "call_PlAqdgWz4ib2dD60XkZjxW5x", "command": "sed -n '140,320p' src/backend/src/scanner.rs", "request_line": 12642, "output_line": 12646 },
+        { "call_id": "call_DkLXbuXuSsYAKNh9tElQTfmo", "command": "sed -n '305,430p' src/backend/src/scanner.rs", "request_line": 12643, "output_line": 12647 },
+        { "call_id": "call_BLLBjJtCJn8UcaE2oBK5pn4a", "command": "sed -n '400,760p' src/backend/src/scanner.rs", "request_line": 12644, "output_line": 12648 },
+        { "call_id": "call_wrqoSrVLjtFAsu0sB5fMO8oe", "command": "sed -n '760,1060p' src/backend/src/scanner.rs", "request_line": 12650, "output_line": 12653 },
+        { "call_id": "call_P2UMMTkbbomNZQvO2wqiCglh", "command": "sed -n '1060,1225p' src/backend/src/scanner.rs", "request_line": 12651, "output_line": 12654 },
+        { "call_id": "call_3KHzJEM3PXLBTHXgyI2V4V5s", "command": "sed -n '1225,1395p' src/backend/src/scanner.rs", "request_line": 12652, "output_line": 12655 }
+      ]
+    },
+    {
+      "id": "backend-web-2026-06-13",
+      "path": "src/backend/src/web.rs",
+      "timestamp": "2026-06-13T00:28:12.120Z",
+      "bytes": 26089,
+      "lines": 836,
+      "sha256": "f24639994d8a06b1ed25b12e419b8214d7ef331a3c04dcf98558aa802f09c9a5",
+      "segments": [
+        { "call_id": "call_Ht1NTf13GPcle3MqenAZjCn5", "command": "sed -n '1,520p' src/backend/src/web.rs", "request_line": 10950, "output_line": 10956 },
+        { "call_id": "call_kpp2kRsiWStFo7GQI9opiInO", "command": "sed -n '520,920p' src/backend/src/web.rs", "request_line": 10978, "output_line": 10982 }
+      ]
+    },
+    {
+      "id": "native-tauri-config-2026-06-13",
+      "path": "src/native_app/tauri.conf.json",
+      "timestamp": "2026-06-13T01:34:00.177Z",
+      "bytes": 587,
+      "lines": 27,
+      "sha256": "f6538968067c2b9d6011a05e2632e5445ead84e700e40972c7f46af00152db02",
+      "segments": [
+        { "call_id": "call_cAlwVCMOWxwq07awu8LQhpig", "command": "cat src/native_app/tauri.conf.json", "request_line": 12450, "output_line": 12453 }
+      ]
+    },
+    {
+      "id": "native-cargo-manifest-2026-06-13",
+      "path": "src/native_app/Cargo.toml",
+      "timestamp": "2026-06-13T01:37:13.208Z",
+      "bytes": 351,
+      "lines": 15,
+      "sha256": "a63a41a917db02a00bfa3737d47a2e84a192ebead6d7293008c9006fdf6ff53d",
+      "segments": [
+        { "call_id": "call_1hJF8YA0w9R6N3UOUBF8hWRK", "command": "cat src/native_app/Cargo.toml", "request_line": 12535, "output_line": 12536 }
+      ]
+    },
+    {
+      "id": "ui-index-2026-06-13",
+      "path": "ui/index.html",
+      "timestamp": "2026-06-13T03:01:14.133Z",
+      "bytes": 297,
+      "lines": 12,
+      "sha256": "6915311556346d986fabcd433b9dbdba9919a9b4b5ed86440422962ca2b01821",
+      "segments": [
+        { "call_id": "call_SfxjRNoQSxudKkYLNsQ4Y99x", "command": "cat ui/index.html", "request_line": 14002, "output_line": 14004 }
+      ]
+    }
+  ]
+}
