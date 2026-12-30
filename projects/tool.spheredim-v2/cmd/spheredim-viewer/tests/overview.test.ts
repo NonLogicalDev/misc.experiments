@@ -1,8 +1,9 @@
-import { Box3, Color, Quaternion, Vector3, PerspectiveCamera } from "three";
-import { PackedSplats } from "@sparkjsdev/spark";
+import { Box3, Color, Quaternion, Vector3, PerspectiveCamera, Scene, type WebGLRenderer } from "three";
+import { PackedSplats, setPackedSplat, unpackSplat } from "@sparkjsdev/spark";
 import { test, expect } from "bun:test";
 import { poseBounds, fitDistance } from "../src/scene/overview";
-import { gaussianPlyOverview } from "../src/scene/renderStage";
+import { SceneStage } from "../plugins/scene/stage";
+import { gaussianPlyOverview, mountStage, pointOverview } from "../src/scene/renderStage";
 
 test("Gaussian PLY overview frames the room while distant splats remain in the cloud", () => {
   const splats = new PackedSplats();
@@ -59,4 +60,55 @@ test("the entire camera box fits with padding at both viewport orientations", ()
           }
       expect(max).toBeCloseTo(1 / 1.15, 5);
     }
+});
+
+test("Overview discards at most five percent of centers, even if all outliers are on one side", () => {
+  const line = (count: number) => pointOverview(count, (i) => ({
+    center: new Vector3(i < 94 ? i % 5 : 100 + i, 0, 0),
+  }));
+  expect(line(100).max.x).toBe(194);
+  expect(line(19).max.x).toBe(4);
+});
+
+test("a streamed RAD root frames dense groups despite many isolated leaves", () => {
+  const page = new Uint32Array(4 * 100);
+  const encoding = { lodOpacity: true };
+  for (let i = 0; i < 100; i++) {
+    const group = i < 40;
+    setPackedSplat(page, i, group ? i % 5 : 100 + i, 0, 0,
+      1, 1, 1, 0, 0, 0, 1, group ? 1.25 : 1, 1, 1, 1, encoding);
+  }
+  const read = (i: number) => unpackSplat(page, i, encoding);
+  const box = pointOverview(100, read, true);
+  expect(box.min.x).toBe(0);
+  expect(box.max.x).toBe(4);
+  expect(read(99).center.x).toBe(199);
+});
+
+test("the stage frames transformed points, ignores invalid centers and leaves the buffer intact", async () => {
+  const values = new Float32Array(101 * 3);
+  for (let i = 0; i < 100; i++) values[3 * i] = i < 95 ? i % 5 : 900;
+  values[300] = NaN;
+  const stage = new SceneStage([{
+    name: "survey",
+    data: { type: "Xform" },
+    matrix: [1,0,0,10, 0,1,0,2, 0,0,1,0, 0,0,0,1],
+    children: [{
+      name: "cloud",
+      data: { type: "Points", size: 1, geometry: {
+        attributes: { position: { components: 3, values } },
+      } },
+    }],
+  }]);
+  const mounted = mountStage(new Scene(), {} as WebGLRenderer, stage,
+    new AbortController().signal, () => {}, () => {}, () => {});
+  try {
+    await mounted.sync({ hidden: [], tint: false });
+    expect(mounted.bounds()?.min.toArray()).toEqual([10, 2, 0]);
+    expect(mounted.bounds()?.max.toArray()).toEqual([14, 2, 0]);
+    expect(values[297]).toBe(900);
+    expect(values[300]).toBeNaN();
+  } finally {
+    mounted.dispose();
+  }
 });

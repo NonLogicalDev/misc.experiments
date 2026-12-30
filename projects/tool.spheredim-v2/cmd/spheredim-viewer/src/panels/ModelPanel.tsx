@@ -673,6 +673,8 @@ function SceneView({
         });
       };
       const save = () => saveView.current();
+      const beginOrbit = () => { restoredFreeView = true; };
+      controls.addEventListener("start", beginOrbit);
       controls.addEventListener("end", save);
       controls.enableDamping = false;
       let frame = 0;
@@ -680,7 +682,6 @@ function SceneView({
       let disposeModel = () => {};
       let updateVisible = () => {};
       let boundingBox: THREE.Box3 | undefined;
-      let cameraBox: THREE.Box3 | undefined;
       const invalidate = () => {
         if (anchor) {
           // OrbitControls turns around a target. Translate that orbit back onto
@@ -703,10 +704,8 @@ function SceneView({
         if (!boundingBox || boundingBox.isEmpty() || anchor || restoredFreeView)
           return;
         const center = boundingBox.getCenter(new THREE.Vector3());
-        const radius = Math.max(
-          boundingBox.getSize(new THREE.Vector3()).length() * 0.5,
-          0.01,
-        );
+        const size = boundingBox.getSize(new THREE.Vector3());
+        const radius = Math.max(size.length() * 0.5, 0.01);
         controls.target.copy(center);
         const direction = camera.up.z
           ? stage || isPackage
@@ -714,15 +713,10 @@ function SceneView({
             : new THREE.Vector3(0.7, -1.2, 0.8)
           : new THREE.Vector3(0.7, 0.8, 1.2);
         direction.normalize();
-        const distance = cameraBox
-          ? fitDistance(
-              cameraBox.getSize(new THREE.Vector3()),
-              direction,
-              camera.up,
-              camera.fov,
-              camera.aspect,
-            )
-          : radius * 3;
+        const distance = Math.max(
+          0.03,
+          fitDistance(size, direction, camera.up, camera.fov, camera.aspect),
+        );
         camera.position.copy(center).addScaledVector(direction, distance);
         camera.near = Math.max(radius * 0.001, 0.0001);
         camera.far = radius * 1000;
@@ -752,6 +746,7 @@ function SceneView({
         if (persist) save();
       };
       changeFov.current = (degrees) => {
+        restoredFreeView = true;
         applyFov(degrees);
         save();
       };
@@ -802,7 +797,7 @@ function SceneView({
                 follow: false,
               });
           }
-          if (hasTranslation(input)) restoredFreeView = true;
+          if (hasTranslation(input) || input.yaw || input.pitch) restoredFreeView = true;
           flight.advance(camera, controls.target, input, dt, speedRef.current);
           camera.lookAt(controls.target);
           controls.update();
@@ -869,6 +864,7 @@ function SceneView({
         renderer.domElement.removeEventListener("pointerup", pointerUp);
         overlay?.dispose();
         controls.removeEventListener("change", invalidate);
+        controls.removeEventListener("start", beginOrbit);
         controls.removeEventListener("end", save);
         controls.dispose();
         disposeModel();
@@ -881,12 +877,11 @@ function SceneView({
           (active ? poseCollection({}) : undefined);
         if (disposed) return;
         if (poses && format !== "mesh-ply" && (!active || stage)) {
-          cameraBox = poseBounds(
+          boundingBox = poseBounds(
             new THREE.Box3(),
             new THREE.Vector3(),
             poses.positions,
           );
-          boundingBox = cameraBox;
         }
         if (format === "poses" && !poses?.positions.length)
           throw Error("No camera poses in this file");
@@ -904,11 +899,10 @@ function SceneView({
             model.scene,
             abort.signal,
             invalidate,
-            (box) => {
-              if (!boundingBox) {
-                boundingBox = box;
-                fit();
-              }
+            (box, initial) => {
+              const shouldFit = initial || !boundingBox;
+              boundingBox = box;
+              if (shouldFit) fit();
             },
             setStatus,
           );
@@ -919,7 +913,7 @@ function SceneView({
               const visible = world.bounds();
               if (visible) {
                 const initial = !boundingBox;
-                cameraBox = boundingBox = visible;
+                boundingBox = visible;
                 if (initial) fit();
               }
             });
@@ -929,10 +923,8 @@ function SceneView({
           );
           if (disposed) return;
           updateVisible = () => world.update(camera);
-          const bounds = world.bounds();
-          if (bounds && (active || isPackage))
-            cameraBox = boundingBox = bounds;
-          else boundingBox ??= bounds;
+          // Pose-only stages use the trajectory until geometry is available.
+          boundingBox = world.bounds() ?? boundingBox;
           if (!boundingBox && format === "rad") {
             camera.position.set(0, -3, 2);
             controls.update();

@@ -6,29 +6,61 @@ import * as THREE from "three";
 import { visibleGeometry } from "./visibleGeometry";
 import { nativeMaterials, releaseTree } from "./geometry";
 import type { SceneStage, Prim, Attribute } from "../../plugins/scene/stage";
-import type { PackedSplats, SparkRenderer } from "@sparkjsdev/spark";
+import type { ExtSplats, PackedSplats, SparkRenderer } from "@sparkjsdev/spark";
 export { plyHasFaces } from "./geometry";
 
-// A handful of distant centers can make a whole room disappear in Overview.
-// Sample only resident centers. The full cloud stays available for navigation.
-export function gaussianPlyOverview(splats: PackedSplats) {
-  const count = Math.min(splats.numSplats, 16_384);
-  const axes: number[][] = [[], [], []];
+// Fit a joint 95% of centers. Trimming each axis separately can discard
+// different points on every axis. Only sample data already in memory.
+export function pointOverview(
+  total: number,
+  read: (index: number) => { center: THREE.Vector3; opacity?: number },
+  pagedLod = false,
+) {
+  const count = Math.min(total, 16_384);
+  const sample: THREE.Vector3[] = [];
+  const groups: THREE.Vector3[] = [];
   for (let i = 0; i < count; i++) {
-    const index = Math.floor(((i + 0.5) * splats.numSplats) / count);
-    const { x, y, z } = splats.getSplat(index).center;
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
-    axes[0].push(x);
-    axes[1].push(y);
-    axes[2].push(z);
+    const { center, opacity } = read(Math.floor(((i + 0.5) * total) / count));
+    if (!Number.isFinite(center.x) || !Number.isFinite(center.y) || !Number.isFinite(center.z)) continue;
+    const p = center.clone(); // Spark reuses its unpack buffer.
+    sample.push(p);
+    // A RAD root page overrepresents isolated leaves. Spark encodes dense
+    // aggregates above unit opacity (allow one quantization half-step).
+    if (pagedLod && opacity !== undefined && opacity > 1 + 1 / 255) groups.push(p);
   }
-  const n = axes[0].length;
-  if (!n) return new THREE.Box3();
-  for (const axis of axes) axis.sort((a, b) => a - b);
-  const point = (i: number) => new THREE.Vector3(axes[0][i], axes[1][i], axes[2][i]);
-  const trim = Math.floor(n * 0.01);
-  const box = new THREE.Box3(point(trim), point(n - 1 - trim));
-  return box.min.equals(box.max) ? new THREE.Box3(point(0), point(n - 1)) : box;
+  const points = groups.length >= Math.max(20, sample.length / 20) ? groups : sample;
+  const n = points.length;
+  if (n < 20) return new THREE.Box3().setFromPoints(points);
+  const median = (key: "x" | "y" | "z") => {
+    const values = points.map((p) => p[key]).sort((a, b) => a - b);
+    return (values[n >> 1] + values[(n - 1) >> 1]) / 2;
+  };
+  const middle = new THREE.Vector3(median("x"), median("y"), median("z"));
+  points.sort((a, b) => a.distanceToSquared(middle) - b.distanceToSquared(middle));
+  points.length -= Math.floor(n / 20);
+  return new THREE.Box3().setFromPoints(points);
+}
+
+export function gaussianPlyOverview(splats: PackedSplats | ExtSplats) {
+  return pointOverview(splats.numSplats, (i) => splats.getSplat(i));
+}
+
+function geometryOverview(node: THREE.Object3D) {
+  node.updateWorldMatrix(true, true);
+  const box = new THREE.Box3();
+  node.traverseVisible((obj) => {
+    if (obj instanceof THREE.Points) {
+      const positions = obj.geometry.getAttribute("position");
+      const center = new THREE.Vector3();
+      box.union(pointOverview(positions.count, (i) => ({
+        center: center.fromBufferAttribute(positions, i).applyMatrix4(obj.matrixWorld),
+      })));
+    } else if (obj instanceof THREE.Mesh) {
+      if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+      box.union(obj.geometry.boundingBox.clone().applyMatrix4(obj.matrixWorld));
+    }
+  });
+  return box;
 }
 
 function buffer(a: Attribute) {
@@ -109,7 +141,7 @@ export function mountStage(
   stage: SceneStage,
   signal: AbortSignal,
   invalidate: () => void,
-  framePage: (box: THREE.Box3) => void,
+  framePage: (box: THREE.Box3, initial: boolean) => void,
   status: (message: string) => void,
 ) {
   const records = stage.root.children
@@ -177,7 +209,7 @@ export function mountStage(
       if (owner) owner.error = prim.name + " · " + String(error);
       updateStatus();
     });
-  async function load(r: (typeof records)[number]) {
+  async function load(r: (typeof records)[number], initial: boolean) {
     const { layer, node } = r;
     const [geometry] = stage.related(layer, "geometry");
     if (
@@ -249,7 +281,7 @@ export function mountStage(
       }
       node.add(object);
       cleanup.push(() => releaseTree(object));
-      r.box = new THREE.Box3().setFromObject(node).union(spatialBounds);
+      r.box = geometryOverview(node).union(spatialBounds);
     } else {
       const { encoding: format, read } = prim.data;
       let url = prim.data.url;
@@ -283,6 +315,7 @@ export function mountStage(
       }
       // The paged model has no resident centers until the first page arrives.
       // Use that page once. Never enumerate the whole scene or fetch it twice.
+      let multiplePages = false;
       class FramedPages extends PagedSplats {
         override async fetchDecodeChunk(chunk: number) {
           const page = await super.fetchDecodeChunk(chunk);
@@ -292,22 +325,14 @@ export function mountStage(
             chunk === 0 &&
             "packedArray" in page
           ) {
-            const axes: number[][] = [[], [], []];
-            for (let i = 0; i < page.numSplats; i += 16) {
-              const { center } = unpackSplat(page.packedArray, i);
-              axes[0].push(center.x);
-              axes[1].push(center.y);
-              axes[2].push(center.z);
-            }
-            for (const axis of axes) axis.sort((a, b) => a - b);
-            const percentile = (p: number) =>
-              new THREE.Vector3().fromArray(
-                axes.map((axis) => axis[Math.floor(p * axis.length)]),
-              );
-            if (page.numSplats) {
-              r.box = new THREE.Box3(percentile(0.05), percentile(0.95));
-              r.box.applyMatrix4(node.matrix);
-              if (node.visible) framePage(r.box);
+            const box = pointOverview(
+              page.numSplats,
+              (i) => unpackSplat(page.packedArray, i, page.splatEncoding),
+              multiplePages && page.splatEncoding.lodOpacity,
+            );
+            if (!box.isEmpty()) {
+              r.box = box.applyMatrix4(node.matrix);
+              if (node.visible) framePage(bounds()!, initial);
             }
           }
           return page;
@@ -341,14 +366,16 @@ export function mountStage(
       if (splats.paged) {
         const { meta } = await splats.paged.getRadMeta();
         if (signal.aborted) return;
+        multiplePages = meta.chunks.length > 1;
         if (records.length === 1 && meta.chunkSize === chunkSize) {
           features = featureFilter(splats, dyno, meta.count);
           cleanup.push(features.dispose);
           features.sync(settings.features);
         }
       } else {
-        const bounds = format === "gaussian-ply" && splats.packedSplats
-          ? gaussianPlyOverview(splats.packedSplats)
+        const resident = splats.packedSplats ?? splats.extSplats;
+        const bounds = resident
+          ? gaussianPlyOverview(resident)
           : splats.getBoundingBox(true);
         r.box = bounds.applyMatrix4(node.matrix);
       }
@@ -357,6 +384,7 @@ export function mountStage(
     }
     style(r);
   }
+  let firstSync = true;
   function sync(next: LayerSettings) {
     settings = next;
     features?.sync(next.features);
@@ -368,7 +396,7 @@ export function mountStage(
       r.started = true;
       r.pending = true;
       pending.push(
-        load(r)
+        load(r, firstSync)
           .catch((error) => {
             r.error = r.layer.title + " · " + String(error);
           })
@@ -381,6 +409,7 @@ export function mountStage(
           }),
       );
     }
+    firstSync = false;
     // Spark keeps the last sorted batch when no splats remain to sort.
     if (spark) spark.visible = records.some((r) => r.gaussian && r.node.visible);
     updateStatus();
