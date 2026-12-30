@@ -20,6 +20,7 @@ message AttemptState {
   map<string, string> outputs = 9; // Port -> published artifact ID.
   repeated spheredim.project.v1.Extension details = 10;
   repeated string log_streams = 11;
+  google.protobuf.Timestamp started_at = 12; // Fixed when execution begins, independent of progress updates.
 }
 message Progress {
   uint64 done = 1;

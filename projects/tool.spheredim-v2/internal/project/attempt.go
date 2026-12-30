@@ -92,6 +92,9 @@ func Summary(r *proto_compute_v1.Receipt) map[string]any {
 		"worker":        s.GetWorkerId(),
 		"updated_at":    s.GetObservedAt().AsTime(),
 	}
+	if s.StartedAt != nil {
+		summary["started_at"] = s.StartedAt.AsTime()
+	}
 	if len(r.OutputLocations) != 0 {
 		summary["output_locations"] = r.OutputLocations
 	}

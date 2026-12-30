@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Terminal } from "lucide-react";
+import { Elapsed } from "./JobTime";
 import { nodeTitle, Progress, type Job } from "./ActivityPanel";
 import { LogTail } from "./LogTail";
 import type { PanelContext } from "../workspace";
@@ -17,7 +18,9 @@ export function LogDrawer({
   const selected =
     (choice?.source === job?.id && attempts.find((a) => a.id === choice?.id)) ||
     job;
+  const current = open ? selected : job;
   const live = attempts.filter((a) => a.status === "running");
+  const focus = current?.status === "running" ? current : live[0];
   const resize = (v: number) => setHeight(Math.min(75, Math.max(16, v)));
   return (
     <section
@@ -68,18 +71,20 @@ export function LogDrawer({
         ) : (
           job && <span className="job-name">{nodeTitle(project, job)}</span>
         )}
-        {(open ? selected : job) && (
+        {current && (
           <span
-            data-status={(open ? selected : job)?.status}
+            data-status={current.status}
             className="job-state"
           >
-            {(open ? selected : job)?.status}
+            {current.status}
+            <Elapsed job={current} />
           </span>
         )}
-        {live.length > 0 && (
+        {focus && (
           <span className="live-job">
-            {live.length} running · {nodeTitle(project, live[0])}
-            <Progress progress={(live[0] as Job).progress} />
+            <span className="live-title">{live.length} running · {nodeTitle(project, focus)}</span>
+            {current?.id !== focus.id && <Elapsed job={focus} />}
+            <Progress progress={focus.progress} />
           </span>
         )}
       </div>

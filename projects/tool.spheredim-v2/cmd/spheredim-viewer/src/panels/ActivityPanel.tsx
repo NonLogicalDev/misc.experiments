@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { JobTime } from "./JobTime";
 import { LogTail } from "./LogTail";
 import { ChevronRight, ListFilter, Terminal, Workflow } from "lucide-react";
 import { matchesType, types } from "../model/registry";
@@ -12,7 +13,6 @@ export type Job = Attempt & {
   updated_at?: string;
   checkpoint_id?: string;
   phase?: string;
-  progress?: { done?: number | string; total?: number | string; unit?: string };
 };
 
 type Props = { attempts: Attempt[]; project: Project; workspace?: WorkspaceSpec };
@@ -67,29 +67,10 @@ function GraphLink({ job, tab, route }: { job: Job; tab: string; route: URLSearc
   );
 }
 
-const clock = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-function JobTime({ value }: { value?: string }) {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.valueOf())) return null;
-  const label = date.toLocaleString();
-  const today = date.toDateString() === new Date().toDateString();
-  return (
-    <time dateTime={value} title={label} aria-label={label}>
-      {!today && date.toLocaleDateString() + " "}
-      {clock.format(date)}
-    </time>
-  );
-}
-
 export function Progress({ progress }: Pick<Job, "progress">) {
-  if (progress?.done == null) return null;
-  const done = Number(progress.done);
+  if (!progress) return null;
+  // ProtoJSON omits the default uint64 value of zero.
+  const done = Number(progress.done ?? 0);
   const total = Number(progress.total);
   if (!Number.isFinite(done) || done < 0) return null;
   const hasTotal = Number.isFinite(total) && total > 0;
@@ -97,6 +78,7 @@ export function Progress({ progress }: Pick<Job, "progress">) {
     <span className="activity-progress">
       {done.toLocaleString()}
       {hasTotal && " / " + total.toLocaleString()} {progress.unit}
+      {hasTotal && " · " + Math.min(100, Math.floor(100 * done / total)) + "%"}
       {hasTotal && (
         <progress aria-label="Job progress" value={done} max={total} />
       )}
@@ -202,7 +184,7 @@ export default function ActivityPanel({ attempts, project, workspace }: Props) {
                   </span>
                   {job.phase && <span>{job.phase}</span>}
                   <Progress progress={job.progress} />
-                  <JobTime value={job.updated_at} />
+                  <JobTime job={job} />
                   {tab && <GraphLink job={job} tab={tab} route={route} />}
                 </summary>
                 {open && !closed && (

@@ -118,3 +118,38 @@ test("missing graph origins, removed nodes and unavailable revisions keep logs w
     globalThis.fetch = saved;
   }
 });
+
+test("a running job shows elapsed time from its start and progress before the first image", async () => {
+  const saved = globalThis.fetch;
+  const start = new Date(Date.now() - 3723000).toISOString();
+  try {
+    globalThis.fetch = (async () => Response.json({ attempts: [
+      { state: { origin: { attemptId: "new" }, status: "running", startedAt: start,
+        observedAt: new Date().toISOString(), progress: { total: "12", unit: "images" } } },
+      { state: { origin: { attemptId: "done" }, status: "complete", startedAt: start } },
+      { state: { origin: { attemptId: "counter" }, status: "running", progress: { done: "6", unit: "frames" } } },
+    ] })) as typeof fetch;
+    const html = renderToStaticMarkup(<ActivityPanel project={project} attempts={await readAttempts()} />);
+    expect(html.match(/Elapsed /g)).toHaveLength(1);
+    expect(html).toContain("Elapsed 1h 2m ");
+    expect(html).toContain("0 / 12 images · 0%");
+    expect(html).toContain("6 frames");
+    expect(html.match(/<progress/g)).toHaveLength(1);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test("finished activities show their local start and fixed duration, including historical runs", () => {
+  const html = renderToStaticMarkup(<ActivityPanel project={project} attempts={[
+    { ...jobs[0], started_at: "2026-01-02T23:58:03Z", updated_at: "2026-01-03T00:00:04Z" },
+    { ...jobs[1], id: "20260102T091517.120000000Z-19813", updated_at: "2026-01-02T09:15:17.905Z" },
+    { ...jobs[3], id: "unknown", updated_at: "2026-01-02T09:15:17.905Z" },
+  ]} />);
+  expect(html).toContain('dateTime="2026-01-02T23:58:03.000Z"');
+  expect(html).toContain("Ran 2m 1s");
+  expect(html).toContain("Ran 785 ms");
+  expect(html.match(/Ran /g)).toHaveLength(2);
+  expect(html).toContain("Updated ");
+  expect(html).not.toContain("Elapsed ");
+});

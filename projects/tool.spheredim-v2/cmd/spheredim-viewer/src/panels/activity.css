@@ -83,10 +83,20 @@
   transform: rotate(90deg);
   color: var(--accent);
 }
-.job > summary time {
+.job-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px 12px;
+  flex-wrap: wrap;
   margin-left: auto;
   color: var(--muted);
   font-size: 11px;
+}
+.job-time time {
+  white-space: nowrap;
+}
+.job-time time + time {
+  color: #c4d3e0;
 }
 .job-graph {
   display: inline-flex;
@@ -152,22 +162,19 @@
 @media (max-width: 650px) {
   .job > summary {
     display: grid;
-    grid-template-columns: 14px minmax(0, 1fr) auto auto auto;
+    grid-template-columns: 14px minmax(0, 1fr) auto auto;
     gap: 4px 7px;
   }
   .job > summary > span:not(.job-state) {
     grid-column: 2 / -1;
     overflow-wrap: anywhere;
   }
-  .job > summary time {
-    grid-column: 4;
-    grid-row: 1;
-    max-width: 70px;
-    text-align: right;
+  .job-time {
+    margin-left: 0;
     font-size: 10px;
   }
   .job-graph {
-    grid-column: 5;
+    grid-column: 4;
     grid-row: 1;
   }
   .job-meta {
@@ -266,4 +273,31 @@
 }
 .log-grip:hover {
   background: var(--accent);
+}
+.job-elapsed {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+}
+.job > summary .job-elapsed {
+  color: var(--accent);
+  max-width: none;
+}
+.activity-progress {
+  font-variant-numeric: tabular-nums;
+}
+.activity-progress progress {
+  width: clamp(48px, 10vw, 112px);
+}
+.live-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-job .activity-progress {
+  flex: none;
+}
+@media (max-width: 780px) {
+  .live-job .activity-progress {
+    display: none;
+  }
 }

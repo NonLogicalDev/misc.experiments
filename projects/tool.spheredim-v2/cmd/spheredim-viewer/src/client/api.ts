@@ -58,7 +58,7 @@ export async function readProject(signal?: AbortSignal) {
 type Receipt = {
   state: {
     origin?: { graph?: { id?: string; revision?: string }; nodeId?: string; attemptId?: string };
-    status?: string; phase?: string; workerId?: string; observedAt?: string;
+    status?: string; phase?: string; workerId?: string; observedAt?: string; startedAt?: string; sequence?: string;
     progress?: { done?: string; total?: string; unit?: string };
     outputs?: Attempt["outputs"];
   };
@@ -77,6 +77,8 @@ export async function readAttempts(signal?: AbortSignal): Promise<Attempt[]> {
       id: origin.attemptId, node_id: origin.nodeId ?? "",
       graph_id: origin.graph?.id ?? "", revision: origin.graph?.revision ?? "",
       status: state.status ?? "", phase: state.phase, worker: state.workerId,
+      // Older workers wrote one running receipt before starting the command.
+      started_at: state.startedAt ?? (state.status === "running" && state.sequence === "1" ? state.observedAt : undefined),
       progress: state.progress, outputs: state.outputs, updated_at: state.observedAt,
       checkpoint_id: checkpointId, exit_code: exitCode, inputs, error,
     }];

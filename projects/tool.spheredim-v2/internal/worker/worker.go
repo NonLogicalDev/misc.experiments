@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/compute/v1"
 )
 
 // Job describes one command after resolving project references on the worker.
@@ -176,6 +178,12 @@ func verifyOutput(root, name string) error {
 // supplies a fresh, existing attempt directory. A tool failure returns its
 // nonzero exit code and nil. A worker failure returns -1 and a diagnostic.
 func Run(ctx context.Context, job Job, dir string) (int, error) {
+	return RunWithProgress(ctx, job, dir, nil)
+}
+
+// RunWithProgress invokes report serially for each changed progress sample,
+// including the last sample when the command exits. Reporting is optional.
+func RunWithProgress(ctx context.Context, job Job, dir string, report func(*proto_compute_v1.Progress)) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return -1, err
 	}
@@ -183,6 +191,10 @@ func Run(ctx context.Context, job Job, dir string) (int, error) {
 		return -1, err
 	}
 	if err := checkDir(dir); err != nil {
+		return -1, err
+	}
+	progress, err := filepath.Abs(filepath.Join(dir, "progress.json"))
+	if err != nil {
 		return -1, err
 	}
 	env, err := job.outputEnv(dir)
@@ -213,9 +225,8 @@ func Run(ctx context.Context, job Job, dir string) (int, error) {
 	// Sharing one writer makes os/exec serialize the two streams.
 	lines := NewLogWriter(log)
 	cmd.Dir, cmd.Stderr, cmd.Stdout = dir, lines, lines
-	if len(env) > 0 {
-		cmd.Env = append(cmd.Environ(), env...)
-	}
+	cmd.Env = append(cmd.Environ(), env...)
+	cmd.Env = append(cmd.Env, "SPHEREDIM_PROGRESS_FILE="+progress)
 	if job.Stdout != "" {
 		out, err := create(filepath.Join(outputs, job.Stdout), 0600)
 		if err != nil {
@@ -224,7 +235,7 @@ func Run(ctx context.Context, job Job, dir string) (int, error) {
 		defer out.Close()
 		cmd.Stdout = out
 	}
-	err = cmd.Run()
+	err = runCommand(cmd, progress, report)
 	if finishErr := lines.finish(); finishErr != nil {
 		return -1, errors.Join(err, finishErr)
 	}

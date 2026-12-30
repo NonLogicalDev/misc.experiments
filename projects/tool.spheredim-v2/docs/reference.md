@@ -199,6 +199,28 @@ go run build.go bundle field
 
 To keep the main explorer and mount the [field interface](../cmd/spheredim-viewer/interfaces/field) alongside it, use `--viewer field=.local/viewers/field.zip` instead of `--web`. Open `/viewers/field/` or enable the `web` plugin and reference the module from a ViewerPanel.
 
+### Report job progress
+
+Activity shows the local start time and elapsed time for running jobs. Finished jobs show their start time and duration. Hover over the duration for the finish time. For older local runs, the viewer can recover the start time from the timestamp in the attempt ID. A command can also report how much work it has done. Write the latest [Progress](../proto/spheredim/compute/v1/runtime.proto) message as ProtoJSON to the path in `SPHEREDIM_PROGRESS_FILE`. For example, a Python program processing photographs can call this function after each batch.
+
+```python
+import json
+import os
+from pathlib import Path
+
+def report_progress(done, total):
+    name = os.getenv("SPHEREDIM_PROGRESS_FILE")
+    if name:
+        path = Path(name)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps({"done": done, "total": total, "unit": "photos"}))
+        temp.replace(path)
+```
+
+Use nonnegative whole numbers. A positive `total` gives the viewer a percentage and a progress bar. Omit `total` to show just the count and optional unit. The example replaces the file atomically so a reader sees a complete update.
+
+During `spheredim run`, the worker samples the file once per second and once more on exit. The attempt keeps the last valid value. Missing, malformed or oversized updates (over 4 KiB) leave the job and its logs alone. The exit status still determines whether the command succeeded. When running `spheredim-worker` directly, the caller can read `progress.json` from the attempt directory.
+
 ## Expose resources from a pipeline
 
 A pipeline can run an artifact server alongside SphereDim. It can serve a file in place, read part of an archive or compute a response on demand. The pipeline owns the format and the storage. Each artifact server registers one ID that every project on the same SphereDim server can use.

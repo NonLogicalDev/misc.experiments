@@ -72,7 +72,9 @@ export type Attempt = {
   status: string;
   exit_code?: number;
   checkpoint_id?: string;
+  started_at?: string;
   updated_at?: string;
+  progress?: { done?: number | string; total?: number | string; unit?: string };
   inputs?: Record<string, string>;
   outputs?: Record<string, string>;
   error?: string;

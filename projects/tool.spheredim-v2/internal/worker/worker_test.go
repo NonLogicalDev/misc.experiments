@@ -54,6 +54,29 @@ func TestMain(m *testing.M) {
 		_, err = io.Copy(os.Stdout, res.Body)
 		must(err)
 		must(res.Body.Close())
+	case "progress":
+		file := os.Getenv("SPHEREDIM_PROGRESS_FILE")
+		if !filepath.IsAbs(file) {
+			os.Exit(4)
+		}
+		fmt.Print("data")
+		fmt.Fprintln(os.Stderr, "log")
+		if os.Args[3] == "directory" {
+			must(os.Mkdir(file, 0700))
+			break
+		}
+		must(os.WriteFile(file, []byte(os.Args[3]), 0600))
+		if len(os.Args) > 4 {
+			for {
+				if _, err := os.Stat("scratch/continue"); err == nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			time.Sleep(1100 * time.Millisecond)
+			must(os.WriteFile(file, []byte(os.Args[4]), 0600))
+			os.Exit(17)
+		}
 	case "literal":
 		fmt.Print(os.Args[3])
 	case "output-env":

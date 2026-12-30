@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/compute/v1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
@@ -134,6 +135,7 @@ func (p *Plan) Run(ctx context.Context) (*proto_compute_v1.Receipt, error) {
 	id := filepath.Base(dir)
 	state := &proto_compute_v1.AttemptState{
 		ProjectId: p.projectID,
+		StartedAt: timestamppb.Now(),
 		Status:    proto.String("running"),
 		WorkerId:  "local",
 		Origin: &proto_project_v1.Origin{
@@ -159,7 +161,14 @@ func (p *Plan) Run(ctx context.Context) (*proto_compute_v1.Receipt, error) {
 	}
 	if err == nil {
 		var code int
-		code, err = worker.Run(ctx, p.Job, dir)
+		code, err = worker.RunWithProgress(ctx, p.Job, dir, func(progress *proto_compute_v1.Progress) {
+			state.Progress = progress
+			// A transient reporting failure must not abort the command. The
+			// terminal receipt below still carries the latest measurement.
+			if saveErr := project.SaveReceipt(dir, rec); saveErr != nil {
+				fmt.Fprintf(os.Stderr, "record progress for %s: %v\n", id, saveErr)
+			}
+		})
 		if code >= 0 {
 			rec.ExitCode = proto.Int32(int32(code))
 		}

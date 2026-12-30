@@ -101,3 +101,69 @@ func TestPlanAndPublicationTypes(t *testing.T) {
 	}
 	t.Fatal("missing published artifact")
 }
+
+func TestJobProgressDuringExecution(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "walk")
+	if err := project.Init("../../examples/walk", root); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Resolve(root, "compare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Tools = nil
+	resume := filepath.Join(root, "resume")
+	plan.Job.Argv = []string{"sh", "-ec", `
+		printf '{"done":3,"total":7,"unit":"images"}' > "$SPHEREDIM_PROGRESS_FILE"
+		while [ ! -f "$1" ]; do sleep 0.05; done
+		printf '{"done":7,"total":7,"unit":"images"}' > "$SPHEREDIM_PROGRESS_FILE"
+		printf '{}'
+	`, "compare", resume}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() { _, err := plan.Run(ctx); finished <- err }()
+	var start time.Time
+	for {
+		select {
+		case err := <-finished:
+			t.Fatalf("command exited before release: %v", err)
+		case <-ctx.Done():
+			t.Fatal("no live progress")
+		case <-time.After(50 * time.Millisecond):
+		}
+		attempts, err := project.Receipts(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(attempts) == 0 {
+			continue
+		}
+		current := attempts[0].State
+		if current.GetProgress().GetDone() != 3 {
+			continue
+		}
+		if current.GetStatus() != "running" || current.GetStartedAt() == nil || current.Progress.GetTotal() != 7 || current.Progress.Unit != "images" {
+			t.Fatal(current)
+		}
+		start = current.StartedAt.AsTime()
+		if !start.Before(current.ObservedAt.AsTime()) {
+			t.Fatal("progress obscured the attempt start")
+		}
+		break
+	}
+	if err := os.WriteFile(resume, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	attempts, err := project.Receipts(root)
+	if err != nil || len(attempts) != 1 {
+		t.Fatalf("final history: %v %v", attempts, err)
+	}
+	state := attempts[0].State
+	if state.GetStatus() != "complete" || !state.GetStartedAt().AsTime().Equal(start) || state.GetProgress().GetDone() != 7 {
+		t.Fatal(state)
+	}
+}
