@@ -48,4 +48,6 @@ message Receipt {
   string error = 3;
   map<string,string> inputs = 4; // Input port -> resolved project artifact ID.
   string checkpoint_id = 5;
+  // External output port -> resolved resource location, including on failure.
+  map<string, string> output_locations = 6;
 }

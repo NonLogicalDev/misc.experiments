@@ -4,6 +4,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,16 +13,54 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
 // Job describes one command after resolving project references on the worker.
 type Job struct {
-	Argv      []string            `json:"argv"`
-	Inputs    map[string]string   `json:"inputs"` // Relative path under inputs/ to source file.
-	Resources map[string]Resource `json:"resources,omitempty"`
-	Outputs   []string            `json:"outputs"`          // Relative paths under outputs/.
-	Stdout    string              `json:"stdout,omitempty"` // Declared output to capture, or empty for run.log.
+	Argv            []string            `json:"argv"`
+	Inputs          map[string]string   `json:"inputs"` // Relative path under inputs/ to source file.
+	Resources       map[string]Resource `json:"resources,omitempty"`
+	Outputs         []string            `json:"outputs"`                   // Relative paths under outputs/.
+	OutputLocations map[string]string   `json:"outputLocations,omitempty"` // Output port to logical location template.
+	Stdout          string              `json:"stdout,omitempty"`          // Declared output to capture, or empty for run.log.
+}
+
+// Match project.ValidID without bringing the project database into the worker.
+var attemptID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$`)
+
+// ResolveOutputLocations expands the output templates for one attempt without
+// changing the job. Receipts and programs use the same resolved locations.
+func (j Job) ResolveOutputLocations(id string) map[string]string {
+	if len(j.OutputLocations) == 0 {
+		return nil
+	}
+	locations := make(map[string]string, len(j.OutputLocations))
+	for port, template := range j.OutputLocations {
+		locations[port] = strings.ReplaceAll(template, "{attempt}", id)
+	}
+	return locations
+}
+
+// The program owns placement of logical outputs. Only Outputs are local files.
+func (j Job) outputEnv(dir string) ([]string, error) {
+	if len(j.OutputLocations) == 0 {
+		return nil, nil
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	id := filepath.Base(abs)
+	if !attemptID.MatchString(id) {
+		return nil, fmt.Errorf("invalid attempt ID %q", id)
+	}
+	data, err := json.Marshal(j.ResolveOutputLocations(id))
+	if err != nil {
+		return nil, err
+	}
+	return []string{"SPHEREDIM_ATTEMPT_ID=" + id, "SPHEREDIM_OUTPUT_LOCATIONS=" + string(data)}, nil
 }
 
 func validatePaths(names []string) error {
@@ -146,6 +185,10 @@ func Run(ctx context.Context, job Job, dir string) (int, error) {
 	if err := checkDir(dir); err != nil {
 		return -1, err
 	}
+	env, err := job.outputEnv(dir)
+	if err != nil {
+		return -1, err
+	}
 	log, err := create(filepath.Join(dir, "run.log"), 0600)
 	if err != nil {
 		return -1, err
@@ -170,6 +213,9 @@ func Run(ctx context.Context, job Job, dir string) (int, error) {
 	// Sharing one writer makes os/exec serialize the two streams.
 	lines := NewLogWriter(log)
 	cmd.Dir, cmd.Stderr, cmd.Stdout = dir, lines, lines
+	if len(env) > 0 {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
 	if job.Stdout != "" {
 		out, err := create(filepath.Join(outputs, job.Stdout), 0600)
 		if err != nil {

@@ -6,6 +6,7 @@ import {
 } from "../client/api";
 
 export function formatArtifactLocation(location: Location): string {
+  if ("resource" in location) return location.resource;
   return `${location.machine}:${location.path}`;
 }
 
@@ -65,7 +66,10 @@ export function ArtifactLocation({
       <code title={value} tabIndex={0}>
         <span className="location-full">{value}</span>
         <span className="location-short">
-          {result.location?.machine}:…/{result.location?.path.split("/").pop()}
+          {result.location && "resource" in result.location
+            ? result.location.resource.split("/")[0]
+            : result.location?.machine}
+          :…/{value.split("/").pop()}
         </span>
       </code>
       <button type="button" onClick={copy} aria-label="Copy artifact location">

@@ -37,6 +37,7 @@ type Plan struct {
 	Job         worker.Job                    `json:"job"`
 
 	workspace string
+	server    string
 	projectID string
 	node      *proto_project_v1.Node
 	parents   []*proto_project_v1.Checkpoint
@@ -145,7 +146,7 @@ func resolveInput(
 // A new graph revision can be valid before upstream jobs have run.
 func commandJob(n *proto_project_v1.Node, cmd *proto_compute_v1.Command) (worker.Job, error) {
 	job := worker.Job{Argv: cmd.Argv, Inputs: map[string]string{}}
-	if len(n.Dependencies) != len(cmd.Inputs) || len(n.Outputs) != len(cmd.Outputs) {
+	if len(n.Dependencies) != len(cmd.Inputs) {
 		return job, errors.New("command ports must match node ports")
 	}
 	for _, port := range slices.Sorted(maps.Keys(n.Dependencies)) {
@@ -156,11 +157,24 @@ func commandJob(n *proto_project_v1.Node, cmd *proto_compute_v1.Command) (worker
 		job.Inputs[name] = ""
 	}
 	for _, port := range slices.Sorted(maps.Keys(n.Outputs)) {
+		if loc := n.Outputs[port].Location; loc != "" {
+			if _, local := cmd.Outputs[port]; local {
+				return job, fmt.Errorf("output %s declares both a resource location and a local command output", port)
+			}
+			if job.OutputLocations == nil {
+				job.OutputLocations = map[string]string{}
+			}
+			job.OutputLocations[port] = loc
+			continue
+		}
 		name := cmd.Outputs[port]
 		if name == "" {
 			return job, fmt.Errorf("missing output binding %s", port)
 		}
 		job.Outputs = append(job.Outputs, name)
+	}
+	if len(job.Outputs) != len(cmd.Outputs) {
+		return job, errors.New("command outputs must match local node outputs")
 	}
 	if cmd.StdoutPort != "" {
 		job.Stdout = cmd.Outputs[cmd.StdoutPort]
@@ -178,6 +192,17 @@ func Resolve(root, selector string) (*Plan, error) {
 // ResolveWithResources applies trusted worker bindings by exact artifact ID.
 // Keep the graph's resolved IDs and parents for receipts and retention checks.
 func ResolveWithResources(root, selector string, resources map[string]worker.Resource) (*Plan, error) {
+	return ResolveWithServer(root, selector, resources, "")
+}
+
+// Only the caller can select an API origin. Planning does not contact it.
+func ResolveWithServer(root, selector string, resources map[string]worker.Resource, server string) (*Plan, error) {
+	if server != "" {
+		if err := validateServer(server); err != nil {
+			return nil, err
+		}
+		server = strings.TrimRight(server, "/")
+	}
 	p, err := project.Load(root)
 	if err != nil {
 		return nil, err
@@ -207,6 +232,7 @@ func ResolveWithResources(root, selector string, resources map[string]worker.Res
 	}
 	plan := &Plan{
 		workspace:   root,
+		server:      server,
 		projectID:   p.Id,
 		node:        n,
 		Node:        n.Id,
@@ -234,10 +260,26 @@ func ResolveWithResources(root, selector string, resources map[string]worker.Res
 			Artifact:   id,
 			Stage:      "inputs/" + name,
 		}
-		if resource, ok := resources[id]; ok {
+		resource, bound := resources[id]
+		if bound {
 			if _, err := project.AvailableArtifact(p, id); err != nil {
 				return nil, fmt.Errorf("input %s: %w", port, err)
 			}
+		} else {
+			file, err := project.Locate(root, p, id)
+			var ref *project.ResourceLocation
+			switch {
+			case err == nil:
+				plan.Job.Inputs[name] = file
+				in.Source = file
+			case server != "" && errors.As(err, &ref):
+				resource.URL = resourceURL(server, ref.Provider, ref.Path)
+				bound = true
+			default:
+				return nil, fmt.Errorf("input %s: %w", port, err)
+			}
+		}
+		if bound {
 			if plan.Job.Resources == nil {
 				plan.Job.Resources = make(map[string]worker.Resource)
 			}
@@ -250,13 +292,6 @@ func ResolveWithResources(root, selector string, resources map[string]worker.Res
 			if resource.Direct {
 				in.Stage = ""
 			}
-		} else {
-			file, err := project.Locate(root, p, id)
-			if err != nil {
-				return nil, fmt.Errorf("input %s: %w", port, err)
-			}
-			in.Source = file
-			plan.Job.Inputs[name] = file
 		}
 		if e := dep.GetUpstream(); e != nil {
 			in.Upstream = e.NodeId + "." + e.Port
@@ -267,8 +302,11 @@ func ResolveWithResources(root, selector string, resources map[string]worker.Res
 		return nil, err
 	}
 	for _, port := range slices.Sorted(maps.Keys(n.Outputs)) {
-		name := cmd.Outputs[port]
-		plan.Outputs[port] = filepath.ToSlash(filepath.Join("attempts", "{attempt}", "outputs", name))
+		if loc, external := job.OutputLocations[port]; external {
+			plan.Outputs[port] = loc
+		} else {
+			plan.Outputs[port] = filepath.ToSlash(filepath.Join("attempts", "{attempt}", "outputs", cmd.Outputs[port]))
+		}
 		plan.OutputTypes[port] = project.TypesOf(n.Outputs[port])
 	}
 	return plan, nil

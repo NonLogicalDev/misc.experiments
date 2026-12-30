@@ -110,12 +110,18 @@ func logicalResource(a *proto_project_v1.Artifact) bool {
 	if len(a.Locations) != 1 {
 		return false
 	}
-	key, ok := strings.CutPrefix(a.Locations[0], "resource:")
+	_, _, ok := ParseResource(a.Locations[0])
+	return ok
+}
+
+// ParseResource accepts a provider and a relative path, never a network address.
+func ParseResource(location string) (provider, path string, valid bool) {
+	key, ok := strings.CutPrefix(location, "resource:")
 	provider, path, slash := strings.Cut(key, "/")
 	if !ok || !slash || !ValidID(provider) || path == "." || !fs.ValidPath(path) || strings.ContainsAny(path, "\\%?#") {
-		return false
+		return "", "", false
 	}
-	return strings.IndexFunc(path, func(r rune) bool { return r < 0x20 }) < 0
+	return provider, path, strings.IndexFunc(path, func(r rune) bool { return r < 0x20 }) < 0
 }
 
 // ResourceLocation indicates that this artifact has no local filename.
@@ -125,7 +131,11 @@ type ResourceLocation struct {
 }
 
 func (r *ResourceLocation) Error() string {
-	return fmt.Sprintf("artifact %q requires a worker resource binding for resource:%s/%s", r.ID, r.Provider, r.Path)
+	return fmt.Sprintf("artifact %q at %s requires --server URL or --resources FILE", r.ID, r.URI())
+}
+
+func (r *ResourceLocation) URI() string {
+	return "resource:" + r.Provider + "/" + r.Path
 }
 
 func Locate(root string, p *proto_project_v1.Project, id string) (string, error) {
@@ -134,7 +144,7 @@ func Locate(root string, p *proto_project_v1.Project, id string) (string, error)
 		return "", err
 	}
 	if logicalResource(a) {
-		provider, path, _ := strings.Cut(strings.TrimPrefix(a.Locations[0], "resource:"), "/")
+		provider, path, _ := ParseResource(a.Locations[0])
 		return "", &ResourceLocation{id, provider, path}
 	}
 	var failures []error

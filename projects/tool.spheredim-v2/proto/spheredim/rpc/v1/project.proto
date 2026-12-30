@@ -31,6 +31,8 @@ message GetLocationIn { string id = 1; }
 message GetLocationOut {
   string machine = 1;
   string path = 2;
+  // A resource: URI replaces machine and path for provider-backed artifacts.
+  string resource = 3;
 }
 message GetImpactIn { string id = 1; }
 message GetImpactOut {

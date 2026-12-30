@@ -205,6 +205,11 @@ func TestLogicalLocationServesRegisteredFile(t *testing.T) {
 	read(404)
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
+	projects := services.NewProjectServiceClient(srv.Client(), srv.URL+"/api/rpc")
+	where, err := projects.GetLocation(t.Context(), connect.NewRequest(&pb.GetLocationIn{Id: "scan"}))
+	if err != nil || where.Msg.Resource != "resource:survey/raw/scan.bin" || where.Msg.Path != "" {
+		t.Fatalf("provider location while offline: %v %v", where, err)
+	}
 	c := services.NewArtifactRegistryClient(srv.Client(), srv.URL+"/api/rpc")
 	port := uint32(service.Listener.Addr().(*net.TCPAddr).Port)
 	id := strings.Repeat("b", 32)

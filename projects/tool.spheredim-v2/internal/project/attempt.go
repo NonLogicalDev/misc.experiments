@@ -76,7 +76,7 @@ func SaveReceipt(dir string, r *proto_compute_v1.Receipt) error {
 func Summary(r *proto_compute_v1.Receipt) map[string]any {
 	s := r.GetState()
 	ref := s.GetOrigin()
-	return map[string]any{
+	summary := map[string]any{
 		"id":            ref.GetAttemptId(),
 		"node_id":       ref.GetNodeId(),
 		"graph_id":      ref.GetGraph().GetId(),
@@ -92,6 +92,10 @@ func Summary(r *proto_compute_v1.Receipt) map[string]any {
 		"worker":        s.GetWorkerId(),
 		"updated_at":    s.GetObservedAt().AsTime(),
 	}
+	if len(r.OutputLocations) != 0 {
+		summary["output_locations"] = r.OutputLocations
+	}
+	return summary
 }
 
 func Attempts(root string) ([]byte, error) {

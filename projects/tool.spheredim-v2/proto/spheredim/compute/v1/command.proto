@@ -10,6 +10,6 @@ message Command {
   spheredim.project.v1.Extension environment = 1;
   repeated string argv = 2;
   map<string, string> inputs = 3; // Port -> relative path under inputs/.
-  map<string, string> outputs = 4; // Port -> relative path under outputs/.
+  map<string, string> outputs = 4; // Local ports only, relative to outputs/.
   string stdout_port = 5; // Optional capture to a declared output.
 }

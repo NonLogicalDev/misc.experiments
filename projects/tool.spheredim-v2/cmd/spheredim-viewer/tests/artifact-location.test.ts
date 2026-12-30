@@ -23,6 +23,16 @@ test("resolves and formats the URL-encoded artifact location", async () => {
     globalThis.fetch = original;
   }
 });
+test("copies a logical resource without inventing a host path", async () => {
+  const original = globalThis.fetch;
+  const resource = "resource:survey/results/one/model.splat";
+  globalThis.fetch = (async () => Response.json({ resource })) as typeof fetch;
+  try {
+    expect(formatArtifactLocation(await readArtifactLocation("model"))).toBe(resource);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 test("rejects unavailable or malformed metadata for fallback display", async () => {
   const original = globalThis.fetch;
   try {

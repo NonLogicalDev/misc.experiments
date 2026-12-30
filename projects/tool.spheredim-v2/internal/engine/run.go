@@ -44,7 +44,25 @@ func checkTools(ctx context.Context, tools map[string]string) error {
 	return nil
 }
 
-func (p *Plan) publish(id string, state *proto_compute_v1.AttemptState) (string, error) {
+func localOutputSize(file, mediaType string) (*uint64, error) {
+	info, err := os.Stat(file)
+	if err != nil {
+		return nil, err
+	}
+	if mediaType == "application/json" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		if !json.Valid(data) {
+			return nil, errors.New("invalid JSON output")
+		}
+	}
+	return proto.Uint64(uint64(info.Size())), nil
+}
+
+func (p *Plan) publish(ctx context.Context, id string, rec *proto_compute_v1.Receipt) (string, error) {
+	state := rec.State
 	cp := &proto_project_v1.Checkpoint{
 		Id:      "cp-" + id,
 		Title:   p.node.Title,
@@ -65,29 +83,27 @@ func (p *Plan) publish(id string, state *proto_compute_v1.AttemptState) (string,
 	var assets []*proto_project_v1.Artifact
 	outputs := map[string]string{}
 	for i, port := range slices.Sorted(maps.Keys(p.Outputs)) {
-		path := p.outputPath(port, id)
-		file := filepath.Join(p.workspace, path)
-		info, err := os.Stat(file)
-		if err != nil {
-			return "", err
-		}
 		output := p.node.Outputs[port]
+		path, external := rec.OutputLocations[port]
+		var size *uint64
+		var err error
+		if external {
+			size, err = p.verifyResource(ctx, path)
+		} else {
+			path = p.outputPath(port, id)
+			size, err = localOutputSize(filepath.Join(p.workspace, path), output.MediaType)
+		}
+		if err != nil {
+			return "", fmt.Errorf("output %s: %w", port, err)
+		}
 		a := &proto_project_v1.Artifact{
 			Id:               fmt.Sprintf("%s-%d", id, i),
 			MediaType:        output.MediaType,
 			ContentType:      output.ContentType,
 			MemberMediaTypes: output.MemberMediaTypes,
 			Locations:        []string{path},
-			SizeBytes:        proto.Uint64(uint64(info.Size())),
-		}
-		if a.MediaType == "application/json" {
-			data, err := os.ReadFile(file)
-			if err != nil {
-				return "", err
-			}
-			if !json.Valid(data) {
-				return "", fmt.Errorf("invalid JSON output %s", port)
-			}
+			SizeBytes:        size,
+			RetentionTag:     output.RetentionTag,
 		}
 		assets = append(assets, a)
 		if _, shadowed := cp.Outputs[port]; shadowed {
@@ -95,6 +111,9 @@ func (p *Plan) publish(id string, state *proto_compute_v1.AttemptState) (string,
 		}
 		cp.Outputs[port] = a.Id
 		outputs[port] = a.Id
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	if err := project.Publish(p.workspace, cp, assets); err != nil {
 		return "", err
@@ -125,8 +144,9 @@ func (p *Plan) Run(ctx context.Context) (*proto_compute_v1.Receipt, error) {
 		LogStreams: []string{"run.log"},
 	}
 	rec := &proto_compute_v1.Receipt{
-		State:  state,
-		Inputs: map[string]string{},
+		State:           state,
+		Inputs:          map[string]string{},
+		OutputLocations: p.Job.ResolveOutputLocations(id),
 	}
 	for port, in := range p.Inputs {
 		rec.Inputs[port] = in.Artifact
@@ -134,7 +154,10 @@ func (p *Plan) Run(ctx context.Context) (*proto_compute_v1.Receipt, error) {
 	if err = project.SaveReceipt(dir, rec); err != nil {
 		return nil, err
 	}
-	if err = checkTools(ctx, p.Tools); err == nil {
+	if err = p.checkProviders(ctx); err == nil {
+		err = checkTools(ctx, p.Tools)
+	}
+	if err == nil {
 		var code int
 		code, err = worker.Run(ctx, p.Job, dir)
 		if code >= 0 {
@@ -148,7 +171,7 @@ func (p *Plan) Run(ctx context.Context) (*proto_compute_v1.Receipt, error) {
 		err = ctx.Err()
 	}
 	if err == nil {
-		rec.CheckpointId, err = p.publish(id, state)
+		rec.CheckpointId, err = p.publish(ctx, id, rec)
 	}
 	state.Status = proto.String("complete")
 	if err != nil {

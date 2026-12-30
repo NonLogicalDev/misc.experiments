@@ -1,0 +1,66 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontColor #142942
+skinparam sequence {
+  ArrowColor #375574
+  ArrowFontColor #183450
+  ArrowFontSize 13
+  LifeLineBorderColor #97A9BE
+  ParticipantBorderColor #36658C
+  ParticipantBackgroundColor #E8F2FC
+  DividerBackgroundColor #E8F2FC
+  DividerBorderColor #94B2C9
+  GroupBorderColor #8299B1
+  MessageAlign center
+}
+skinparam SequenceMessageAlign center
+skinparam NoteBackgroundColor #F4F7FB
+skinparam NoteBorderColor #BACAD8
+title SphereDim   /   Publish one external splat and one local report
+
+participant "spheredim run" as cli #EDE9FC
+participant "Pipeline program" as job #EDE9FC
+database "Project" as db #FFF2D7
+participant "Project API" as api
+participant "survey\nArtifact server" as proxy #D9F3ED
+collections "Published files" as store #FFF2D7
+
+== Before the run ==
+cli -> db : Record attempt and expand output locations
+cli -> api : ArtifactRegistry.List
+api --> cli : Registered providers
+break survey is unavailable
+  cli -> db : Save failed receipt
+end
+
+== Program writes both outputs ==
+cli -> job : Launch with attempt ID and resource URIs
+job -> store : Write and rename tinted.splat
+job -> db : Write outputs/metrics.json
+job --> cli : Exit successfully
+
+== Verify and publish ==
+cli -> db : Validate metrics.json
+cli -> api : HEAD /api/resources/survey/results/{attempt}/tinted.splat
+api -> proxy : HEAD /results/{attempt}/tinted.splat
+proxy -> store : Inspect file
+store --> proxy : File size
+proxy --> api : Status and file size if known
+api --> cli : Headers only
+alt Both outputs verified
+  cli -> db : Commit both artifact IDs and one checkpoint
+else Any output fails
+  cli -> db : Save failed receipt without publishing a checkpoint
+end
+
+== Read the splat from a downstream node ==
+cli -> api : GET /api/resources/survey/results/{attempt}/tinted.splat
+api -> proxy : GET /results/{attempt}/tinted.splat
+proxy -> store : Read splat
+store --> proxy : File bytes
+proxy --> api : Stream
+api --> cli : Stage input for the next program
+@enduml

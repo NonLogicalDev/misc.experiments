@@ -61,6 +61,10 @@ message Output {
   string artifact_id = 2; // Known for imports. Attempts publish their own bindings.
   optional string content_type = 3;
   repeated string member_media_types = 4;
+  // The program writes this resource itself. {attempt} expands at execution.
+  // Leave empty for files under the command's outputs directory.
+  string location = 5;
+  RetentionTag retention_tag = 6;
 }
 message Link {
   string from_id = 1;

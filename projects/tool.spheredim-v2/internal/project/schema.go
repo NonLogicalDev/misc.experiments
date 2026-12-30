@@ -171,7 +171,24 @@ func validateGraph(
 				return fmt.Errorf("viewer node %s: %w", n.Id, err)
 			}
 		}
+		locations := map[string]string{}
 		for port, out := range n.Outputs {
+			if !knownTag(out.GetRetentionTag()) {
+				return fmt.Errorf("unknown retention tag for %s.%s", n.Id, port)
+			}
+			if loc := out.GetLocation(); loc != "" {
+				_, path, ok := ParseResource(loc)
+				if !ok || strings.ContainsAny(strings.ReplaceAll(path, "{attempt}", ""), "{}") {
+					return fmt.Errorf("output %s.%s: expected resource:provider/path with optional {attempt}", n.Id, port)
+				}
+				if n.Executor == nil || out.ArtifactId != "" {
+					return fmt.Errorf("output %s.%s: only computed outputs can declare a location", n.Id, port)
+				}
+				if prev, exists := locations[loc]; exists {
+					return fmt.Errorf("node %s: outputs %s and %s share location %q", n.Id, prev, port, loc)
+				}
+				locations[loc] = port
+			}
 			if loader && out.GetArtifactId() == "" {
 				return fmt.Errorf("missing loader artifact %s.%s", n.Id, port)
 			}

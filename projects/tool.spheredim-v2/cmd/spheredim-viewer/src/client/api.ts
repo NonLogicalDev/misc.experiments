@@ -105,7 +105,7 @@ export async function readAsset(id: string, signal?: AbortSignal) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-export type ArtifactLocation = { machine: string; path: string };
+export type ArtifactLocation = { machine: string; path: string } | { resource: string };
 export async function readArtifactLocation(
   id: string,
   signal?: AbortSignal,
@@ -115,8 +115,14 @@ export async function readArtifactLocation(
     `${projectBase}/api/locations/${encodeURIComponent(id)}`,
     signal,
   );
+  if (location && "resource" in location && location.resource) {
+    if (!location.resource.startsWith(resourcePrefix)) throw Error("Invalid resource location");
+    resourceParts(location.resource.slice(resourcePrefix.length));
+    return { resource: location.resource };
+  }
   if (
-    typeof location?.machine !== "string" ||
+    !location || !("machine" in location) ||
+    typeof location.machine !== "string" ||
     !location.machine.trim() ||
     typeof location.path !== "string" ||
     !location.path.trim()

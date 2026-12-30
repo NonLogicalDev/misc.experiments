@@ -186,7 +186,7 @@ Open the new checkpoint from history to replay that selection. Opening the viewe
 
 See the [UML component and sequence diagrams](diagrams/README.md) for service boundaries, checkpoint writes and on-demand reads.
 
-Run trusted commands only. The native worker inherits its host's permissions. Each attempt has `inputs/`, `scratch/`, `outputs/` and `run.log`. Published files stay in `outputs/`. Copy the complete project when moving it. The separate `spheredim-worker` accepts one resolved job over stdin. The local CLI runs the same worker code directly. Dispatch across machines and environment provisioning are still external.
+Run trusted commands only. The native worker inherits its host's permissions. Each attempt has `inputs/`, `scratch/`, `outputs/` and `run.log`. Local results stay in `outputs/`. When moving a project, copy its directory and keep its [external outputs](#publish-an-external-output) reachable. The separate `spheredim-worker` accepts one resolved job over stdin. The local CLI runs the same worker code directly. Dispatch across machines and environment provisioning are still external.
 
 For development, `go run build.go web` builds the browser interface in `cmd/spheredim-viewer/dist`. From the v2 root, run `go run ./cmd/spheredim-viewer PROJECT` to serve that directory. Run the full build again to embed interface changes in the standalone launcher. Only `spheredim-viewer` accepts `--web` and `--viewer`. Both options work with a local project or `--server URL`.
 
@@ -251,11 +251,42 @@ Prefer kernel transfers when the artifact server can send bytes unchanged. Choos
 
 These optimizations apply to each connection separately. The artifact proxy, project API and standalone viewer use Go HTTP reverse proxies with reusable 32 KiB buffers. Each still copies response bodies. A worker with a local mount can skip the HTTP path entirely.
 
+### Publish an external output
+
+Declare where readers will find each result in the graph. Start the artifact server before running the node. The program decides how to write the result, whether that means renaming a file on a mount or using a storage service's own client.
+
+The [runnable storage example](../examples/storage) uses these node outputs.
+
+```json
+{
+  "outputs": {
+    "splat": {
+      "location": "resource:survey/results/{attempt}/tinted.splat",
+      "mediaType": "application/octet-stream",
+      "contentType": "model/vnd.spheredim.splat",
+      "retentionTag": "MAINLINE"
+    },
+    "metrics": { "mediaType": "application/json", "retentionTag": "INTERMEDIATE" }
+  }
+}
+```
+
+Only the local file belongs in the executor's `Command.outputs` map, here `{"metrics":"metrics.json"}`. An output port with a `location` must have a unique `resource:provider/path`. Retention tags are optional and independent of location.
+
+1. Inspect the output templates with `spheredim plan PROJECT NODE`. Planning makes no network calls.
+2. Run `spheredim run PROJECT NODE --server URL` with the project API base URL. SphereDim checks that each output provider is registered. Use `{attempt}` to give each run its own path. For a fixed path, the engine checks for HTTP 404 before launching to avoid reusing an existing file.
+3. The worker sets `SPHEREDIM_ATTEMPT_ID` and `SPHEREDIM_OUTPUT_LOCATIONS` for programs with external outputs. The latter is a JSON object mapping external port names to expanded URIs. The [example program](../examples/storage/process.py) writes a temporary file and renames it into place before exiting. Programs must keep published bytes immutable.
+4. The CLI checks local files and sends an HTTP HEAD request for each external output. HTTP 200 confirms the path is readable. The engine records the size when supplied. The program remains responsible for validating the contents. If any check fails, the attempt receipt retains the declared locations and the project publishes no checkpoint.
+
+Use `spheredim locate PROJECT ID` or the viewer's **Copy artifact location** to get a path or resource URI. An offline provider leaves the location visible. The project’s garbage collector never removes provider files. The pipeline owns cleanup, including files left by failed attempts.
+
+The [publication sequence](diagrams/README.md#publish-an-external-output) shows the local CLI workflow. Running the standalone worker with a planned job uses its attempt directory name as the ID. The worker passes the same environment to the program. It does not register providers or publish a project checkpoint.
+
 ### Bind worker inputs
 
 A project can identify a capture with `{"id":"capture","locations":["resource:survey/raw/scan.zip"]}`. Initialization records the location without copying the ZIP. When the provider is registered, the viewer can read it through the project's usual `/api/assets/capture` URL.
 
-The worker operator supplies the actual locations on each machine. Pass a trusted JSON file to `spheredim plan PROJECT NODE --resources bindings.json` and use the same flag with `spheredim run`. Key the file by the exact input artifact ID.
+Pass `--server URL` to `plan` and `run` to resolve resource inputs through the project API. The worker downloads these inputs to the attempt directory. To use a local mount or a different endpoint, pass a trusted JSON file with `--resources bindings.json`. Bindings keyed by exact artifact ID take precedence over automatic resolution.
 
 ```json
 {

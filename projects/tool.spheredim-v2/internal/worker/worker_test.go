@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -55,6 +56,12 @@ func TestMain(m *testing.M) {
 		must(res.Body.Close())
 	case "literal":
 		fmt.Print(os.Args[3])
+	case "output-env":
+		var ports map[string]string
+		must(json.Unmarshal([]byte(os.Getenv("SPHEREDIM_OUTPUT_LOCATIONS")), &ports))
+		fmt.Println(os.Getenv("SPHEREDIM_ATTEMPT_ID"))
+		fmt.Println(ports["mesh"])
+		fmt.Println(ports["view"])
 	case "link":
 		must(os.Symlink("../run.log", "outputs/link"))
 	case "redirect":
@@ -180,6 +187,54 @@ func TestLiteralArguments(t *testing.T) {
 		t.Fatalf("exit %d: %v", code, err)
 	}
 	checkContents(t, filepath.Join(dir, "outputs/data"), literal)
+}
+
+func TestProgramOutputLocations(t *testing.T) {
+	t.Setenv("SPHEREDIM_ATTEMPT_ID", "inherited")
+	t.Setenv("SPHEREDIM_OUTPUT_LOCATIONS", "inherited")
+	var job Job
+	if err := json.Unmarshal([]byte(`{"outputLocations":{"mesh":"resource:survey/{attempt}/{attempt}.usdz","view":"resource:survey/index.json"}}`), &job); err != nil {
+		t.Fatal(err)
+	}
+	job.Argv = tool("output-env")
+	dir := filepath.Join(t.TempDir(), "run-1.2")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if code, err := Run(context.Background(), job, "."); code != 0 || err != nil {
+		t.Fatalf("exit %d: %v", code, err)
+	}
+	checkRunLog(t, dir, "run-1.2", "resource:survey/run-1.2/run-1.2.usdz", "resource:survey/index.json")
+	if entries, err := os.ReadDir("outputs"); err != nil || len(entries) != 0 {
+		t.Fatalf("expected no local outputs, got %v, %v", entries, err)
+	}
+
+	// Reuse the same templates for another attempt alongside a local file.
+	job.Stdout, job.Outputs = "report", []string{"report"}
+	if err := os.Mkdir("run-2", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := Run(context.Background(), job, "run-2"); code != 0 || err != nil {
+		t.Fatalf("exit %d: %v", code, err)
+	}
+	checkContents(t, "run-2/outputs/report", "run-2\nresource:survey/run-2/run-2.usdz\nresource:survey/index.json\n")
+}
+
+func TestOutputLocationAttemptID(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "unsafe%2Fid")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	job := Job{Argv: tool("noop"), OutputLocations: map[string]string{"mesh": "resource:survey/{attempt}/mesh"}}
+	if code, err := Run(context.Background(), job, dir); code != -1 || err == nil {
+		t.Fatalf("expected invalid attempt ID, got exit %d: %v", code, err)
+	}
+	// Existing jobs without templates have no attempt ID requirement.
+	job.OutputLocations = nil
+	if code, err := Run(context.Background(), job, dir); code != 0 || err != nil {
+		t.Fatalf("exit %d: %v", code, err)
+	}
 }
 
 func TestSetupAndOutputFailures(t *testing.T) {

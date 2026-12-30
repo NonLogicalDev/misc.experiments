@@ -22,6 +22,14 @@ The [local engine](../../internal/engine/run.go) calls the worker in process. An
 
 In the [composition example](../../examples/composition), the [compose command](../../internal/engine/compose.go) saves the graph revision, viewer node, parent checkpoint IDs and five port bindings. Replaying the checkpoint requires the original files to remain available.
 
+## Publish an external output
+
+![The program writes directly to provider storage. The CLI checks registration and reads headers before publishing a checkpoint.](publication.svg)
+
+[Publication sequence source](publication.puml)
+
+In the [storage example](../../examples/storage), the program writes a splat to a directory that the file addon already serves. It writes a small JSON report to the project. The engine checks both outputs and publishes them together. The [worker](../../internal/worker/worker.go) runs inside the CLI in this sequence.
+
 ## Open a checkpoint and show a layer
 
 ![UML sequence diagram showing GetProject, the USDA layout, initial camera and splat reads, and a later point cloud request](replay.svg)

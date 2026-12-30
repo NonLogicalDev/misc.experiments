@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,11 +29,12 @@ type nodeArg struct {
 	Project   string `arg:"" type:"existingdir"`
 	Node      string `arg:"" help:"Node ID or graph@revision/node."`
 	Resources string `type:"existingfile" help:"Trusted JSON map from exact artifact IDs to worker resources (path, url, direct)."`
+	Server    string `placeholder:"URL" help:"SphereDim API for reading and verifying resource: artifacts."`
 }
 
 func (a nodeArg) resolve() (*engine.Plan, error) {
 	if a.Resources == "" {
-		return engine.Resolve(a.Project, a.Node)
+		return engine.ResolveWithServer(a.Project, a.Node, nil, a.Server)
 	}
 	f, err := os.Open(a.Resources)
 	if err != nil {
@@ -53,7 +55,7 @@ func (a nodeArg) resolve() (*engine.Plan, error) {
 			return nil, fmt.Errorf("--resources: invalid artifact ID %q", id)
 		}
 	}
-	return engine.ResolveWithResources(a.Project, a.Node, resources)
+	return engine.ResolveWithServer(a.Project, a.Node, resources, a.Server)
 }
 
 type Selection struct {
@@ -135,7 +137,7 @@ var cli struct {
 	Locate   struct {
 		Project  string `arg:"" type:"existingdir"`
 		Artifact string `arg:""`
-	} `cmd:"" help:"Resolve a local artifact ID."`
+	} `cmd:"" help:"Print an artifact's local path or resource URI."`
 	View struct {
 		Project     string `arg:"" type:"existingdir"`
 		Checkpoint  string `help:"Checkpoint ID. Defaults to the project's preferred checkpoint."`
@@ -249,6 +251,11 @@ func execute(c *kong.Context) error {
 		return openViewer(cli.View.Project, cli.View.Checkpoint, cli.View.CameraLayer)
 	case "locate":
 		path, err := project.AssetPath(cli.Locate.Project, cli.Locate.Artifact)
+		var ref *project.ResourceLocation
+		if errors.As(err, &ref) {
+			fmt.Println(ref.URI())
+			return nil
+		}
 		if err == nil {
 			fmt.Println(path)
 		}

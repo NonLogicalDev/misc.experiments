@@ -48,6 +48,10 @@ func (s *projectService) ListAttempts(context.Context, *connect.Request[pb.ListA
 
 func (s *projectService) GetLocation(_ context.Context, r *connect.Request[pb.GetLocationIn]) (*connect.Response[pb.GetLocationOut], error) {
 	path, err := project.AssetPath(s.root, r.Msg.Id)
+	var ref *project.ResourceLocation
+	if errors.As(err, &ref) {
+		return connect.NewResponse(&pb.GetLocationOut{Resource: ref.URI()}), nil
+	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("artifact unavailable"))
 	}
