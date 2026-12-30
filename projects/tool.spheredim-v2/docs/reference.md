@@ -228,7 +228,13 @@ For example, start the project API on `192.168.1.10` and the artifact server on 
 
 `--listen` selects one local IP for both the outgoing registration and incoming resource requests. The project API connects back to the source IP it observed and the port supplied by the artifact server. Omit `--port` to use an available port.
 
-To see active IDs, request `GET /api/artifact-servers` from the project API. If the ID is in use, startup fails. Add `--force` to replace the registration for every project using that ID. Renewals omit `--force`, so the old process exits when it encounters the replacement.
+Open **Artifacts** in the viewer to see the artifact servers registered with the project API across all projects. Each entry shows the endpoint, renewal and expiration times, resource prefixes, read operations and RPC services. The artifact count covers the selected project. An artifact with locations on two servers counts once on each. The viewer refreshes the list every five seconds while the tab is open.
+
+To distinguish storage locations on one machine, start a server for each location with its own configuration and ID. Use `--description "Survey archive"` to explain what a server provides. Anyone with viewer access can read this description. The registry omits command arguments and local configuration files.
+
+For the same details in a client, use `ArtifactRegistry.List`. For IDs alone, request `GET /api/artifact-servers` from the project API.
+
+If the ID is in use, startup fails. Add `--force` to replace the registration for every project using that ID. Renewals omit `--force`, so the old process exits when it encounters the replacement.
 
 The proxy calls [ArtifactRegistry](../proto/spheredim/rpc/v1/registry.proto) at `/api/rpc` using Connect with binary protobuf. It calls `Register` at startup, renews every 10 seconds and calls `Unregister` on shutdown. The API keeps registrations in memory. A registration expires after 30 seconds without a renewal.
 

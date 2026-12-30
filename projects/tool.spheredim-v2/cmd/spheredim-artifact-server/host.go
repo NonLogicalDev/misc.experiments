@@ -17,7 +17,7 @@ import (
 )
 
 // The parent owns the socket paths and gives each child its own listening descriptor.
-func host(parent context.Context, config string, publish func(context.Context, http.Handler) error) error {
+func host(parent context.Context, config string, publish func(context.Context, routes) error) error {
 	routes, err := readConfig(config)
 	if err != nil {
 		return err

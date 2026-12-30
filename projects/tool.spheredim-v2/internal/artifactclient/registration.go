@@ -16,12 +16,19 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1"
 	services "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1/proto_rpc_v1connect"
 )
 
 var registrationName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$`)
+
+type Registration struct {
+	ID, Description string
+	Force           bool
+	Implementations []*pb.ArtifactImplementation
+}
 
 // A loopback listener can only accept callbacks from a local project API.
 func registrationURL(serverURL, name string, localOnly bool) (*url.URL, error) {
@@ -59,8 +66,8 @@ func registrationURL(serverURL, name string, localOnly bool) (*url.URL, error) {
 
 // ServeRegistered uses the same local IP for registration and resource reads.
 // An empty listenIP selects loopback. The lease lasts until ctx is canceled.
-func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name, listenIP string, port int, force bool) error {
-	endpoint, err := registrationURL(serverURL, name, listenIP == "")
+func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, listenIP string, port int, reg Registration) error {
+	endpoint, err := registrationURL(serverURL, reg.ID, listenIP == "")
 	if err != nil {
 		return err
 	}
@@ -92,7 +99,15 @@ func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name,
 
 	var instance [16]byte
 	rand.Read(instance[:])
-	identity := &pb.RegisterIn{Name: name, Port: uint32(listener.Addr().(*net.TCPAddr).Port), Instance: fmt.Sprintf("%x", instance), Force: force}
+	identity := &pb.RegisterIn{
+		Name: reg.ID, Port: uint32(listener.Addr().(*net.TCPAddr).Port),
+		Instance: fmt.Sprintf("%x", instance), Force: reg.Force,
+		Description: reg.Description, Implementations: reg.Implementations,
+	}
+	// An oversized registration would otherwise retry every HTTP 429 forever.
+	if proto.Size(identity) > 64<<10 {
+		return errors.New("artifact server registration exceeds 64 KiB")
+	}
 	client := http.Client{
 		Transport:     &http.Transport{DialContext: dialer.DialContext},
 		Timeout:       3 * time.Second,
@@ -103,7 +118,7 @@ func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name,
 	owned := false
 	defer func() {
 		if owned {
-			req := connect.NewRequest(&pb.UnregisterIn{Name: name, Port: identity.Port, Instance: identity.Instance})
+			req := connect.NewRequest(&pb.UnregisterIn{Name: reg.ID, Port: identity.Port, Instance: identity.Instance})
 			if _, err := registry.Unregister(context.Background(), req); err != nil {
 				fmt.Fprintln(os.Stderr, "Could not unregister. The lease will expire.")
 			}
@@ -135,7 +150,7 @@ func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name,
 		if !owned {
 			// Once displaced, this process must never take the ID back on renewal.
 			identity.Force = false
-			fmt.Println("Registered", name)
+			fmt.Println("Registered", reg.ID)
 		}
 		owned = true
 		if res.Msg.TtlMillis == 0 {

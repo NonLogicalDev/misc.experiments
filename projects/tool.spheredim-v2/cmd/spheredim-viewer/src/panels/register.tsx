@@ -10,6 +10,7 @@ import {
   type PanelProps,
 } from "../workspace";
 import ActivityPanel from "./ActivityPanel";
+import { ArtifactServersPanel } from "./ArtifactServersPanel";
 import { ArtifactPanel } from "./ArtifactPanel";
 function GraphPanel({ panel, context }: PanelProps) {
   const config = panel.component?.typedConfig;
@@ -99,6 +100,9 @@ function CheckpointListPanel({ context }: PanelProps) {
   return <>{context.checkpointList}</>;
 }
 export function registerBuiltinPanels() {
+  registerPanel("spheredim.viewer.v1.ArtifactServersPanel", ({ context }) => (
+    <ArtifactServersPanel project={context.project} />
+  ));
   registerPanel("spheredim.viewer.v1.GraphPanel", GraphPanel);
   registerPanel("spheredim.viewer.v1.Inspector", InspectorPanel);
   registerPanel("spheredim.viewer.v1.CheckpointList", CheckpointListPanel);

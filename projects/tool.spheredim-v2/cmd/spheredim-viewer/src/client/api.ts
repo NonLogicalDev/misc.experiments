@@ -79,11 +79,32 @@ export async function readAttempts(signal?: AbortSignal): Promise<Attempt[]> {
   }));
 }
 
-export async function readArtifactServers(signal?: AbortSignal) {
-  const out = await projectRead<{ names?: string[] }, string[]>(
+export type ArtifactImplementation = {
+  name: string;
+  prefix?: string;
+  services?: string[];
+  operations?: string[];
+  defaultReader?: boolean;
+};
+export type ArtifactServer = {
+  id: string;
+  description?: string;
+  endpoint?: string;
+  renewedAt?: string;
+  expiresAt?: string;
+  implementations?: ArtifactImplementation[];
+};
+
+export async function readArtifactRegistry(signal?: AbortSignal): Promise<ArtifactServer[]> {
+  const out = await projectRead<{ names?: string[]; servers?: ArtifactServer[] }, string[]>(
     "List", {}, "/api/artifact-servers", signal, "", "ArtifactRegistry",
   );
-  return Array.isArray(out) ? out : out.names ?? [];
+  if (!Array.isArray(out) && out.servers) return out.servers;
+  return (Array.isArray(out) ? out : out.names ?? []).map((id) => ({ id }));
+}
+
+export async function readArtifactServers(signal?: AbortSignal) {
+  return (await readArtifactRegistry(signal)).map((server) => server.id);
 }
 
 // Resource URLs stay stable when the viewer switches projects.

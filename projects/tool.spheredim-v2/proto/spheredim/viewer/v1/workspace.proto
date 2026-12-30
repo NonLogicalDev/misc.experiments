@@ -60,6 +60,7 @@ message Inspector {}
 message CheckpointList {}
 message ArtifactPanel { string port = 1; }
 message ActivityPanel {}
+message ArtifactServersPanel {}
 message CameraPicker { string view_name = 1; }
 message WebPanel {
   string url = 1;

@@ -1,0 +1,107 @@
+.artifact-servers {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 0 16px 16px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.artifact-servers :is(.registry-bar, header, footer, button) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.artifact-servers .registry-bar {
+  padding: 14px 0;
+}
+.artifact-servers :is(h2, h3) {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.artifact-servers :is(.registry-bar span, footer, thead, header code) {
+  color: var(--muted);
+}
+.artifact-servers :is(button, section) {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.artifact-servers button {
+  margin-left: auto;
+  padding: 5px 9px;
+}
+.artifact-servers button:hover {
+  background: var(--hover);
+}
+.artifact-servers section {
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+.artifact-servers header {
+  background: #192430;
+  padding: 10px 12px;
+}
+.artifact-servers header svg {
+  color: var(--teal);
+}
+.artifact-servers .registry-count {
+  margin-left: auto;
+  color: var(--accent);
+}
+.artifact-servers section p {
+  margin: 10px 12px;
+}
+.artifact-servers :is(.registry-warning, [role=alert]) {
+  color: #efb986;
+}
+.artifact-servers table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+.artifact-servers :is(th, td, footer) {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.artifact-servers th {
+  font-weight: 500;
+}
+.artifact-servers thead th:is(:first-child, :nth-child(3)) {
+  width: 18%;
+}
+.artifact-servers td code {
+  display: block;
+}
+.artifact-servers footer {
+  gap: 16px;
+  font-size: 11px;
+}
+@container (max-width: 760px) {
+  .artifact-servers .registry-count {
+    margin-left: 0;
+  }
+  .artifact-servers thead {
+    display: none;
+  }
+  .artifact-servers :is(table, tbody, tr, td, th) {
+    display: block;
+    border: 0;
+    padding: 0;
+  }
+  .artifact-servers tr {
+    padding: 10px 12px;
+    line-height: 1.6;
+    border-top: 1px solid var(--line);
+  }
+  .artifact-servers th {
+    color: var(--teal);
+  }
+  .artifact-servers td:nth-child(3) {
+    color: var(--muted);
+  }
+}

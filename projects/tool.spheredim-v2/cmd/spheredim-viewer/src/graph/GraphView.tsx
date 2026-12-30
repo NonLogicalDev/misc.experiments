@@ -206,8 +206,15 @@ export function GraphView({
       className="graph-view"
       ref={viewport}
       onPointerDown={(e) => {
-        if (e.button !== 0 || (e.target as Element).closest("button, a"))
+        if (
+          e.button !== 0 ||
+          (e.target as Element).closest(
+            "button, a, input, textarea, select, [contenteditable]",
+          )
+        )
           return;
+        // Pointer capture tracks the pan but leaves native text selection active.
+        e.preventDefault();
         manuallyChanged.current = true;
         dragging.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
         e.currentTarget.setPointerCapture(e.pointerId);

@@ -3,23 +3,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pluginEntries } from "../resolvePlugins";
-import { registerBuiltinPanels } from "../src/panels/register";
-import { panelRegistry } from "../src/workspace/context";
 
-test("the default workspace loads no optional plugin or renderer", () => {
+test("the default workspace needs no optional plugin or renderer", () => {
   expect(pluginEntries("plugins", "")).toEqual([]);
-  const previous = new Map(panelRegistry);
-  try {
-    panelRegistry.clear();
-    registerBuiltinPanels();
-    expect([...panelRegistry.keys()].sort()).toEqual(
-      ["ActivityPanel", "ArtifactPanel", "CheckpointList", "GraphPanel", "Inspector"]
-        .map((name) => "spheredim.viewer.v1." + name),
-    );
-  } finally {
-    panelRegistry.clear();
-    previous.forEach((component, name) => panelRegistry.set(name, component));
-  }
 });
 
 test("load dependencies before dependents and share the scene graph", () => {

@@ -1,0 +1,42 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { defaultWorkspace, withArtifactServers } from "../src/app/defaultWorkspace";
+import { ArtifactServerList } from "../src/panels/ArtifactServersPanel";
+import { selectedTab } from "../src/workspace/routes";
+
+test("the registry is available alongside saved panels without breaking existing links", () => {
+  const saved = { title: "Old files", root: { panel: { id: "artifacts" } } };
+  const workspace = withArtifactServers({ windows: [{ tabs: [saved] }] });
+  const tabs = withArtifactServers(workspace).windows!.flatMap(w => w.tabs ?? []);
+  const open = (key: string) => tabs[selectedTab(tabs, new URLSearchParams({ tab: key })).index];
+  expect(open("artifacts").title).toBe("Old files");
+  expect(open("artifacts-2").title).toBe("Artifacts");
+  expect(tabs.filter(t => t.title === "Artifacts")).toHaveLength(1);
+  const defaults = withArtifactServers(defaultWorkspace).windows!.flatMap(w => w.tabs ?? []);
+  expect(defaults.filter(t => t.title === "Artifacts")).toHaveLength(1);
+});
+
+test("the registry shows public routes and counts each available artifact once per server", () => {
+  const html = renderToStaticMarkup(<ArtifactServerList
+    project={{ id: "scan", artifacts: [
+      { id: "a", locations: ["resource:nas/a", "resource:nas/b", "resource:offline/a"] },
+      { id: "b", availability: "EXPIRED", locations: ["resource:nas/c", "resource:gone/c"] },
+    ] }}
+    servers={[{ id: "nas", endpoint: "[::1]:9000", description: "Survey archive", implementations: [
+      { name: "files", defaultReader: true },
+      { name: "usd", prefix: "scenes", operations: ["stage.usda"] },
+      { name: "metadata", services: ["scan.v1.Index"] },
+    ] }]}
+  />);
+  for (const text of ["[::1]:9000", "Survey archive", "Default reader", "resource:nas/scenes/",
+    "/stage.usda", "RPC only", "scan.v1.Index", "1 artifact in this project", "offline"])
+    expect(html).toContain(text);
+  expect(html).not.toContain("gone");
+});
+
+test("an empty registry is distinct from a server that only reports its ID", () => {
+  const view = (servers: { id: string }[]) =>
+    renderToStaticMarkup(<ArtifactServerList project={{ id: "scan" }} servers={servers} />);
+  expect(view([])).toContain("No artifact servers");
+  expect(view([{ id: "older" }])).toContain("Configuration unavailable");
+});

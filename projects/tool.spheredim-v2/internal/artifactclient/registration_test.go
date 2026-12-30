@@ -24,7 +24,7 @@ func TestRegistrationOrigin(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	reject := func(url, name string) error {
-		return artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), url, name, "", 0, false)
+		return artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), url, "", 0, artifactclient.Registration{ID: name})
 	}
 	for _, raw := range []string{
 		"https://127.0.0.1", "http://example.org", "http://192.0.2.1", "http://127.0.0.1:0",
@@ -40,15 +40,20 @@ func TestRegistrationOrigin(t *testing.T) {
 			t.Errorf("accepted name %q", name)
 		}
 	}
+	reg := artifactclient.Registration{ID: "survey"}
 	for _, ip := range []string{"0.0.0.0", "::", "224.0.0.1", "localhost", "127.0.0.1:80"} {
-		if err := artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), "http://example.org", "survey", ip, 0, false); err == nil {
+		if err := artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), "http://example.org", ip, 0, reg); err == nil {
 			t.Errorf("accepted listen address %q", ip)
 		}
 	}
 	for _, origin := range []string{"http://example.org", "http://192.0.2.1:5189"} {
-		if err := artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), origin, "survey", "127.0.0.1", 0, false); err != nil {
+		if err := artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), origin, "127.0.0.1", 0, reg); err != nil {
 			t.Error(err)
 		}
+	}
+	reg.Description = strings.Repeat("x", 64<<10)
+	if err := artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), "http://localhost", "", 0, reg); err == nil {
+		t.Error("accepted an oversized registration")
 	}
 }
 
@@ -161,7 +166,7 @@ func TestRegistrationLease(t *testing.T) {
 				}
 				w.WriteHeader(204)
 			})
-			err := artifactclient.ServeRegistered(ctx, handler, registry.URL, "survey", listen, 0, force)
+			err := artifactclient.ServeRegistered(ctx, handler, registry.URL, listen, 0, artifactclient.Registration{ID: "survey", Force: force})
 			if tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
 				t.Errorf("unexpected error %v, want %q", err, tc.wantError)
 			}

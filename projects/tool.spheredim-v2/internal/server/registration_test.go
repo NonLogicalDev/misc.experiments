@@ -200,6 +200,26 @@ func TestArtifactServerPeerAddress(t *testing.T) {
 	send("[2001:db8::11]:1234", "Unregister", 409)
 	send("192.0.2.10:1236", "Unregister", 200)
 	send("[2001:db8::11]:1234", "Register", 200)
+	req := httptest.NewRequest("POST", "/api/rpc/spheredim.rpc.v1.ArtifactRegistry/List", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var out struct {
+		Names   []string
+		Servers []struct {
+			ID, Endpoint         string
+			RenewedAt, ExpiresAt time.Time
+		}
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || !slices.Equal(out.Names, []string{"tiles"}) ||
+		len(out.Servers) != 1 || strings.Contains(rec.Body.String(), strings.Repeat("c", 32)) {
+		t.Fatalf("unexpected public list for a legacy registration: %s", rec.Body)
+	}
+	info := out.Servers[0]
+	if info.ID != "tiles" || info.Endpoint != "[2001:db8::11]:8200" || info.ExpiresAt.Sub(info.RenewedAt) != 30*time.Second {
+		t.Fatalf("unexpected public lease: %+v", info)
+	}
 }
 
 func TestArtifactServerRegistrationChecks(t *testing.T) {
@@ -217,7 +237,7 @@ func TestArtifactServerRegistrationChecks(t *testing.T) {
 		{"invalid binary", []byte{0xff}, 400},
 		{"old JSON", []byte(`{"port":8200,"instance":"0123456789abcdef0123456789abcdef"}`), 400},
 		{"unknown field", append(bytes.Clone(valid), 0xf8, 0x07, 1), 400},
-		{"oversized body", bytes.Repeat(valid, 64), 429},
+		{"oversized body", bytes.Repeat(valid, 2048), 429},
 		{"missing name", registrationBody(t, "", 8200, instance), 400},
 		{"invalid name", registrationBody(t, "bad/name", 8200, instance), 400},
 		{"zero port", registrationBody(t, "tiles", 0, instance), 400},

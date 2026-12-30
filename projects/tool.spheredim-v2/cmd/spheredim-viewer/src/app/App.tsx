@@ -18,7 +18,7 @@ import { CheckpointList } from "../panels/CheckpointList";
 import { Inspector } from "../inspector/Inspector";
 import { useProjectSession } from "../client/useProjectSession";
 import { chooseSceneCheckpoint } from "../model/sceneSelection";
-import { defaultWorkspace } from "./defaultWorkspace";
+import { defaultWorkspace, withArtifactServers } from "./defaultWorkspace";
 export default function App() {
   const {
     project,
@@ -124,7 +124,7 @@ export default function App() {
     project && graph && node
       ? graphPorts(project, graph, attempts).bindings(node, attempt)
       : undefined;
-  const base = workspace ?? defaultWorkspace;
+  const base = useMemo(() => workspace ? withArtifactServers(workspace) : defaultWorkspace, [workspace]);
   const layout = project
     ? previewWorkspace(base, route, project, owner, graph, bindings, checkpoint)
     : base;

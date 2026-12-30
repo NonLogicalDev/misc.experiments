@@ -6,6 +6,7 @@ import { LogDrawer } from "../panels/LogDrawer";
 import {
   Workflow,
   Activity,
+  Database,
   Box,
   Orbit,
   ScatterChart,
@@ -111,6 +112,8 @@ function tabIcon(layout?: LayoutSpec): typeof Box {
       return Workflow;
     case "ActivityPanel":
       return Activity;
+    case "ArtifactServersPanel":
+      return Database;
     case "ModelPanel":
       if (layout?.panel?.component?.typedConfig?.format === "points-ply")
         return ScatterChart;
@@ -306,7 +309,7 @@ export function Workspace({
             <div className="empty">Workspace has no tabs.</div>
           )}
         </div>
-        {kind(root) !== "ActivityPanel" && (
+        {kind(root) !== "ActivityPanel" && kind(root) !== "ArtifactServersPanel" && (
           <LogDrawer job={job} context={context} />
         )}
       </div>

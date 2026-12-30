@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	pb "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1"
 )
 
 type implementation struct {
@@ -24,6 +26,17 @@ type implementation struct {
 	handler    http.Handler
 }
 type routes []implementation
+
+func (items routes) implementations() []*pb.ArtifactImplementation {
+	result := make([]*pb.ArtifactImplementation, 0, len(items))
+	for _, item := range items {
+		result = append(result, &pb.ArtifactImplementation{
+			Name: item.Name, Prefix: item.Prefix, Services: item.Services,
+			Operations: item.Operations, DefaultReader: item.Operations == nil,
+		})
+	}
+	return result
+}
 
 func validPath(s string) bool {
 	return fs.ValidPath(s) && s != "." && !strings.ContainsAny(s, "\\%?#") && strings.IndexFunc(s, func(r rune) bool { return r < 32 }) < 0

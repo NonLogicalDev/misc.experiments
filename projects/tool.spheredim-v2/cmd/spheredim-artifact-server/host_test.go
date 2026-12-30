@@ -16,6 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	pb "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/project"
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/server"
 )
@@ -92,7 +96,7 @@ func TestMachineHost(t *testing.T) {
 		if err := os.WriteFile(config, data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		return exec.CommandContext(ctx, bin, config, "--server", api.URL, "--id", "trip", "--force")
+		return exec.CommandContext(ctx, bin, config, "--server", api.URL, "--id", "trip", "--description", "Local scans", "--force")
 	}
 	registered := func() bool {
 		t.Helper()
@@ -123,7 +127,9 @@ func TestMachineHost(t *testing.T) {
 			t.Fatal("invalid configuration was published or did not exit", err)
 		}
 	}
-	cmd := run(files, usd, local)
+	rpc := child("rpc")
+	rpc["services"], rpc["operations"] = []string{"example.Info"}, []string{}
+	cmd := run(files, usd, local, rpc)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -146,6 +152,7 @@ func TestMachineHost(t *testing.T) {
 	if output, err := duplicateID.CombinedOutput(); err == nil || !strings.Contains(string(output), "owns this ID") {
 		t.Fatalf("expected a registration conflict for --name trip: %v %s", err, output)
 	}
+	checkPublicRoutes(t, api)
 	base := api.URL + "/api/resources/trip/"
 	for path, want := range map[string]string{
 		"x/model.usdz":                    "files /x/model.usdz bytes=4-8",
@@ -155,6 +162,7 @@ func TestMachineHost(t *testing.T) {
 		"rpc/example.Files/Inspect":       "files /example.Files/Inspect bytes=4-8",
 		"local/rpc/example.Files/Inspect": "cache /example.Files/Inspect bytes=4-8",
 		"rpc/example.USD/GetPrim":         "usd /example.USD/GetPrim bytes=4-8",
+		"rpc/example.Info/Read":           "rpc /example.Info/Read bytes=4-8",
 	} {
 		method := "GET"
 		if strings.Contains(path, "rpc/") {
@@ -190,5 +198,45 @@ func TestMachineHost(t *testing.T) {
 	}
 	if err := cmd.Wait(); err == nil || ctx.Err() != nil || registered() {
 		t.Fatal("failed child did not withdraw proxy", err)
+	}
+}
+
+func checkPublicRoutes(t *testing.T, api *httptest.Server) {
+	t.Helper()
+	req, err := http.NewRequest("POST", api.URL+"/api/rpc/spheredim.rpc.v1.ArtifactRegistry/List", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	res, err := api.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(res.Body)
+	var list pb.ListOut
+	if err != nil || res.StatusCode != 200 || protojson.Unmarshal(data, &list) != nil || len(list.Servers) != 1 || len(list.Names) != 1 {
+		t.Fatalf("unexpected registry response: %d %s (%v)", res.StatusCode, data, err)
+	}
+	s := list.Servers[0]
+	if list.Names[0] != "trip" || s.Id != "trip" || s.Description != "Local scans" || !strings.HasPrefix(s.Endpoint, "127.0.0.1:") ||
+		s.ExpiresAt.AsTime().Sub(s.RenewedAt.AsTime()) != 30*time.Second {
+		t.Fatalf("incorrect registration: %s", data)
+	}
+	want := map[string]*pb.ArtifactImplementation{
+		"files": {Name: "files", Services: []string{"example.Files"}, DefaultReader: true},
+		"cache": {Name: "cache", Prefix: "local", Services: []string{"example.Files"}, DefaultReader: true},
+		"usd":   {Name: "usd", Services: []string{"example.USD"}, Operations: []string{"stage.usda"}},
+		"rpc":   {Name: "rpc", Services: []string{"example.Info"}},
+	}
+	for _, got := range s.Implementations {
+		if !proto.Equal(got, want[got.Name]) {
+			t.Fatalf("unexpected route: %v", got)
+		}
+		delete(want, got.Name)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing routes: %v", want)
 	}
 }
