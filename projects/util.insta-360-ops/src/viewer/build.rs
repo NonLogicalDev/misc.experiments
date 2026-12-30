@@ -10,6 +10,23 @@ fn xcrun(args: &[&str]) -> PathBuf {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() == "linux" {
+        let mut build = cc::Build::new();
+        for name in [
+            "libavformat",
+            "libavcodec",
+            "libavutil",
+            "libswscale",
+            "epoxy",
+        ] {
+            let lib = pkg_config::probe_library(name)
+                .unwrap_or_else(|e| panic!("Install {name} development files: {e}"));
+            build.includes(lib.include_paths);
+        }
+        println!("cargo:rerun-if-changed=native/linux.c");
+        build.file("native/linux.c").compile("viewer_linux");
+    }
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "macos" {
         return;
     }
@@ -20,6 +37,7 @@ fn main() {
         other => panic!("unsupported Mac CPU: {other}"),
     };
     let sources = [
+        "../core/apple/Camera.swift",
         "../core/apple/Video.swift",
         "../core/apple/Timeline.swift",
         "../core/apple/Viewport.swift",

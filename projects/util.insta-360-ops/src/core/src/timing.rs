@@ -53,7 +53,7 @@ impl Timeline {
                 exposures.len().is_multiple_of(16),
                 "partial exposure record"
             );
-            for chunk in exposures.chunks_exact(16) {
+            for chunk in exposures.as_chunks::<16>().0 {
                 let t = format.micros(u64::from_le_bytes(chunk[..8].try_into()?))?;
                 if rows.is_empty() && t != start {
                     continue;

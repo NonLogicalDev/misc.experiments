@@ -129,11 +129,9 @@ fn jpeg(rgb: &[u8], width: usize, quality: u8) -> Result<Vec<u8>> {
     )?;
     Ok(buffer)
 }
-/// Decode the embedded equirectangular NV12 poster without running FFmpeg.
-pub fn poster(path: &Path, width: usize) -> Result<RgbImage> {
-    ensure!(width >= 2, "invalid poster width");
-    let primary = pair::primary(path);
-    let b = Trailer::read(&primary)?.payload(&primary, 2)?;
+/// Validated X5 preview with its 40-byte header, ready for GPU plane uploads.
+pub fn poster_nv12(path: &Path, trailer: &Trailer) -> Result<(usize, Vec<u8>)> {
+    let b = trailer.payload(path, 2)?;
     ensure!(b.len() >= 40, "truncated preview");
     let u32_at = |offset| u32::from_le_bytes(b[offset..offset + 4].try_into().unwrap()) as usize;
     let (w, h) = (u32_at(16), u32_at(20));
@@ -149,9 +147,18 @@ pub fn poster(path: &Path, width: usize) -> Result<RgbImage> {
             && b.len() == 40 + w * h * 3 / 2,
         "expected a 2:1 NV12 panorama preview"
     );
+    Ok((w, b))
+}
+
+/// Decode the embedded equirectangular NV12 poster without running FFmpeg.
+pub fn poster(path: &Path, width: usize) -> Result<RgbImage> {
+    ensure!(width >= 2, "invalid poster width");
+    let primary = pair::primary(path);
+    let (w, b) = poster_nv12(&primary, &Trailer::read(&primary)?)?;
+    let h = w / 2;
     let nv12 = &b[40..];
     let mut rgb = vec![0; w * h * 3];
-    for (i, p) in rgb.chunks_exact_mut(3).enumerate() {
+    for (i, p) in rgb.as_chunks_mut::<3>().0.iter_mut().enumerate() {
         let uv = w * h + (i / w / 2) * w + ((i % w) & !1);
         let y = nv12[i] as f32;
         let u = nv12[uv] as f32 - 128.;
@@ -222,7 +229,7 @@ pub fn export_folder(
     )
 }
 
-/// Request Apple VideoToolbox for HEVC decoding and encoding. Lens projection and
+/// Use VA-API on Linux or VideoToolbox on macOS for HEVC. Lens projection and
 /// the JPEG path are shared with the portable exporter. No silent encoder fallback.
 pub fn export_folder_accelerated(
     path: &Path,
@@ -320,8 +327,8 @@ pub fn export_with_options(
     source.hardware = hardware && !source.photo;
     source.adjustments = adjustments;
     ensure!(
-        !source.hardware || cfg!(target_os = "macos"),
-        "VideoToolbox exports require macOS"
+        !source.hardware || cfg!(any(target_os = "macos", target_os = "linux")),
+        "Hardware video export requires macOS or Linux"
     );
     let width = width.unwrap_or(source.side * 2);
     check_width(width)?;
@@ -334,7 +341,7 @@ pub fn export_with_options(
     progress(0, source.count);
     let outputs = source.write_outputs(&dir, width, correction, stitch, &mut progress);
     if source.hardware {
-        outputs.context("VideoToolbox HEVC export failed. Check FFmpeg and hardware support, or retry without --hardware in another output directory")?;
+        outputs.context("Hardware HEVC export failed. Check FFmpeg and hardware support, or retry without --hardware in another output directory")?;
     } else {
         outputs?;
     }
@@ -421,7 +428,23 @@ pub struct Source {
     count: usize,
 }
 
+fn vaapi_device() -> std::ffi::OsString {
+    std::env::var_os("INSTA360_VAAPI_DEVICE").unwrap_or_else(|| "/dev/dri/renderD128".into())
+}
+
 impl Source {
+    fn encoder(&self) -> &'static str {
+        if self.photo {
+            "jpeg"
+        } else if !self.hardware {
+            "libx264"
+        } else if cfg!(target_os = "linux") {
+            "hevc_vaapi"
+        } else {
+            "hevc_videotoolbox"
+        }
+    }
+
     pub fn open(selected: &Path) -> Result<Self> {
         let path = pair::primary(selected);
         ensure!(path.is_file(), "missing camera file {}", path.display());
@@ -486,7 +509,7 @@ impl Source {
                 trailer.payload(&path, 4)?
             };
             let timeline = crate::timing::Timeline::new(&meta, &exposures, count, fps)?;
-            Ok((motion::load(&path)?, timeline))
+            Ok((motion::load_from(&path, &trailer, &meta)?, timeline))
         })();
         let sensors = match sensors {
             Ok(data) => Ok(data),
@@ -542,6 +565,9 @@ impl Source {
             }
             if self.photo {
                 cmd.args(["-f", "jpeg_pipe"]);
+            } else if self.hardware && cfg!(target_os = "linux") {
+                cmd.args(["-hwaccel", "vaapi", "-hwaccel_device"])
+                    .arg(vaapi_device());
             } else if self.hardware {
                 cmd.args(["-hwaccel", "videotoolbox"]);
             }
@@ -705,6 +731,10 @@ impl Source {
         } else {
             let output = dir.join("panorama.mp4");
             let mut cmd = ffmpeg();
+            let vaapi = self.encoder() == "hevc_vaapi";
+            if vaapi {
+                cmd.arg("-vaapi_device").arg(vaapi_device());
+            }
             cmd.args([
                 "-f",
                 "rawvideo",
@@ -729,11 +759,13 @@ impl Source {
                 "-c:a",
                 "copy",
             ]);
-            if self.hardware {
+            cmd.args(["-c:v", self.encoder()]);
+            if vaapi {
+                // Keep the native hev1 tag. Forcing hvc1 corrupts VA-API output on FFmpeg 9.
+                cmd.args(["-rc_mode", "CQP", "-qp", "20"]);
+            } else if self.hardware {
                 // The hardware H.264 encoder rejects the X5's 5760×2880 output.
                 cmd.args([
-                    "-c:v",
-                    "hevc_videotoolbox",
                     "-allow_sw",
                     "0",
                     "-tag:v",
@@ -744,13 +776,15 @@ impl Source {
                     "nv12",
                 ]);
             } else {
-                cmd.args([
-                    "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
-                ]);
+                cmd.args(["-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p"]);
             }
             cmd.args([
                 "-vf",
-                "scale=out_color_matrix=bt709",
+                if vaapi {
+                    "scale=out_color_matrix=bt709,format=nv12,hwupload"
+                } else {
+                    "scale=out_color_matrix=bt709"
+                },
                 "-colorspace",
                 "bt709",
             ])
@@ -788,7 +822,7 @@ impl Source {
                 Orientation::Full => "full",
                 _ => "camera",
             },
-            "encoder":if self.photo {"jpeg"} else if self.hardware {"hevc_videotoolbox"} else {"libx264"},
+            "encoder":self.encoder(),
             "orientation":{"order":"wxyz","direction":"camera_to_world","axes":"right,up,back",
                 "method":"inertial estimate","heading":"relative to first frame"}
         });

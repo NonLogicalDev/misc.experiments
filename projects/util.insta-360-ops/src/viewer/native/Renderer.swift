@@ -8,15 +8,19 @@ private final class Pending<T: Sendable>: @unchecked Sendable {
     private let finished = DispatchSemaphore(value: 0)
     private var result: Result<T, Error>?
 
-    static func wait(_ run: @escaping @Sendable () async throws -> T) throws -> T {
+    static func start(_ run: @escaping @Sendable () async throws -> T) -> Pending<T> {
         let call = Pending()
         Task.detached(priority: .userInitiated) {
             do { call.result = .success(try await run()) }
             catch { call.result = .failure(error) }
             call.finished.signal()
         }
-        call.finished.wait()
-        return try call.result!.get()
+        return call
+    }
+
+    func wait() throws -> T {
+        finished.wait()
+        return try result!.get()
     }
 }
 
@@ -28,8 +32,11 @@ private final class Renderer {
     let queue: MTLCommandQueue
     let cache: CVMetalTextureCache
     let project: MTLComputePipelineState
-    let capture: MTLComputePipelineState
-    let estimateFlow: MTLComputePipelineState
+    // Build optional pipelines only when a capture or optical-flow stitch needs one.
+    private let captureKernel: MTLFunction
+    private let flowKernel: MTLFunction
+    private lazy var capture = try? gpu.makeComputePipelineState(function: captureKernel)
+    private lazy var estimateFlow = try? gpu.makeComputePipelineState(function: flowKernel)
     // Keep in sync with seamNodes in Projection.metal. Flow depends only on the lens pair.
     static let nodes = 512
     let flow: MTLBuffer
@@ -40,7 +47,7 @@ private final class Renderer {
 
     var video: Video?
     var timeline: Timeline?
-    var rig: UnsafeMutableRawPointer?
+    var rig: Camera?
     var calibration = [Float](repeating: 0, count: 23)
     var rotation = identity
     var sampling = identity
@@ -66,9 +73,9 @@ private final class Renderer {
                                                     options: .storageModePrivate)
             else { throw CocoaError(.featureUnsupported) }
         flow = displacements
-        estimateFlow = try device.makeComputePipelineState(function: match)
+        flowKernel = match
+        captureKernel = export
         project = try device.makeComputePipelineState(function: display)
-        capture = try device.makeComputePipelineState(function: export)
     }
 
     func close() {
@@ -77,7 +84,6 @@ private final class Renderer {
         source = nil
         timeline = nil
         video = nil
-        if let rig { x5_close(rig) }
         rig = nil
         rotation = identity
         sampling = identity
@@ -110,16 +116,14 @@ private final class Renderer {
 
     func photo(_ path: UnsafePointer<CChar>) throws {
         let url = URL(fileURLWithPath: String(cString: path))
-        var params = [Float](repeating: 0, count: 23)
-        guard url.pathExtension.lowercased() == "insp", let rig = x5_open(path, &params) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        defer { x5_close(rig) }
+        guard url.pathExtension.lowercased() == "insp" else { throw CocoaError(.fileReadCorruptFile) }
+        let loading = Pending.start { try Camera(url) }
         let photo = try LensPhoto(url: url, device: gpu)
+        let camera = try loading.wait()
         // Only replace a usable embedded poster after both calibration and image decoding succeeded.
         close()
-        calibration = params
-        x5_rotation(rig, 0, &rotation)
+        calibration = camera.calibration
+        camera.rotation(0, into: &rotation)
         textures = Array(repeating: photo.texture, count: 4)
         matrix = -1
     }
@@ -127,11 +131,14 @@ private final class Renderer {
     func open(_ path: UnsafePointer<CChar>) throws -> Double {
         close()
         let url = URL(fileURLWithPath: String(cString: path))
-        let clip = try Pending.wait { try await Video(url: url) }
-        guard let handle = clip.primaryURL.path.withCString({
-            x5_open_video($0, clip.split ? 1 : 0, &calibration)
-        }) else { throw CocoaError(.fileReadCorruptFile) }
-        rig = handle
+        let loading = Pending.start { try await Video(url: url) }
+        // Read calibration while AVFoundation probes the tracks. Split X3 files
+        // require both lenses and always use metadata from the primary file.
+        let single = Result { try Camera(url) }
+        let clip = try loading.wait()
+        let camera = try clip.split ? Camera(clip.primaryURL, split: true) : single.get()
+        calibration = camera.calibration
+        rig = camera
         video = clip
         return clip.duration
     }
@@ -140,10 +147,10 @@ private final class Renderer {
         guard let video, let rig else { throw CocoaError(.fileReadUnknown) }
         let cache = timeline ?? Timeline(video)
         timeline = cache
-        let (pair, limit) = try Pending.wait {
+        let (pair, limit) = try Pending.start {
             let frame = try await cache.frame(at: seconds, speed: speed)
             return (frame, await cache.speedLimit)
-        }
+        }.wait()
         try install(pair, rig: rig)
         return (pair.time, limit)
     }
@@ -152,18 +159,18 @@ private final class Renderer {
         if seconds >= 0, let timeline { Task { await timeline.expireWhenIdle() } }
         guard let video, let rig, seconds.isFinite else { throw CocoaError(.fileReadUnknown) }
         let seek = seconds < 0 ? nil : seconds
-        guard let pair = try Pending.wait({ try await video.nextPair(seek: seek) }) else { return nil }
+        guard let pair = try Pending.start({ try await video.nextPair(seek: seek) }).wait() else { return nil }
         try install(pair, rig: rig)
         return pair.time
     }
 
-    private func install(_ pair: LensPair, rig: UnsafeMutableRawPointer) throws {
+    private func install(_ pair: LensPair, rig: Camera) throws {
         let mapped = try LensTextures(pair, cache: cache)
         source = mapped
         flowReady = false
         textures = mapped.textures
         matrix = mapped.matrix
-        x5_rotation(rig, pair.time, &rotation)
+        rig.rotation(pair.time, into: &rotation)
     }
 
     private func surface(_ w: Int, _ h: Int) throws -> CVPixelBuffer {
@@ -219,13 +226,22 @@ private final class Renderer {
         }
         let needsFlow = stitch == 1 && orientation != 0 && matrix != 0 && !flowReady
         if needsFlow {
+            guard let estimateFlow else { throw CocoaError(.featureUnsupported) }
             let matcher = try startPass()
             matcher.setComputePipelineState(estimateFlow)
             matcher.dispatchThreadgroups(MTLSize(width: Self.nodes, height: 1, depth: 1),
                                          threadsPerThreadgroup: MTLSize(width: 25, height: 1, depth: 1))
             matcher.endEncoding()
         }
+        let pipeline: MTLComputePipelineState
+        if rgb != nil {
+            guard let capture else { throw CocoaError(.featureUnsupported) }
+            pipeline = capture
+        } else {
+            pipeline = project
+        }
         let encoder = try startPass()
+        encoder.setComputePipelineState(pipeline)
         var output: CVPixelBuffer?
         var targets: [CVMetalTexture] = []
         var buffer: MTLBuffer?
@@ -234,14 +250,12 @@ private final class Renderer {
             guard let bytes = gpu.makeBuffer(length: w * h * 3, options: .storageModeShared)
                 else { throw CocoaError(.featureUnsupported) }
             buffer = bytes
-            encoder.setComputePipelineState(capture)
             encoder.setBuffer(bytes, offset: 0, index: 2)
             grid = MTLSize(width: w, height: h, depth: 1)
         } else {
             let pixel = try surface(w, h)
             output = pixel
             targets = try LensTextures.map(pixel, cache, .shaderWrite)
-            encoder.setComputePipelineState(project)
             for (i, plane) in targets.enumerated() {
                 encoder.setTexture(CVMetalTextureGetTexture(plane), index: i + 4)
             }

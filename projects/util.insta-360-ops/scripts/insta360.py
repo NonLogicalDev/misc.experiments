@@ -5,6 +5,7 @@ import argparse
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -13,8 +14,26 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def current_linux_viewer(binary: Path) -> bool:
+    """Skip Cargo on file opens when all inputs in its dep-info are current."""
+    try:
+        built = binary.stat().st_mtime_ns
+        target, inputs = binary.with_suffix(".d").read_text().split(": ", 1)
+        if target != str(binary) or not inputs.strip():
+            return False
+        paths = [ROOT / "Cargo.lock", ROOT / "Cargo.toml", ROOT / ".cargo/config.toml",
+                 ROOT / "src/viewer/Cargo.toml", ROOT / "src/core/Cargo.toml"]
+        paths.extend(Path(name) for name in shlex.split(inputs))
+        return all(path.stat().st_mtime_ns <= built for path in paths)
+    except (OSError, ValueError):
+        return False
+
+
 def build(binary: str) -> Path:
     output = ROOT / "build" / "target"
+    executable = output / "release" / binary
+    if sys.platform == "linux" and binary == "insta360-viewer" and current_linux_viewer(executable):
+        return executable
     os.environ.setdefault("CARGO_HOME", str(ROOT / "build" / "cargo"))
     result = subprocess.run(
         ["cargo", "build", "--quiet", "--locked", "--release", "--package", binary, "--target-dir", output],
@@ -22,7 +41,7 @@ def build(binary: str) -> Path:
     )
     if result.returncode:
         raise SystemExit(result.returncode)
-    return output / "release" / binary
+    return executable
 
 
 def bundle_icon(contents: Path) -> None:
@@ -94,11 +113,13 @@ def main() -> None:
     args = sys.argv[1:]
     view = args[:1] == ["view"]
     if view:
-        parser = argparse.ArgumentParser(prog="insta360 view", description="Open the GPUI panorama viewer.")
+        parser = argparse.ArgumentParser(prog="insta360 view", description="Open Insta360 Viewer.")
         mode = parser.add_mutually_exclusive_group()
         mode.add_argument("file", nargs="?")
         mode.add_argument("--bundle", action="store_true", help="Build a local macOS app without launching it")
         options = parser.parse_args(args[1:])
+        if options.bundle and sys.platform != "darwin":
+            parser.error("--bundle creates a macOS app and requires macOS")
         developer = Path("/Applications/Xcode.app/Contents/Developer")
         if developer.is_dir():
             os.environ.setdefault("DEVELOPER_DIR", str(developer))

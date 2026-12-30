@@ -650,7 +650,7 @@ impl Proxy360 {
             // The proxy packs both lenses into a single frame in INSP order.
             rig: Rig::new(&meta, true)?,
             timeline: Timeline::for_preview(&meta, &trailer.payload(path, 4)?)?,
-            motion: motion::load(path)?,
+            motion: motion::load_from(path, &trailer, &meta)?,
         })
     }
 }

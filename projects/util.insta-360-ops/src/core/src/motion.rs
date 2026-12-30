@@ -284,10 +284,12 @@ pub struct Motion {
 
 pub fn load(path: &Path) -> Result<Motion> {
     let data = Trailer::read(path)?;
-    Motion::decode(
-        Config::read(&data.payload(path, 1)?)?,
-        &data.payload(path, 3)?,
-    )
+    load_from(path, &data, &data.payload(path, 1)?)
+}
+
+/// Reuse the trailer and metadata already read for lens calibration on this file.
+pub fn load_from(path: &Path, data: &Trailer, meta: &[u8]) -> Result<Motion> {
+    Motion::decode(Config::read(meta)?, &data.payload(path, 3)?)
 }
 
 impl Motion {
@@ -345,7 +347,7 @@ impl Motion {
     // resemble rest. Keep the measured channels unmodified in the CSV.
     fn bias(&self) -> V {
         let mut estimates = Vec::new();
-        for window in self.samples.chunks_exact(500) {
+        for window in self.samples.as_chunks::<500>().0 {
             let mut sum = [0.; 3];
             let mut sum_sq = 0.;
             for s in window {

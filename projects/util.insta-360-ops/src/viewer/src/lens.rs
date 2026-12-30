@@ -524,7 +524,7 @@ impl Projection {
             .par_chunks_mut(4 * width as usize)
             .zip(self.samples.par_chunks(width as usize))
             .for_each(|(row, samples)| {
-                for (pixel, s) in row.chunks_exact_mut(4).zip(samples) {
+                for (pixel, s) in row.as_chunks_mut::<4>().0.iter_mut().zip(samples) {
                     if s.y == BLACK.y {
                         pixel.copy_from_slice(&[0, 0, 0, 255]);
                         continue;

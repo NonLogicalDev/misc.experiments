@@ -1,5 +1,50 @@
 # Insta360 Viewer
 
+## Linux Viewer
+
+Use a Wayland or X11 session with desktop OpenGL 3.3 or newer. Build with stable Rust, a C compiler, pkg-config and development files for libavformat, libavcodec, libavutil, libswscale and libepoxy. For example, on Debian or Ubuntu the development packages are `libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libepoxy-dev`. Install a VA-API driver for your GPU. On AMD, use Mesa’s radeonsi driver. The Open and Save dialogs use KDialog or Zenity.
+
+From the [project directory](../../README.md), build once and then open files directly.
+
+```sh
+export CARGO_HOME="${CARGO_HOME:-$PWD/build/cargo}"
+cargo build --locked --release -p insta360-viewer
+build/target/release/insta360-viewer /path/to/clip.insv
+```
+
+The [Python launcher](../../scripts/insta360.py) also accepts `view /path/to/clip.insv`. On Linux it checks Cargo’s dependency list and skips the build when the inputs are current. Run Cargo explicitly after changing the toolchain, build flags or system libraries.
+
+- **Open** with Ctrl+O or drop a file. Use **[** and **]** to browse related files. Viewer remembers framing and color settings per file during the session.
+- **Play** with Space. Drag the timeline or use the arrow keys to skip five seconds. Playback is silent.
+- **Look around** by dragging. Scroll to zoom at the pointer. Double-click or press **R** to reset. Press **P** for panorama or **V** for raw lenses. The toolbar offers six projections and Full lock, Horizon and Off stabilization on supported X5 files.
+- **Adjust** with **A**, hide controls with **Tab** and toggle full screen with **F**. Press **E** to save a JPEG at the displayed resolution. Choose a new filename.
+- Linux uses feather blending. Use the [CLI](../../docs/CLI.md#inspect-and-export) for other stitch modes and full-sphere exports. The Mac filmstrip, map inspector, orientation cube, manual angle trim and source-detail capture are currently macOS features.
+
+### Check acceleration and opening time
+
+The terminal names the OpenGL renderer. The toolbar shows how the current image reached the GPU.
+
+| Display | What happens |
+| --- | --- |
+| VA-API · DMA-BUF | The shader samples the decoder’s surfaces directly through EGL. Prefer Wayland for this path. |
+| VA-API · upload | Hardware decode works, but the driver or window system requires a transfer. |
+| Software · upload | FFmpeg decodes on the CPU. OpenGL still projects the image. |
+| Embedded preview | The camera’s panorama appears while the original loads. |
+
+The decoder opens the two video tracks together. OpenGL combines lens correction, stabilization, blending, projection and color adjustments in a single draw. Panning and zooming reuse the current textures. Opening a file starts the decoder before the window and shader are ready. Directory scanning waits until after the first image.
+
+For diagnostics, set `INSTA360_VAAPI_DEVICE=/dev/dri/renderD128` to select a render node or `INSTA360_SOFTWARE=1` to force software decoding. To measure the first GPU draw and quit after 60 original frames, run the following command.
+
+```sh
+INSTA360_BENCH_FRAMES=60 build/target/release/insta360-viewer /path/to/clip.insv
+```
+
+The timer starts when the application opens the file. It includes GPU completion and a center pixel readback. It excludes shared library loading, compositor presentation and monitor latency. A preview gets its own timing when it appears first. For a pixel comparison, also set `INSTA360_BENCH_CAPTURE` to a new JPEG path. This hides the controls and saves the first original frame.
+
+With a real X5 clip, set `X5_VIDEO` to its absolute path and run `cargo test --locked --release -p insta360-viewer -- --ignored` to exercise dual-track seeking and replay.
+
+## macOS Viewer
+
 Open an INSP or INSV from Finder, drag a file onto the window or choose **File → Open**. Press **V** to see the
 filmstrip. It includes JPEG, MP4 and MOV files in the same folder. Open an LRV to browse low-resolution proxies separately.
 

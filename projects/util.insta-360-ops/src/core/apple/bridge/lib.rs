@@ -56,7 +56,7 @@ fn open(path: &Path, split: bool) -> Result<(Preview, [f32; 23])> {
     }
     Ok((
         Preview {
-            motion: motion::load(path)?,
+            motion: motion::load_from(path, &t, &meta)?,
             timeline,
         },
         params,

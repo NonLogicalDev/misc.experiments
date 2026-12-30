@@ -3,7 +3,8 @@
 A fast, simple, reliable way to explore 360° photos and videos directly from your SD card.
 **No project to create. No footage to import.**
 
-- **[Viewer for macOS](src/viewer/README.md)** — Look around while a video plays, pause to frame a shot, adjust
+- **[Viewer for Linux](src/viewer/README.md#linux-viewer)** — Open X5 photos and dual-track video on Wayland or X11, use VA-API hardware decoding and explore the sphere with OpenGL.
+- **[Viewer for macOS](src/viewer/README.md#macos-viewer)** — Look around while a video plays, pause to frame a shot, adjust
   light and color, then save a JPEG or export the full sphere.
 - **[Viewer for iPhone and iPad](src/viewer/ios/README.md)** — Browse an SD card or open media from Files.
   Pan and zoom in the app or use the bundled Quick Look preview and thumbnail extensions.
@@ -12,11 +13,13 @@ A fast, simple, reliable way to explore 360° photos and videos directly from yo
 - **[Cross-platform batch CLI](docs/CLI.md)** — Stitch a folder of recordings into 360° JPEGs and MP4s, extract
   motion data as CSV and inspect camera metadata as JSON.
 
-[Install Viewer and Quick Look](#install-on-macos) · [Run the CLI](#batch-processing-on-macos-linux-and-windows)
+[Build the Linux Viewer](src/viewer/README.md#linux-viewer) · [Install Viewer and Quick Look on macOS](#install-on-macos) · [Run the CLI](#batch-processing-on-macos-linux-and-windows)
 
 ![Venice at sunset in Look Around, with the filmstrip, projection slider and orientation cube visible](docs/screenshots/waterfront.jpg)
 
 ## Find a shot
+
+The controls below describe macOS. See [Linux controls and acceleration](src/viewer/README.md#linux-viewer) for the Linux version.
 
 Drag an `.insp` photo or `.insv` video onto Viewer, or press **⌘O**. You can also open an `.lrv` proxy without its
 original. Already have a stitched panorama from another camera? Open the 2:1 JPEG, MP4 or MOV directly.

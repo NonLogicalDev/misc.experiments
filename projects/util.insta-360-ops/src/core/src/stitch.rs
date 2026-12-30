@@ -193,7 +193,7 @@ impl Rig {
     // the host which texture holds the forward lens before drawing.
     pub fn shader_parameters(&self) -> [f32; 23] {
         let mut out = [0.; 23];
-        for (slot, lens) in out.chunks_exact_mut(10).zip(&self.lenses) {
+        for (slot, lens) in out.as_chunks_mut::<10>().0.iter_mut().zip(&self.lenses) {
             slot[0] = lens.xi;
             slot[1..3].copy_from_slice(&lens.f);
             slot[3..5].copy_from_slice(&lens.c);
@@ -232,7 +232,7 @@ impl Rig {
             .enumerate()
             .for_each(|(row, pixels)| {
                 let (vy, h) = (PI / 2. - (row as f32 + 0.5) * 2. * PI / width as f32).sin_cos();
-                for (pixel, &(lon, cos)) in pixels.chunks_exact_mut(3).zip(&angles) {
+                for (pixel, &(lon, cos)) in pixels.as_chunks_mut::<3>().0.iter_mut().zip(&angles) {
                     let dot = |v: [f32; 3]| v[0] * lon * h + v[1] * vy - v[2] * cos * h;
                     let color = frame.color([dot(a), dot(b), dot(c)], stitch, field.as_ref());
                     for i in 0..3 {
@@ -456,7 +456,7 @@ mod tests {
         let rig = rig();
         let mut src = vec![0; 6 * side * side];
         let signal = |phi: f32, z: f32| 110. + 45. * (140. * phi).cos() + 45. * (170. * z).sin();
-        for (i, rgb) in src.chunks_exact_mut(3).enumerate() {
+        for (i, rgb) in src.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let rear = i / side % 2 == 1;
             let coord = |i| ((i as f32 + 0.5) / side as f32 - 0.5) / 0.8;
             let x = coord(i % side);

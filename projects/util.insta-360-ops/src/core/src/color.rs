@@ -47,7 +47,7 @@ impl Adjustments {
             gain * (1. - 0.20 * warmth + 0.09 * tint),
         ];
         frame.par_chunks_mut(4096 * STRIDE).for_each(|chunk| {
-            for pixel in chunk.chunks_exact_mut(STRIDE) {
+            for pixel in chunk.as_chunks_mut::<STRIDE>().0 {
                 let rgb: [f32; 3] =
                     std::array::from_fn(|i| f32::from(pixel[channels[i]]) / 255. * balance[i]);
                 let [r, g, b] = rgb;

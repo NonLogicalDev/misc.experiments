@@ -16,8 +16,13 @@ final class Camera: @unchecked Sendable {
 
     func rotation(_ seconds: Double) -> [Float] {
         var matrix = [Float](repeating: 0, count: 9)
-        x5_rotation(handle, seconds, &matrix)
+        rotation(seconds, into: &matrix)
         return matrix
+    }
+
+    func rotation(_ seconds: Double, into matrix: inout [Float]) {
+        precondition(matrix.count == 9)
+        x5_rotation(handle, seconds, &matrix)
     }
 
     deinit { x5_close(handle) }

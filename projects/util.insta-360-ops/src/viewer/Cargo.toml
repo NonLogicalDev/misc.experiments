@@ -6,10 +6,19 @@ publish.workspace = true
 
 [dependencies]
 insta360-core.workspace = true
-insta360-quicklook = { path = "../core/apple" }
 anyhow.workspace = true
 image = { workspace = true, features = ["tiff"] }
 rayon.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+insta360-quicklook = { path = "../core/apple" }
 serde_json.workspace = true
 gpui = { version = "0.2.2", default-features = false, features = ["runtime_shaders", "font-kit"] }
 async-channel = "2"

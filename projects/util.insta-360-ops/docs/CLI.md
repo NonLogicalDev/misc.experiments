@@ -12,7 +12,7 @@ cargo run --release --locked -p insta360-ops -- export --out panoramas clip.insv
 ```
 
 The compiled executable is `build/target/release/insta360-ops` (`insta360-ops.exe` on Windows). Run it directly
-in place of `just insta360` in the examples below. The `view` launcher and VideoToolbox acceleration require macOS.
+in place of `just insta360` in the examples below. The `view` launcher supports [Linux](../src/viewer/README.md#linux-viewer) and macOS.
 
 ### Optional shortcuts for macOS and Linux
 
@@ -90,7 +90,7 @@ Use `export --stitch` to choose how the lenses meet. The default is `feather`. O
 `hard-cut`, `no-fill` and `no-fill-soft`. The last two leave a black strip with sharp or softened edges.
 See [Compare seams](../src/viewer/README.md#compare-seams) for examples of when to use each method.
 
-On macOS, `--hardware` uses VideoToolbox for HEVC video decoding and encoding. Both paths stitch on the CPU.
+Use `export --hardware` for HEVC decoding and encoding through VA-API on Linux or VideoToolbox on macOS. The CLI stitches on the CPU. Linux requires FFmpeg with `hevc_vaapi` and a driver that supports the output resolution. Linux uses `/dev/dri/renderD128` by default. Set `INSTA360_VAAPI_DEVICE` to choose another node. Omit `--hardware` for software H.264 encoding.
 Hardware startup costs can outweigh the speedup on short clips. Photo exports are unchanged.
 See [motion and timing](MOTION.md) for coordinates and [the format notes](FORMAT.md) for calibration.
 
@@ -119,13 +119,13 @@ Use `stream` to pipe stitched motion JPEG to another program.
 
 ## Project layout
 
-The [Cargo workspace](../Cargo.toml) builds the CLI, Mac viewer and Apple bridge against [`insta360-core`](../src/core/src/lib.rs).
+The [Cargo workspace](../Cargo.toml) builds the CLI, desktop Viewer and Apple bridge against [`insta360-core`](../src/core/src/lib.rs).
 The shared crate reads v3 trailers and sensor data, aligns motion to exposures, calibrates the lenses and renders panoramas.
 
 | Directory | Responsibility |
 | --- | --- |
 | [src/cli](../src/cli/src/main.rs) | Parse commands, write previews to stdout and manage batch exports. |
-| [src/viewer](../src/viewer/README.md) | Run the GPUI window, pace playback and project panoramas into the current view. |
+| [src/viewer](../src/viewer/README.md) | Run the macOS or Linux window, pace playback and project panoramas into the current view. |
 | [src/viewer/ios](../src/viewer/ios/README.md) | Browse folders and open media on iPhone and iPad. |
 | [src/core/apple](../src/core/apple/) | Share camera metadata, AVFoundation readers, Metal projections and thumbnail decoding across Apple targets. |
 | [src/plugins/ios-quicklook](../src/plugins/ios-quicklook/) | Register Files previews and thumbnails in the iOS app. |

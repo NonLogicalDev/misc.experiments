@@ -49,7 +49,7 @@ fn patch(frame: &Frame<'_>, lens: usize, phi: f32, z: f32) -> [f32; 25] {
     // Five columns share the same azimuth across all rows.
     let columns = PATCH.map(|p| (phi + p).sin_cos());
     let mut values = [0.; 25];
-    for (row, dz) in values.chunks_exact_mut(5).zip(PATCH) {
+    for (row, dz) in values.as_chunks_mut::<5>().0.iter_mut().zip(PATCH) {
         let z = z + dz;
         let radius = (1. - z * z).sqrt();
         for (out, (s, c)) in row.iter_mut().zip(columns) {

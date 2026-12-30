@@ -105,7 +105,7 @@ enum Action {
         /// Select how to join the overlapping lens images.
         #[arg(long, default_value = "feather", value_parser = stitch_parser())]
         stitch: Stitch,
-        /// Use macOS VideoToolbox for HEVC input and output. Photos are unchanged.
+        /// Use VideoToolbox (macOS) or VA-API (Linux) for HEVC input and output. Photos are unchanged.
         #[arg(long)]
         hardware: bool,
     },
