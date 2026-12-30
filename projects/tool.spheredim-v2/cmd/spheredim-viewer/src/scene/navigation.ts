@@ -21,10 +21,10 @@ export class Flight {
   ) {
     const direction = camera.getWorldDirection(this.direction);
     const up = camera.up;
-    // Heavy splats can pull mobile rendering below 20 fps. Count up to
-    // 100 ms of touch travel, but bound turn angles and hardware steps as before.
-    const lookDt = Math.min(dt, 0.05);
-    const travelDt = input.touchTravel ? Math.min(dt, 0.1) : lookDt;
+    // Keep touch input responsive down to 10 fps, without replaying a long
+    // stall or extending a keyboard step when the other thumb is turning.
+    const lookDt = Math.min(dt, input.touchLook ? 0.1 : 0.05);
+    const travelDt = Math.min(dt, input.touchTravel ? 0.1 : 0.05);
     direction.applyAxisAngle(up, -input.yaw * lookDt * LOOK_SPEED);
     const right = this.right.crossVectors(direction, up).normalize();
     const pitch = Math.asin(Math.min(1, Math.max(-1, direction.dot(up))));

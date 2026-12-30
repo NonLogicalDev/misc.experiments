@@ -7,6 +7,7 @@ export type Movement = {
   pitch: number;
   boost: boolean;
   touchTravel: boolean;
+  touchLook: boolean;
   travelScale: number;
 };
 
@@ -29,12 +30,12 @@ function stick(
   return [(sx / length) * magnitude, (sy / length) * magnitude];
 }
 // Preserve fine aim through half of the physical stick radius. The extra
-// turn rate starts with zero slope and curvature and reaches +50% at the edge.
+// turn rate starts with zero slope and curvature and reaches full input at the edge.
 function touchLook(r: number) {
   const radius = DEAD_ZONE + r * (1 - DEAD_ZONE);
   const outer = Math.max(0, 2 * radius - 1);
   const ramp = outer ** 3 * (2 - outer);
-  return 0.45 * r * (0.25 + 0.75 * r) + 0.225 * ramp;
+  return 0.45 * r * (0.25 + 0.75 * r) + 0.55 * ramp;
 }
 const touchMove = (r: number) => r * (0.15 + 0.85 * r);
 const touchHeight = (r: number) => 0.875 * r * (0.1 + 0.9 * r);
@@ -145,6 +146,7 @@ export function sampleMovement(
     yaw: clamp(rightX + lookX),
     pitch: -clamp(rightY + lookY),
     touchTravel,
+    touchLook: lookX !== 0 || lookY !== 0,
     travelScale,
     boost:
       (faster && touchTravel) ||

@@ -64,7 +64,7 @@ test("touch movement and aim combine without changing follow on look alone", () 
   const keys = new Set<string>();
   const both = sampleMovement(keys, null, [0, -1, 1, 0, 0]);
   expect(both.forward).toBe(1);
-  expect(both.yaw).toBe(0.675);
+  expect(both.yaw).toBe(1);
   const half = sampleMovement(keys, null, [0, -0.5, 0.5, 0, 0]);
   expect(half.forward).toBeCloseTo(0.206, 3);
   expect(half.forward).toBeLessThan(both.forward / 3);
@@ -72,19 +72,19 @@ test("touch movement and aim combine without changing follow on look alone", () 
   expect(half.yaw).toBeLessThan(both.yaw / 3);
   const look = sampleMovement(keys, null, [0.04, -0.04, 0, -1, 0]);
   expect(hasTranslation(look)).toBe(false);
-  expect(look.pitch).toBe(0.675);
+  expect(look.pitch).toBe(1);
   expect(stickOffset(30, 40, 20)).toEqual([0.6, 0.8]);
   expect(stickOffset(0, 10, 20)).toEqual([0, 0.5]);
   expect(stickOffset(1, 1, 0)).toEqual([0, 0]);
 });
 
-test("full virtual look turns either axis at 1.485 radians per second without moving", () => {
+test("full virtual look turns either axis at 2.2 radians per second without moving", () => {
   for (const [x, y] of [[1, 0], [0, -1]]) {
     const c = camera();
     const target = new Vector3();
     const input = sampleMovement(new Set(), null, [0, 0, x, y, 0]);
     new Flight().advance(c, target, input, 0.05, 1);
-    expect(target.angleTo(new Vector3(0, 1, 0))).toBeCloseTo(1.485 * 0.05, 6);
+    expect(target.angleTo(new Vector3(0, 1, 0))).toBeCloseTo(2.2 * 0.05, 6);
     expect(c.position.length()).toBe(0);
   }
 });
@@ -229,7 +229,7 @@ test("touch boost multiplies both translations after ramp without changing aim o
       [0, 0, 1, 0, 0],
       faster,
     );
-    expect(hardware.yaw).toBe(0.675);
+    expect(hardware.yaw).toBe(1);
     expect(hardware.travelScale).toBe(1);
     expect(hardware.boost).toBe(false);
   }
@@ -289,7 +289,7 @@ test("Faster holds, latches on tap, ignores extra fingers and releases on cancel
   expect(sticks.faster).toBe(false);
 });
 
-test("touch travel keeps pace at 10 fps without amplifying turns or resuming a long stall", () => {
+test("touch travel and look keep pace at 10 fps without replaying a long stall", () => {
   const flight = new Flight();
   function step(dt: number, touch: boolean) {
     const c = camera(),
@@ -302,7 +302,10 @@ test("touch travel keeps pace at 10 fps without amplifying turns or resuming a l
   }
   const slow = step(0.1, true);
   expect(slow.distance).toBeCloseTo(0.3);
-  expect(slow.aim.distanceTo(step(0.05, true).aim)).toBeCloseTo(0);
+  const forward = new Vector3(0, 1, 0);
+  expect(slow.aim.angleTo(forward)).toBeCloseTo(0.22);
+  expect(step(0.05, true).aim.angleTo(forward)).toBeCloseTo(0.11);
+  expect(step(2, true).aim.distanceTo(slow.aim)).toBeCloseTo(0);
   expect(step(2, true).distance).toBeCloseTo(slow.distance);
   expect(step(0.1, false).distance).toBeCloseTo(0.1);
 });
@@ -318,6 +321,21 @@ function controllerWith(...pressed: number[]) {
     })),
   } as Gamepad;
 }
+
+test("touch look does not extend keyboard steps, and touch travel does not accelerate gamepad turns", () => {
+  const c = camera(), target = new Vector3();
+  const forward = new Vector3(0, 1, 0);
+  const input = sampleMovement(new Set(["KeyW"]), null, [0, 0, 1, 0, 0]);
+  new Flight().advance(c, target, input, 0.1, 1);
+  expect(c.position.length()).toBeCloseTo(0.1);
+  expect(target.sub(c.position).angleTo(forward)).toBeCloseTo(0.22);
+  const pad = controllerWith();
+  const other = camera();
+  const mixed = sampleMovement(new Set(), { ...pad, axes: [0, 0, 1, 0] }, [0, -1, 0, 0, 0]);
+  new Flight().advance(other, target, mixed, 0.1, 1);
+  expect(other.position.length()).toBeCloseTo(0.3);
+  expect(target.sub(other.position).angleTo(forward)).toBeCloseTo(0.11);
+});
 
 test("D-pad steps through poses without moving off the track", () => {
   for (const [button, delta] of [[12, -1], [13, 1], [14, -1], [15, 1]]) {
