@@ -1,3 +1,4 @@
+import { FileActions } from "./FileActions";
 import { fileSize } from "../model/fileSize";
 import { RetentionBadge } from "./RetentionBadge";
 import { unavailableReason } from "../model/types";
@@ -246,6 +247,7 @@ function FilePreview({
         {Number.isFinite(size) && (
           <span title={size.toLocaleString() + " bytes"}>{fileSize(size)}</span>
         )}
+        {size !== 0 && <FileActions {...artifact} hint={hint} name={file} url={assetUrl(id)} />}
         <a href={assetUrl(id)} download={file}>
           <Download size={13} />
           Download

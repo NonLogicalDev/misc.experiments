@@ -8,6 +8,7 @@ import { assetUrl, resourceUrl } from "../../src/client/api";
 import { copyText } from "../../src/client/copy";
 import { resourcePrefix } from "../../src/client/resources";
 import type { Project } from "../../src/model/types";
+import { FileActions } from "../../src/panels/FileActions";
 import { fileSize } from "../../src/model/fileSize";
 import type { ServiceDetailProps } from "../../src/panels/serviceDetails";
 import { listResources, projectFilter, projectFiles, type ResourceEntry } from "./resources";
@@ -202,6 +203,8 @@ function LocationBar({ path, file }: { path: string; file?: ResourceEntry }) {
       {result === "Copied" ? <Check size={16} /> : <Copy size={16} />}
       <span role="status">{result}</span>
     </button>
+    {file && file.size !== 0 && <FileActions {...(file.local ?? file)} name={file.name}
+      url={file.local ? assetUrl(file.local.id) : resourceUrl(path)} />}
     {file && <a href={file.local ? assetUrl(file.local.id) : resourceUrl(path)} download={file.name.split("/").pop()} aria-label="Download file" title="Download file">
       <Download size={16} />{file.size != null && fileSize(file.size)}
     </a>}

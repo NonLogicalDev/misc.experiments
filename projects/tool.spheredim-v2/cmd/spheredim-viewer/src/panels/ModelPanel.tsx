@@ -9,7 +9,10 @@ import {
 } from "../../plugins/scene/pointLayers";
 import { PointLayers } from "./PointLayers";
 import { modelSourceKey, sceneFormats } from "./previewRegistry";
-import { navigate as navigateRoute, useRoute } from "../workspace/routes";
+import { FileActions } from "./FileActions";
+import { resourceUrl } from "../client/api";
+import { sceneUrl } from "../scene/assets";
+import { artifactPanelId, navigate as navigateRoute, useRoute } from "../workspace/routes";
 import { fitDistance, poseBounds } from "../scene/overview";
 import { reloadCamera, rememberCamera } from "./cameraLink";
 import { CameraSource, CameraTimeline, Range } from "./CameraTimeline";
@@ -1179,8 +1182,21 @@ function SceneView({
   useEffect(() => {
     updateUp.current(up);
   }, [up, id, format]);
+  // A node's Scene shortcut opens the model directly. Keep its actions
+  // bound to the document, even while another layer is selected.
+  const stagePath = stage && route.get("stage");
+  const sceneFormat = sceneFormats.get(initialFormat ?? "");
+  const sceneId = sceneFormat?.Document ? initialId : id;
+  const file = context.project.artifacts?.find(a => a.id === sceneId);
+  const actions = sceneFormat && (stagePath || sceneId) && panel.id !== artifactPanelId(sceneId ?? "") ? (
+    <FileActions
+      name={stagePath || file?.locations?.[0] || sceneId || ""}
+      url={stagePath ? resourceUrl(stagePath) : sceneUrl(sceneId!)}
+      mediaType={sceneFormat.mime}
+    />
+  ) : null;
   if (collection.error)
-    return <div className="model-message">{collection.error}</div>;
+    return <div className="model-message">{actions}{collection.error}</div>;
   if (!port || !format)
     return (
       <div className="model-message">
@@ -1207,24 +1223,27 @@ function SceneView({
       }}
     >
       <div className="model-canvas" ref={mount} />
-      {(active || modelStatus) && (
+      {(active || actions || modelStatus) && (
         <div className="model-overlays">
-          {active && (
-            <PointLayers
-              project={context.project}
-              layers={layers}
-              settings={{ hidden, tint, size }}
-              change={(settings) => {
-                route.delete("hidden");
-                for (const id of settings.hidden) route.append("hidden", id);
-                if (!settings.hidden.length) route.set("hidden", "");
-                if (settings.tint) route.set("tint", "1");
-                else route.delete("tint");
-                if (settings.size) route.set("size", String(settings.size));
-                navigateRoute(route, true);
-              }}
-            />
-          )}
+          <div className="model-layer-actions">
+            {active && (
+              <PointLayers
+                project={context.project}
+                layers={layers}
+                settings={{ hidden, tint, size }}
+                change={(settings) => {
+                  route.delete("hidden");
+                  for (const id of settings.hidden) route.append("hidden", id);
+                  if (!settings.hidden.length) route.set("hidden", "");
+                  if (settings.tint) route.set("tint", "1");
+                  else route.delete("tint");
+                  if (settings.size) route.set("size", String(settings.size));
+                  navigateRoute(route, true);
+                }}
+              />
+            )}
+            {actions}
+          </div>
           {modelStatus && (
             <div className="model-status" role="status">
               {modelStatus}

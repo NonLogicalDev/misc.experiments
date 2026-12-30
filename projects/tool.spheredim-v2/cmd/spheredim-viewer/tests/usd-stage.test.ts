@@ -311,3 +311,19 @@ def Mesh "Door" (
   expect(hierarchy.prims).toEqual([{ path: "/Door", type: "Mesh", extent: [0, 0, 0, 1, 2, 3] }]);
   expect(() => packageHierarchy(stage.replace("../house", "other"), path)).toThrow();
 });
+
+test("a graph stage opens the producing checkpoint's layer and inherited cameras without a pinned tab", () => {
+  const project = {
+    id: "example",
+    checkpoints: [
+      { id: "survey", outputs: { poses_1: "cameras" } },
+      { id: "model", parentIds: ["survey"], outputs: { scene: "layout", "garden.ply": "scan" } },
+      { id: "other", outputs: { scene: "other-layout", "garden.ply": "unrelated" } },
+    ],
+  };
+  const [layer] = bindStage([garden], stageInputs(project, "layout")!);
+  expect(layer.artifact).toBe("scan");
+  expect(layer.cameraId).toBe("cameras");
+  const alternate = { id: "alternate", outputs: { scene: "layout", "garden.ply": "different" } };
+  expect(stageInputs({ ...project, checkpoints: [...project.checkpoints, alternate] }, "layout")).toBeUndefined();
+});

@@ -1,0 +1,180 @@
+.file-heading:has(.usd-inspect) {
+  flex-wrap: wrap;
+}
+.model-layer-actions .usd-inspect, .model-message .usd-inspect,
+.file-heading .usd-inspect, .resource-location button.usd-inspect {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  background: #302b46;
+  color: #e0d8ff;
+  border: 1px solid #574c78;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.resource-location button.usd-inspect span:not(:empty) {
+  position: static;
+  background: none;
+  border: none;
+  padding: 0;
+}
+.usd-tree {
+  width: min(840px, 96vw);
+  height: min(600px, 88dvh);
+  padding: 0;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid #405162;
+  border-radius: 12px;
+}
+.usd-tree::backdrop {
+  background: #040911b8;
+}
+.usd-tree-frame {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.usd-tree-frame > header, .usd-tree-filter, .usd-tree button, .usd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.usd-tree-frame > header, .usd-tree-filter {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.usd-tree h2, .usd-tree h3 {
+  color: #e5ebf2;
+  font-size: 15px;
+  margin: 0;
+}
+.usd-tree h2, .usd-tree svg, .usd-tree-filter span {
+  flex: none;
+}
+.usd-tree header span, .usd-row bdi, .usd-row small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.usd-tree button {
+  color: var(--accent);
+  min-height: 36px;
+  justify-content: center;
+  padding: 0 8px;
+  border-radius: 5px;
+}
+.usd-tree button:hover {
+  background: var(--hover);
+}
+.usd-tree header button, .usd-row small {
+  margin-left: auto;
+}
+.usd-tree-filter input {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 0;
+  background: transparent;
+  border: none;
+  color: #e5ebf2;
+  font: inherit;
+}
+.usd-tree-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 55% 45%;
+  grid-template-rows: minmax(0, 1fr);
+}
+.usd-tree section, .usd-branches {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.usd-branches {
+  padding: 6px;
+}
+.usd-row {
+  gap: 0;
+  border-radius: 5px;
+}
+.usd-row[data-selected=true] {
+  background: #302b46;
+}
+.usd-row > :first-child {
+  width: 32px;
+  flex: none;
+}
+.usd-row [aria-expanded=true] svg {
+  transform: rotate(90deg);
+}
+.usd-row button:last-child {
+  color: inherit;
+  min-width: 0;
+  flex: 1;
+  justify-content: start;
+  text-align: left;
+}
+.usd-row button:last-child svg {
+  color: var(--accent);
+}
+.usd-row small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.usd-tree section, .usd-tree p {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.usd-tree section {
+  background: #0d131a;
+  border-left: 1px solid var(--line);
+}
+.usd-tree section code {
+  display: block;
+  color: var(--accent);
+  margin: 6px 0 14px;
+  user-select: all;
+}
+.usd-tree dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.usd-tree dd {
+  margin: 2px 0 10px;
+}
+@media (max-width: 730px) {
+  .usd-tree-body {
+    grid-template-columns: 100%;
+    grid-template-rows: 50% 50%;
+  }
+  .usd-tree section {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .usd-tree button, .file-heading .usd-inspect {
+    min-height: 42px;
+  }
+  .usd-row > :first-child {
+    width: 40px;
+  }
+  .usd-tree-filter input {
+    font-size: 16px;
+  }
+  .resource-location:has(.usd-inspect) {
+    flex-wrap: wrap;
+  }
+  .resource-location:has(.usd-inspect) code {
+    flex-basis: 100%;
+  }
+}
+.model-layer-actions .usd-inspect {
+  font-size: 12px;
+  background: #211f32f5;
+}
+@media (pointer: coarse) {
+  .model-layer-actions .usd-inspect, .model-layer-actions .cloud-layers > summary {
+    min-height: 38px;
+  }
+}

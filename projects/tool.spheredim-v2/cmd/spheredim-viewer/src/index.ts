@@ -35,6 +35,7 @@ export {
   type Preview,
 } from "./panels/previewRegistry";
 
+export { registerFileAction, type FileActionProps } from "./panels/FileActions";
 export { registerNodeViewers } from "./workspace/nodeViewers";
 export { registerProjectArtifactAction, registerServiceDetail, type ServiceDetailProps } from "./panels/serviceDetails";
 export { bindStage } from "../plugins/scene/pointLayers";

@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
+import { registerFileAction } from "../../src/panels/FileActions";
+import { InspectTree } from "./InspectTree";
 import { sceneUrl } from "../../src/scene/assets";
 import { useRoute } from "../../src/workspace/routes";
 import { assetUrl, resourceUrl } from "../../src/client/api";
@@ -20,6 +22,7 @@ export function register() {
   packageReader.stream = async (url, signal) =>
     (await import("./stream")).streamUSDZ(url, signal);
   const remove = [
+    registerFileAction("usd-tree", InspectTree),
     registerGeometryReader("usda", async (bytes, path) =>
       (await import("./geometry")).importUSD(bytes, path)),
     registerGeometryReader("usdz", packageReader),
