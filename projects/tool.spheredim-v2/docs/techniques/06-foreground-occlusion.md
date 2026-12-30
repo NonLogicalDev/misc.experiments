@@ -1,0 +1,128 @@
+# Find floating Gaussians with contrasting surfaces
+
+A dark streak in front of a reconstructed wall could be a real cable, a misplaced Gaussian or a blurred edge of the wall itself. Render a temporary black surface and a white surface at exactly the same depth to measure how much of the streak lies in front. Then check each contributor against the capture before changing the scene.
+
+This is an offline diagnostic for a renderer that exposes front-to-back alpha compositing. It requires access to the Gaussians and camera calibration. The viewer's **Copy view** command supplies a repeatable camera. An ordinary screenshot can help locate the streak, but display processing changes the numbers needed below.
+
+## Choose the test surface
+
+1. Save the original model, row order, pose table, transforms, camera link, viewport and level of detail. Follow the [coverage checks](04-splat-coverage.md) to select a recorded camera and several separated free views. Keep at least one lateral sequence for evaluation.
+2. Fit the expected surface from measured points, calibrated silhouettes or a mesh. For a wall use a bounded plane. For a curved object use the first ray intersection with the fitted shape. In an open region use a depth plane restricted to a volume believed to be empty. Exclude known silhouettes and regions where the depth is ambiguous.
+3. Rasterize the test depth and a validity mask at the exact camera intrinsics. Use the same units and depth convention as the splat renderer. Convert radial range to camera-axis depth if needed. Repeat just in front of and behind the estimated surface to see how sensitive the result is to placement.
+4. Disable the replacement layer while diagnosing the original model. Hold the camera, Gaussian ordering, exposure, lighting, sampling and detail level fixed. The test surfaces are opaque, unlit and do not cast shadows or reflections.
+
+## Measure foreground opacity
+
+At one pixel let **F** be the premultiplied color accumulated before the test depth and **T** the remaining transmittance. With black at zero and white at one in the renderer's compositing space, the two colors are **B = F** and **W = F + T**. The foreground opacity is **1 − (W − B)** in each channel. For example, black and white results of 0.35 and 0.55 imply 80% foreground opacity. A completely clear ray gives zero obstruction.
+
+One front-to-back pass can compute both results. Use the renderer's actual projected Gaussian opacity at the pixel, including its footprint and opacity clamp. The following pseudocode uses center depth for sorting, as in many 3D Gaussian Splatting (3DGS) renderers.
+
+```text
+for each pixel with valid test depth:
+    F = (0, 0, 0)
+    T = 1
+    for each contributing Gaussian i from near to far:
+        if depth[i] >= test_depth[pixel]: break
+        alpha = projected_opacity(i, pixel)
+        weight = T * alpha
+        contribution[i] += weight
+        F += weight * color(i, camera)
+        T *= 1 - alpha
+    black[pixel] = F
+    white[pixel] = F + (T, T, T)
+    blocked[pixel] = 1 - T
+```
+
+Check that the sum of the contributions equals the sum of blocked opacity inside the mask, within floating-point tolerance. If both colors come from the same accumulation, their difference checks the arithmetic only. Independently test the depth convention with a known opaque patch on each side of the plane. Save the mask, depth, obstruction map, source row IDs and per-view weights. Report the masked pixel count with the mean opacity. Compare identical masks across variants.
+
+## Separate intersection from occlusion
+
+A Gaussian centered behind the plane can extend through it. A branch far in front can hide the plane without touching it. Check both cases.
+
+For a locally planar surface with unit normal **n**, point **p**, Gaussian center **μ** and covariance **Σ** in the same frame, the signed center distance is **d = nᵀ(μ − p)**. The projected standard deviation is **σ = √(nᵀΣn)**. Flag possible intersections when **|d| ≤ kσ** within the surface boundary. A starting value of **k = 2.5** describes a chosen extent of an unbounded Gaussian. Sweep it against known edges. Near a crease, test each relevant face.
+
+Center-depth sorting approximates the order of large ellipsoids. Inspect splats that straddle the plane separately. A high weight, intersection or repeated appearance in several views identifies a candidate for inspection. None establishes that the object is spurious.
+
+## Test the removal against measured depth and color
+
+Project the candidate into calibrated source cameras with different baselines. Reject or downweight unreliable depth near silhouettes, motion, glass, reflections and sensor limits. Estimate tolerances from registration residuals and depth noise at the relevant distance.
+
+| Observation on a source ray | Interpretation for an opaque candidate |
+| --- | --- |
+| Measured depth agrees with candidate depth | Protect the observed surface. Check for a misplaced or oversized footprint. |
+| Reliable measured depth lies farther away | The sensor saw through the candidate's proposed position. Look for the same free space from another direction. |
+| Reliable measured depth lies closer | A foreground object obscured the candidate. This view cannot settle its existence. |
+| Missing or unreliable measurement | Keep the geometry uncertain. Search other images for color or silhouette evidence. |
+
+For a few candidates, render each one disabled and measure the change in photo error. For many candidates, estimate the same change from the compositing pass. Let **C** be the final pixel color including the background, **F** and **T** the accumulated color and transmittance immediately before candidate **i**, **c** its color and **a** its projected opacity. Front-to-back compositing gives the following result when the later contributions stay in the same order.
+
+```text
+C_without_i = C + a / (1 - a) * (C - F - T * c)
+change_in_error = abs(C_without_i - photo) - abs(C - photo)
+```
+
+A positive change favors retaining the Gaussian. Evaluate the color difference in a common exposure and color space. For nearly opaque contributors or early termination, rerender without the Gaussian because the stored pixel may contain too little information about the background. Check the estimate against explicit renders on a sample of candidates. Record which views could actually see them.
+
+## Decide what to change
+
+- **Repeated free-space evidence and better photo agreement after removal.** Try a reversible opacity reduction. Compare it with removal and with shortening the long axis of the Gaussian.
+- **Obstructs a free view but helps a source photo.** Find the physical surface carrying the missing color. Try [reconstructing the surface and fitting the join](07-surface-reconstruction.md) before suppressing the old contribution. Sliding a splat along one camera ray can preserve that projection while breaking parallax elsewhere.
+- **Evidence conflicts or is absent.** Keep the original and store the alternate mask separately. Use [separate object states](02-moving-doors.md) when the scene changed between captures.
+
+Always render the complete edit again. Removing several overlapping splats changes what becomes visible behind them. Compare the obstruction, source photographs, edit boundaries, real openings and lateral motion. Keep a mapping from original rows to edited rows. Conversion to a paged model can reorder or merge them.
+
+For related work on choosing complementary views for post-training removal, see [CleanGS](https://arxiv.org/abs/2601.00913). The contrasting surfaces above provide a diagnostic when no reliable object segmentation is available.
+
+## Check the result from multiple elevations
+
+Use a tightly bounded opaque surface for a known roof or wall. Render it once alone and once with the candidate foreground. Give the two groups different constant colors and disable their directional terms for the diagnostic. Erode the silhouette of the isolated surface so the test ignores uncovered pixels at its edge. Accumulate each foreground point’s share of the remaining obstruction using the same projection and opacity as the normal render.
+
+Check the high contributors against other cameras and the physical boundary. A large Gaussian can obscure a roof while its center is below the roof plane. A real pine can do the same even when the training path misses its crown. Look for a trunk, repeated source silhouettes and depth support before changing it. Keep the list of original point IDs and retest after the first removal exposes the next layer.
+
+For noisy foliage, compare each free view with a small local median at two scales. Use the residual to find points that repeatedly produce isolated highlights or dark streaks. Measure real depth agreement before reducing their opacity. Hold back some free cameras and repeat the test while moving. A lower count of isolated pixels can also result from losing thin twigs, wire or reflected glints.
+
+## Measure translucent layers along the viewing ray
+
+A pixel can look foggy even when its total opacity is one. For each camera, sort the contributing Gaussians by depth and compute each contribution as its opacity times the transmittance left by nearer samples. Record the depth where accumulated opacity first reaches 0.5. If it never reaches that value, flag the pixel as missing coverage.
+
+Sum contributions well in front of this depth. Set the separation threshold from the scene scale, the noise in the depth images and the uncertainty in camera registration. Save both the image of that sum and each point’s share across views. Look for large, low-opacity points that repeatedly sit in this foreground layer. Compare the result with free-space measurements in depth images and with the change in photo error when opacity decreases.
+
+Test the most suspicious points first. Preserve a copy of the old opacity and re-render after each small change. A decrease in separated contributions alone is inconclusive. A branch in front of sky, lace in front of a window and a thin railing can all produce the same signal. Check silhouettes and photo agreement separately. Inspect the result in several nearby views, including cameras excluded from the selection.
+
+## Rank viewpoints by depth entropy
+
+Sweep both directions of a walking path. Vary the camera height and lateral position. Include oblique views along walls and ceilings, at the edge of steps and through openings. Keep a separate group of cameras for checking the result. Record the width, height, field of view, camera matrix and model digest. A camera inside the jamb and a floating door can give similar images. Check clearance against the registered depth maps before editing either one.
+
+For each pixel, sort the visible Gaussian centers by camera depth. Let each weight equal the Gaussian's projected opacity multiplied by the transmittance left by nearer Gaussians. Sum the weights to get the pixel opacity. In this experiment, a ray below 0.5 opacity has insufficient coverage. Report its frequency separately. Removing the foreground can otherwise appear to improve a score by revealing a hole.
+
+1. Accumulate weights in bins using `floor(log(1 + z) / 0.035 + offset)`, where `z` is positive camera depth in metres and the logarithm is natural. Choose a width suited to the capture noise. The example width covers about 7 cm at 1 m and 18 cm at 4 m.
+2. Normalize bin masses by total opacity. Compute Shannon entropy in bits, `H = -sum(p * log2(p))`, skipping empty bins. Repeat with offsets 0 and 0.5 and average the two entropies. This reduces sensitivity to a depth boundary cutting through one board.
+3. Use `2^(-H)` as a concentration score. A single occupied bin scores 1. Two equal, well-separated layers score 0.5. To score a Gaussian across cameras, average ray entropy using its visible contributions as weights, then apply the same transform. Store the observation count alongside the score. Keep unseen points unscored.
+4. Save a heat map and rank the views. Inspect both high entropy and low coverage. Compare the same rays after correction and check camera motion, occlusion boundaries and error against photographs. Keep thin structures visible. A better score can come from replacing a transparent window with one solid plane.
+
+This measures the spread of visible depth on a sampled ray. It cannot estimate the probability that a reconstructed point is in the correct place. It also treats two distant layers like two adjacent layers when both fall into distinct bins. Record the separation in metres when that distinction matters. A wide field of view or steep viewing angle can spread contributions on a sound surface. Test the same view from the opposite side.
+
+The shifted bins and point attribution above are a local diagnostic. [InfoNeRF](https://arxiv.org/abs/2112.15399) uses ray entropy to constrain training with sparse observations. [Mip-NeRF 360](https://arxiv.org/abs/2111.12077) penalizes distance between samples along a ray with its distortion loss. [2D Gaussian Splatting](https://surfsplatting.github.io/assets/paper/paper.pdf) combines depth distortion and normal consistency with oriented surface elements. These methods motivate different checks for diffuse density and surface geometry.
+
+## Check a sudden change while walking
+
+A free camera can pass through a real object between two plausible views. Keep the original path and the model fixed while diagnosing the transition.
+
+1. Find abrupt changes between adjacent renders. One approach is to estimate optical flow in both directions and warp the next frame back to the first. Compare grayscale differences where the return displacement is small. When comparing models, use the intersection of their valid pixels and report how many survived. Large camera steps, blurred regions and occlusions can defeat the correspondence test.
+2. At the worst step, render a row of lateral offsets at two heights. Inspect the fraction of the view occupied by very near, opaque surfaces. Check which side of the path has clearance. Use the closest registered photographs and depth maps to identify a door, curtain, window bar or other boundary. A color change alone cannot identify the occluder.
+3. Repeat the crossing in both directions along a smooth curve through the recorded camera positions. Keep this walk separate from the original stress test. If the veil disappears only when the camera moves, the new route can improve navigation. It provides no evidence that the model improved.
+4. For a pane, pick a point on the glass. Move the camera parallel to the glass on each side. Scale the offsets in proportion to each camera’s perpendicular distance to the pane and reverse the sign for the opposite side. The cameras then face one another through the same point. Check whether the trim stays fixed, the room shifts behind the glass and the reflected scene changes with angle. Compare each side with its own source exposure.
+
+## Would removing the point reveal the right color?
+
+A depth camera can miss a wire, a curtain or the edge of a door. First project the Gaussian center into the confidence-filtered depth maps. Record agreement, disagreement and missing observations separately. Reject a claim of empty space when the measured depth changes abruptly at the projected pixel. Count independent camera positions and record their separation. A burst from a stationary camera provides little evidence of parallax.
+
+For each candidate, test the effect of removing its contribution in the original capture views. Use the same front-to-back order as the renderer. At a pixel, let F be the color already accumulated in front, T the remaining transmittance, a the candidate’s opacity at that pixel and c its color. If the composited pixel is C, the estimated pixel without the candidate is
+
+```text
+C_without = F + (C - F - T a c) / (1 - a)
+```
+
+Use linear radiance when the renderer operates in linear light. Skip nearly opaque samples when the renderer stopped before evaluating the background. A missing contribution behind a surface can make the subtraction unstable. Re-render the shortlisted changes together with normal visibility and ordering. Removing two overlapping points can reveal a third surface that neither individual test saw.
+
+Compare the result with photographs excluded from the selection step. Inspect the revealed surface in a lateral sweep. A reduction in depth conflicts accompanied by a new bright slit, missing branch or broken highlight is a reason to restore those points and reconstruct the background first.

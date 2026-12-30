@@ -31,3 +31,12 @@ The offline check samples rays in the **original** model. It uses the expected d
 These thresholds describe a trial. They need calibration for a phone. Closely spaced frames provide little independent evidence. A wall seen through a window can also distort expected depth. Depth agreement alone says nothing about whether a label on a book is legible.
 
 A live capture guide could maintain a small set of representative viewing directions, distances and sharpness scores per measured patch. Update it from sensor observations. Keep repairs out of that history. Before showing a prompt, verify that a new view would resolve the specific problem and that the proposed direction stays within the scanned space.
+
+## Verify a window from both sides
+
+A pane can show the right color from one camera while hiding the entire room. Separate the frame, transparent pane, curtain and interior by tracing their original point IDs. Render the same view with one indicator color per layer. The resulting pixel values measure the layers’ contributions after occlusion. Fix the evaluation mask on the earlier render so a newly transparent pane cannot escape evaluation.
+
+- Compare photographs from several directions. Register corresponding pane coordinates, exclude the painted edges and account for exposure. Compare the observed and rendered change in color between each pair. Inspect the amplitude as well as the error. A flat pane has very little angular variation.
+- Fit the directional color of the glass with spherical harmonics and adjust its opacity while leaving the geometry, curtain and frame fixed. Require several observations. Taper the correction near the sash. Check a close traverse for a rectangular second edge just inside the frame.
+- Render both sides again. Verify the contribution from the room, preserve the silhouette of lace, and check parallax through each opening. Include cameras next to a mullion and from the street. Keep the measured contribution distinct from physical transmittance. Exposure and the visibility of the room affect the measurement.
+- Low-order spherical harmonics can miss sharp reflections. If independently measured angles still disagree, separate the reflected and transmitted layers and test them with new views. A single baked reflection or a uniform opacity cut cannot establish correct optical behavior.
