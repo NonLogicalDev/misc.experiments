@@ -17,24 +17,28 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   cursor: pointer;
 }
 .point-controls summary {
-  padding: 5px 9px;
+  padding: 3px 6px;
 }
 .point-controls summary::-webkit-details-marker {
   display: none;
 }
 .point-controls > div {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 2px);
   left: 0;
   display: grid;
-  width: min(224px, 90vw);
-  gap: 8px;
-  padding: 9px;
+  grid-template-columns: 1fr 28px;
+  width: min(204px, 90vw);
+  gap: 2px 4px;
+  padding: 2px 4px 4px;
   box-shadow: 0 5px 16px #0005;
+}
+.point-controls label {
+  grid-column: 1 / -1;
 }
 .point-controls .camera-range {
   flex: 1;
@@ -42,7 +46,7 @@
   margin: 0;
 }
 .point-controls output {
-  min-width: 36px;
+  min-width: 32px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -52,7 +56,8 @@
   gap: 4px;
 }
 .point-controls button {
-  padding: 7px 5px;
+  min-height: 28px;
+  padding: 2px 4px;
   border: 1px solid #41505f;
   border-radius: 4px;
   color: inherit;

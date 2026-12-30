@@ -1,4 +1,4 @@
-import { Circle, Grid3X3, Square } from "lucide-react";
+import { Circle, Grid3X3, RotateCcw, Square } from "lucide-react";
 import type { PointShape } from "@spheredim/point-cloud-renderer";
 import { navigate, useRoute } from "../workspace/routes";
 import { Range } from "./CameraTimeline";
@@ -45,13 +45,17 @@ export function PointControls({ defaultSize }: { defaultSize: number }) {
             <Circle size={12} fill="currentColor" /> Circle
           </button>
         </div>
-        <button type="button" disabled={size === undefined && shape === "square"}
+        <button
+          type="button"
+          aria-label="Reset to defaults"
+          title="Reset to defaults"
+          disabled={size === undefined && shape === "square"}
           onClick={() => {
             route.delete("size");
             route.delete("shape");
             navigate(route, true);
           }}>
-          Reset to defaults
+          <RotateCcw size={14} />
         </button>
       </div>
     </details>
