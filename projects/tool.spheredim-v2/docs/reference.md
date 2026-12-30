@@ -201,7 +201,7 @@ To keep the main explorer and mount the [field interface](../cmd/spheredim-viewe
 
 ## Expose resources from a pipeline
 
-A pipeline can run an artifact server alongside SphereDim. It can serve a file in place, read part of an archive or compute a response on demand. The pipeline owns the format and the storage. One process registers a name once for the entire SphereDim server. It can then expose any number of artifacts of different types. You can start, replace or stop an artifact server while the viewer is open.
+A pipeline can run an artifact server alongside SphereDim. It can serve a file in place, read part of an archive or compute a response on demand. The pipeline owns the format and the storage. Each artifact server registers one ID that every project on the same SphereDim server can use.
 
 Run one `spheredim-artifact-server` per machine. Its [startup configuration](../examples/resources/README.md#choose-implementations-at-startup) selects executable implementations and their routes. The proxy opens a Unix domain socket for each child and registers once with the project API. The local programs never register. The file and USD implementations can work from the same manifest.
 
@@ -209,15 +209,28 @@ Follow the [artifact server example](../examples/resources/README.md) to serve a
 
 ### Register the proxy with the project API
 
-Enable registration with `--artifact-token-file PATH` on `spheredim serve` or `spheredim-viewer PROJECT`. Give the same private file to `spheredim-artifact-server` with `--token-file PATH`. When the viewer connects with `--server URL`, register the proxy directly with the project API on that machine.
+Match `--id` to the graph. For example, `resource:survey/points.ply` asks the artifact server registered with `--id survey` for `points.ply`. Keep that ID and path when moving the data so existing graphs and checkpoints still resolve. The older `--name` flag is an alias.
 
-The proxy calls [ArtifactRegistry](../proto/spheredim/rpc/v1/registry.proto) at `/api/rpc` using Connect with binary protobuf. Registration and withdrawal require a loopback connection and a bearer token. Readers can call `List` without the token.
+Both `spheredim serve PROJECT` and `spheredim-viewer PROJECT` accept registrations at `http://127.0.0.1:5189` by default. When using `spheredim-viewer --server URL`, give the artifact server that same project API URL.
 
-1. The proxy calls `Register` with its public name, loopback port and a random instance ID. Every project on the server can now read its resources.
-2. The proxy renews the same registration at one third of the lifetime returned by the server. If renewals stop, the name expires.
-3. On shutdown the proxy calls `Unregister`. Only the same instance can renew or withdraw a live registration.
+**Use a trusted network.** SphereDim uses plain HTTP without authentication. Anyone who can reach the project API can read projects and replace an artifact server registration.
 
-Registrations live in memory. Pin a project artifact when a checkpoint must remain reproducible without the service.
+For example, start the project API on `192.168.1.10` and the artifact server on `192.168.1.20`. Substitute the actual addresses on your network.
+
+```sh
+# Project machine
+.local/bin/spheredim serve .local/demo --addr 192.168.1.10:5189
+
+# Machine with the data
+.local/bin/spheredim-artifact-server examples/resources/server.json \
+  --id survey --server http://192.168.1.10:5189 --listen 192.168.1.20 --port 5191
+```
+
+`--listen` selects one local IP for both the outgoing registration and incoming resource requests. The project API connects back to the source IP it observed and the port supplied by the artifact server. Omit `--port` to use an available port.
+
+To see active IDs, request `GET /api/artifact-servers` from the project API. If the ID is in use, startup fails. Add `--force` to replace the registration for every project using that ID. Renewals omit `--force`, so the old process exits when it encounters the replacement.
+
+The proxy calls [ArtifactRegistry](../proto/spheredim/rpc/v1/registry.proto) at `/api/rpc` using Connect with binary protobuf. It calls `Register` at startup, renews every 10 seconds and calls `Unregister` on shutdown. The API keeps registrations in memory. A registration expires after 30 seconds without a renewal.
 
 ### Read resources and query artifacts
 
@@ -285,6 +298,8 @@ The [publication sequence](diagrams/README.md#publish-an-external-output) shows 
 ### Bind worker inputs
 
 A project can identify a capture with `{"id":"capture","locations":["resource:survey/raw/scan.zip"]}`. Initialization records the location without copying the ZIP. When the provider is registered, the viewer can read it through the project's usual `/api/assets/capture` URL.
+
+If the project already has a copy, keep its local path and add the resource URI for the same bytes. For example, `"locations":["assets/scan.zip","resource:survey/raw/scan.zip"]` lets workers use the local file and lets other machines find it by server ID. `GetLocation` reports the first resource URI. The CLI and the project's asset endpoint try local files first and fall back to that URI when no local copy is available. Garbage collection only removes files the project manages locally.
 
 Pass `--server URL` to `plan` and `run` to resolve resource inputs through the project API. The worker downloads these inputs to the attempt directory. To use a local mount or a different endpoint, pass a trusted JSON file with `--resources bindings.json`. Bindings keyed by exact artifact ID take precedence over automatic resolution.
 

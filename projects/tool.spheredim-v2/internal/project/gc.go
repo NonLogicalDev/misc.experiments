@@ -128,6 +128,9 @@ func (report *cleanupPlan) inspect(root string, tx *sql.Tx, p *pb.Project, opts 
 	owners := map[string][]string{}
 	for _, a := range p.Artifacts {
 		for _, rel := range a.Locations {
+			if _, _, ok := ParseResource(rel); ok {
+				continue
+			}
 			owners[rel] = append(owners[rel], a.Id)
 			if resolved, err := resolve(root, rel); err == nil {
 				owners[resolved] = append(owners[resolved], a.Id)
@@ -150,9 +153,8 @@ func (report *cleanupPlan) inspect(root string, tx *sql.Tx, p *pb.Project, opts 
 			item.Blockers = append(item.Blockers, "expire this artifact first")
 		}
 		for _, rel := range a.Locations {
-			// A remote artifact owns no local bytes. Expiration and collection
-			// only update the graph record, never the provider's files.
-			if logicalResource(a) {
+			// Only local replicas contribute bytes or files to remove.
+			if _, _, ok := ParseResource(rel); ok {
 				continue
 			}
 			if strings.HasPrefix(rel, "assets/") && !opts.IncludeImports && opts.Action != "retain" {

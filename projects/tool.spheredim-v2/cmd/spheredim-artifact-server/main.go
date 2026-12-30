@@ -14,16 +14,17 @@ import (
 )
 
 type options struct {
-	Config    string `arg:"" type:"existingfile" help:"Trusted JSON file listing the implementations to start."`
-	Name      string `default:"survey" help:"Public name for this machine's resources across all projects."`
-	Server    string `default:"http://127.0.0.1:5189" help:"Loopback SphereDim API URL."`
-	TokenFile string `required:"" type:"existingfile" help:"Registration token shared with spheredim serve."`
-	Port      int    `help:"Loopback port for the project API to connect to. Defaults to an available port."`
+	Config string `arg:"" type:"existingfile" help:"Trusted JSON file listing the implementations to start."`
+	ID     string `name:"id" aliases:"name" default:"survey" help:"Public identifier for this machine's resources across all projects."`
+	Force  bool   `help:"Replace an existing registration for this ID on startup."`
+	Server string `default:"http://127.0.0.1:5189" help:"SphereDim project API URL."`
+	Listen string `placeholder:"IP" help:"Local IP for registration and resource reads on a trusted network. Defaults to loopback."`
+	Port   int    `help:"Port for the project API to connect to. Defaults to an available port."`
 }
 
 func (o options) run(ctx context.Context) error {
 	return host(ctx, o.Config, func(ctx context.Context, h http.Handler) error {
-		return artifactclient.ServeRegistered(ctx, h, o.Server, o.Name, o.TokenFile, o.Port)
+		return artifactclient.ServeRegistered(ctx, h, o.Server, o.ID, o.Listen, o.Port, o.Force)
 	})
 }
 

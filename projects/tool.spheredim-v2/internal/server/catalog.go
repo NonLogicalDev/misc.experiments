@@ -17,9 +17,9 @@ type entry struct {
 
 // Mount only the projects named by the operator. The first project
 // keeps its original API paths for single-project clients.
-func catalog(roots []string, machine, token string) (http.Handler, error) {
+func catalog(roots []string, machine string) (http.Handler, error) {
 	mux := http.NewServeMux()
-	registry := newRegistry(token)
+	registry := newRegistry()
 	registry.mount(mux)
 	var entries []entry
 	var projects []*pb.ProjectEntry

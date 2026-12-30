@@ -10,7 +10,7 @@ The CLI writes the project. The viewer reads it through the project API. The bro
 
 - **Viewer** — With `--server URL`, [spheredim-viewer](../../cmd/spheredim-viewer/remote.go) serves the UI and forwards reads to `spheredim serve`. With a local project directory, [the launcher](../../cmd/spheredim-viewer/main.go) hosts the same API in process.
 - **Project API** — [ProjectService](../../proto/spheredim/rpc/v1/project.proto) exposes the project catalog, graph, checkpoints and attempts. [HTTP routes](../../internal/server/server.go) serve files and logs. Each project has its own SQLite manifest and files.
-- **Artifact server** — One [spheredim-artifact-server](../../cmd/spheredim-artifact-server) can serve multiple formats across all projects on the API host. [Registration](../../proto/spheredim/rpc/v1/registry.proto) requires loopback access. The addons can read mounted storage, including a NAS.
+- **Artifact server** — Each [spheredim-artifact-server](../../cmd/spheredim-artifact-server) registers an ID with the project API. A graph can refer to files on several machines by ID. The [network example](../reference.md#register-the-proxy-with-the-project-api) shows how the API reaches each server on a trusted network.
 
 ## Run a node or compose a checkpoint
 
@@ -46,7 +46,7 @@ The [USD layout](../../examples/composition/scene.usda) names the layers. The ch
 
 [Provider sequence source](resources.puml)
 
-The [example configuration](../../examples/resources/server-usd.json) starts two executables. Each inherits a listening Unix domain socket. The [proxy](../../cmd/spheredim-artifact-server/host.go) waits for both readiness checks before it registers. Only the proxy receives the registration token.
+The [example configuration](../../examples/resources/server-usd.json) starts two executables. Each inherits a listening Unix domain socket. The [proxy](../../cmd/spheredim-artifact-server/host.go) waits for both readiness checks before it registers. The [registry](../../proto/spheredim/rpc/v1/registry.proto) pairs the connection’s source IP with the port the proxy reports.
 
 This sequence assumes the provider manifest includes `model.usdz`. The [sample manifest](../../examples/resources/artifacts.json) ships with a point cloud and poses.
 

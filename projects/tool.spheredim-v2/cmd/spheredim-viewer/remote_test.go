@@ -81,3 +81,27 @@ func TestServerAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalFeatureMasksWithStandaloneAPI(t *testing.T) {
+	upstream := httptest.NewServer(http.NotFoundHandler())
+	defer upstream.Close()
+	web := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, r.URL.Path)
+	})
+	h, err := remoteViewer(upstream.URL, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"", "/projects/walk"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", prefix+"/features/one.bin", nil))
+		if rec.Code != 200 || rec.Body.String() != "/features/one.bin" {
+			t.Errorf("mask: %d %q", rec.Code, rec.Body.String())
+		}
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", prefix+"/api/assets/unknown", nil))
+		if rec.Code != 404 {
+			t.Errorf("missing asset returned %d", rec.Code)
+		}
+	}
+}

@@ -80,6 +80,21 @@ func linkSnapshot(root, tmp, digest, name string) (string, error) {
 	}
 }
 
+// Preserve provider aliases in order, replacing local replicas with the one
+// file copied into this project. Missing local replicas don't travel with it.
+func snapshotLocations(locations []string, file string) []string {
+	kept := locations[:0]
+	for _, location := range locations {
+		if _, _, ok := ParseResource(location); ok {
+			kept = append(kept, location)
+		} else if file != "" {
+			kept = append(kept, file)
+			file = ""
+		}
+	}
+	return kept
+}
+
 func initAsset(root, src string, a *proto_project_v1.Artifact) error {
 	tmp, digest, size, err := snapshot(root, src)
 	if err != nil {
@@ -97,7 +112,7 @@ func initAsset(root, src string, a *proto_project_v1.Artifact) error {
 		return err
 	}
 	a.Digest = "sha256:" + digest
-	a.Locations = []string{rel}
+	a.Locations = snapshotLocations(a.Locations, rel)
 	a.SizeBytes = &size
 	return nil
 }

@@ -27,7 +27,7 @@ func TestImplementation(t *testing.T) {
 	}
 	f := os.NewFile(uintptr(fd), "listener")
 	ln, err := net.FileListener(f)
-	if err != nil || ln.Addr().Network() != "unix" || os.Getenv("PRIVATE_TOKEN") != "" {
+	if err != nil || ln.Addr().Network() != "unix" || os.Getenv("PARENT_ONLY") != "" {
 		t.Fatal("invalid child environment", err)
 	}
 	f.Close()
@@ -55,7 +55,7 @@ func TestImplementation(t *testing.T) {
 // Exercise the installed protocol through a project API and actual child
 // executables. The test has no access to the proxy's routing or process state.
 func TestMachineHost(t *testing.T) {
-	t.Setenv("PRIVATE_TOKEN", "test")
+	t.Setenv("PARENT_ONLY", "test")
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "spheredim-artifact-server")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -65,11 +65,7 @@ func TestMachineHost(t *testing.T) {
 	if err := project.Init("../../examples/walk", root); err != nil {
 		t.Fatal(err)
 	}
-	token := filepath.Join(dir, "token")
-	if err := os.WriteFile(token, []byte(strings.Repeat("x", 32)), 0600); err != nil {
-		t.Fatal(err)
-	}
-	h, err := (server.Options{Project: root, Flags: server.Flags{ArtifactTokenFile: token}}).Handler()
+	h, err := (server.Options{Project: root}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +82,9 @@ func TestMachineHost(t *testing.T) {
 	child := func(name string) map[string]any {
 		return map[string]any{"name": name, "argv": []string{exe, "-test.run=^TestImplementation$", "--", name}}
 	}
+	config := filepath.Join(dir, "server.json")
 	run := func(items ...map[string]any) *exec.Cmd {
 		t.Helper()
-		config := filepath.Join(dir, "server.json")
 		data, err := json.Marshal(map[string]any{"implementations": items})
 		if err != nil {
 			t.Fatal(err)
@@ -96,7 +92,7 @@ func TestMachineHost(t *testing.T) {
 		if err := os.WriteFile(config, data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		return exec.CommandContext(ctx, bin, config, "--server", api.URL, "--name", "survey", "--token-file", token)
+		return exec.CommandContext(ctx, bin, config, "--server", api.URL, "--id", "trip", "--force")
 	}
 	registered := func() bool {
 		t.Helper()
@@ -145,7 +141,12 @@ func TestMachineHost(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	base := api.URL + "/api/resources/survey/"
+	// The legacy alias must identify the same live server as --id.
+	duplicateID := exec.CommandContext(ctx, bin, config, "--server", api.URL, "--name", "trip")
+	if output, err := duplicateID.CombinedOutput(); err == nil || !strings.Contains(string(output), "owns this ID") {
+		t.Fatalf("expected a registration conflict for --name trip: %v %s", err, output)
+	}
+	base := api.URL + "/api/resources/trip/"
 	for path, want := range map[string]string{
 		"x/model.usdz":                    "files /x/model.usdz bytes=4-8",
 		"x/model.usdz/stage.usda":         "usd /x/model.usdz/stage.usda bytes=4-8",

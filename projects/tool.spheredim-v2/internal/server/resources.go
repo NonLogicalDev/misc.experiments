@@ -3,17 +3,15 @@ package server
 import (
 	"io/fs"
 	"net/http"
-	"strconv"
+	"net/netip"
 	"strings"
 	"time"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/artifactproxy"
 )
 
-// A registration only supplies a port. Keep the service on loopback even
-// when SphereDim publishes the project's read-only endpoints on the LAN.
-func resourceProxy(port uint16) http.Handler {
-	proxy := artifactproxy.New(resourceTransport, "127.0.0.1:"+strconv.Itoa(int(port)))
+func resourceProxy(endpoint netip.AddrPort) http.Handler {
+	proxy := artifactproxy.New(resourceTransport, endpoint.String())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.PathValue("resource")
 		if (r.Method != "POST" && r.ContentLength != 0) || path == "." || !fs.ValidPath(path) ||

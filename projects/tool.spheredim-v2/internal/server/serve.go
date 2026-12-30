@@ -15,19 +15,14 @@ type Options struct {
 }
 
 type Flags struct {
-	ArtifactTokenFile string   `type:"existingfile" help:"Allow local artifact servers to register with the bearer token in this file."`
-	Also              []string `type:"existingdir" help:"Additional project directory to publish. Repeat to add more."`
-	Machine           string   `help:"Host name for artifact locations. Defaults to the system hostname."`
-	Addr              string   `help:"HTTP listen address. Defaults to 127.0.0.1:5189 for local projects."`
+	Also    []string `type:"existingdir" help:"Additional project directory to publish. Repeat to add more."`
+	Machine string   `help:"Host name for artifact locations. Defaults to the system hostname."`
+	Addr    string   `help:"HTTP address for unauthenticated project reads and artifact server registration. Use only on trusted networks. Defaults to 127.0.0.1:5189 for local projects."`
 }
 
 // Handler exposes the same project API in standalone and embedded mode.
 func (o Options) Handler() (http.Handler, error) {
-	token, err := artifactToken(o.ArtifactTokenFile)
-	if err != nil {
-		return nil, err
-	}
-	return catalog(append([]string{o.Project}, o.Also...), o.Machine, token)
+	return catalog(append([]string{o.Project}, o.Also...), o.Machine)
 }
 
 func (o Options) Serve() error {

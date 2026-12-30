@@ -22,53 +22,60 @@ import (
 )
 
 var registrationName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$`)
-var registrationToken = regexp.MustCompile(`^[!-~]{32,512}$`)
 
-// Build the endpoint from a literal loopback IP. Never resolve a hostname
-// or let a URL path, redirect or proxy choose where the token goes.
-func registrationURL(serverURL, name string) (string, error) {
+// A loopback listener can only accept callbacks from a local project API.
+func registrationURL(serverURL, name string, localOnly bool) (*url.URL, error) {
 	if !registrationName.MatchString(name) {
-		return "", errors.New("invalid artifact server name")
+		return nil, errors.New("invalid artifact server ID")
 	}
-	bad := errors.New("registration requires a loopback HTTP origin")
+	bad := errors.New("expected an HTTP origin for --server")
 	u, err := url.Parse(serverURL)
 	if err != nil || u.Scheme != "http" || u.User != nil || u.Opaque != "" ||
 		(u.EscapedPath() != "" && u.EscapedPath() != "/") || strings.ContainsAny(serverURL, "?#") {
-		return "", bad
+		return nil, bad
 	}
 	host := u.Hostname()
 	if strings.EqualFold(host, "localhost") {
 		host = "127.0.0.1"
 	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil || !ip.IsLoopback() || ip.Zone() != "" || strings.HasSuffix(u.Host, ":") {
-		return "", bad
+	if host == "" || strings.HasSuffix(u.Host, ":") {
+		return nil, bad
+	}
+	if localOnly {
+		ip, err := netip.ParseAddr(host)
+		if err != nil || !ip.IsLoopback() || ip.Zone() != "" {
+			return nil, errors.New("set --listen to a local IP to register with a remote project API")
+		}
 	}
 	port := u.Port()
 	if port == "" {
 		port = "80"
 	}
 	if p, err := strconv.ParseUint(port, 10, 16); err != nil || p == 0 {
-		return "", bad
+		return nil, bad
 	}
-	return "http://" + net.JoinHostPort(ip.String(), port) + "/api/rpc", nil
+	return &url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/api/rpc"}, nil
 }
 
-// ServeRegistered serves a loopback handler and renews its registration until ctx is canceled.
-func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name, tokenFile string, port int) error {
-	endpoint, err := registrationURL(serverURL, name)
+// ServeRegistered uses the same local IP for registration and resource reads.
+// An empty listenIP selects loopback. The lease lasts until ctx is canceled.
+func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name, listenIP string, port int, force bool) error {
+	endpoint, err := registrationURL(serverURL, name, listenIP == "")
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(tokenFile)
-	if err != nil {
-		return err
+	if listenIP == "" {
+		listenIP = "127.0.0.1"
+		if strings.Contains(endpoint.Hostname(), ":") {
+			listenIP = "::1"
+		}
 	}
-	token := strings.TrimSpace(string(data))
-	if !registrationToken.MatchString(token) {
-		return errors.New("expected a token of 32 to 512 printable ASCII characters without spaces")
+	ip, err := netip.ParseAddr(listenIP)
+	if err != nil || ip.Zone() != "" || !(ip.IsLoopback() || ip.IsGlobalUnicast()) {
+		return errors.New("--listen requires a local unicast IP address")
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(port))
+	dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: ip.AsSlice()}}
+	listener, err := net.Listen("tcp", net.JoinHostPort(listenIP, strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}
@@ -85,24 +92,18 @@ func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name,
 
 	var instance [16]byte
 	rand.Read(instance[:])
-	identity := &pb.RegisterIn{Name: name, Port: uint32(listener.Addr().(*net.TCPAddr).Port), Instance: fmt.Sprintf("%x", instance)}
+	identity := &pb.RegisterIn{Name: name, Port: uint32(listener.Addr().(*net.TCPAddr).Port), Instance: fmt.Sprintf("%x", instance), Force: force}
 	client := http.Client{
-		Transport:     &http.Transport{},
+		Transport:     &http.Transport{DialContext: dialer.DialContext},
 		Timeout:       3 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	defer client.CloseIdleConnections()
-	registry := services.NewArtifactRegistryClient(&client, endpoint, connect.WithReadMaxBytes(4096))
-	request := func() *connect.Request[pb.RegisterIn] {
-		req := connect.NewRequest(identity)
-		req.Header().Set("Authorization", "Bearer "+token)
-		return req
-	}
+	registry := services.NewArtifactRegistryClient(&client, endpoint.String(), connect.WithReadMaxBytes(4096))
 	owned := false
 	defer func() {
 		if owned {
 			req := connect.NewRequest(&pb.UnregisterIn{Name: name, Port: identity.Port, Instance: identity.Instance})
-			req.Header().Set("Authorization", "Bearer "+token)
 			if _, err := registry.Unregister(context.Background(), req); err != nil {
 				fmt.Fprintln(os.Stderr, "Could not unregister. The lease will expire.")
 			}
@@ -118,12 +119,12 @@ func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name,
 		case <-time.After(delay):
 		}
 		// A bounded renewal must finish before withdrawing the same identity.
-		res, err := registry.Register(context.WithoutCancel(ctx), request())
+		res, err := registry.Register(context.WithoutCancel(ctx), connect.NewRequest(identity))
 		if err != nil {
 			switch connect.CodeOf(err) {
 			case connect.CodeAlreadyExists, connect.CodeAborted:
 				owned = false
-				return errors.New("another artifact server owns this name, choose another --name")
+				return errors.New("another artifact server owns this ID, choose another --id")
 			case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeResourceExhausted:
 				delay = time.Second
 				continue
@@ -132,6 +133,8 @@ func ServeRegistered(ctx context.Context, handler http.Handler, serverURL, name,
 			}
 		}
 		if !owned {
+			// Once displaced, this process must never take the ID back on renewal.
+			identity.Force = false
 			fmt.Println("Registered", name)
 		}
 		owned = true

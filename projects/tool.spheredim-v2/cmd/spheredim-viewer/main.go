@@ -35,8 +35,8 @@ func (c command) handler(files fs.FS) (http.Handler, error) {
 	if c.Server == "" && c.Project == "" {
 		return nil, fmt.Errorf("specify a project directory or --server URL")
 	}
-	if c.Server != "" && (c.Project != "" || len(c.Also) > 0 || c.Machine != "" || c.ArtifactTokenFile != "") {
-		return nil, fmt.Errorf("--server uses the server's projects and machine. Omit PROJECT, --also, --machine and --artifact-token-file")
+	if c.Server != "" && (c.Project != "" || len(c.Also) > 0 || c.Machine != "") {
+		return nil, fmt.Errorf("--server uses the server's projects and machine. Omit PROJECT, --also and --machine")
 	}
 	viewer, err := c.interfaceFiles(files)
 	if err != nil {

@@ -23,9 +23,12 @@ title SphereDim   /   Register a provider and read its resources
 
 participant "Viewer\nvia UI proxy" as view
 participant "spheredim serve\nProject API" as api
-participant "spheredim-artifact-server\nsurvey" as proxy #D9F3ED
+box "Artifact server host" #F6FBFA
+participant "spheredim-artifact-server\n--id survey" as proxy #D9F3ED
 participant "artifact-files" as files #D9F3ED
 participant "artifact-usd" as usd #D9F3ED
+
+end box
 
 == Start the configured addons ==
 proxy -> files : Start with inherited Unix socket
@@ -34,16 +37,17 @@ files --> proxy : 204
 proxy -> usd : Start with inherited Unix socket
 proxy -> usd : HEAD /_spheredim/ready
 usd --> proxy : 204
-proxy -> api : ArtifactRegistry.Register(name, port, instance)
+proxy -> api : ArtifactRegistry.Register(name, port, instance, force)
 api --> proxy : ttl_millis
 note over api, proxy
-  Loopback · Connect with binary protobuf and bearer token
+  Connect over plaintext HTTP on a trusted network.
+  The API uses the peer IP and the registered port.
   Repeat Register every third of the lease lifetime.
 end note
 
 == Browse a USDZ branch without a local index ==
 view -> api : UsdService.ListChildren\nmodel.usdz, parent path
-api -> proxy : Forward RPC over loopback
+api -> proxy : Forward RPC to survey
 proxy -> usd : ListChildren via Unix socket
 usd --> proxy : Immediate children
 proxy --> api : ListChildrenOut

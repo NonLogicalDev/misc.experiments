@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -19,6 +20,7 @@ func remoteViewer(address string, viewer http.Handler, bindings ...string) (http
 		return nil, fmt.Errorf("--server expects an HTTP or HTTPS server URL")
 	}
 	target.Path = strings.TrimRight(target.Path, "/")
+	missing := errors.New("no feature file on project server")
 	proxy := &httputil.ReverseProxy{
 		BufferPool: &artifactproxy.ProxyBuffers,
 		Rewrite: func(req *httputil.ProxyRequest) {
@@ -30,6 +32,9 @@ func remoteViewer(address string, viewer http.Handler, bindings ...string) (http
 			req.Out.Header.Del("Referer")
 		},
 		ModifyResponse: func(res *http.Response) error {
+			if res.StatusCode == http.StatusNotFound && res.Request.PathValue("feature") != "" {
+				return missing
+			}
 			res.Header.Del("Set-Cookie")
 			return nil
 		},
@@ -43,7 +48,7 @@ func remoteViewer(address string, viewer http.Handler, bindings ...string) (http
 	})
 	api := http.NewServeMux()
 	api.Handle("GET /", forward)
-	// Forward read services only. The registration token stays on the API host.
+	// Forward read services only. Artifact servers register directly with the project API.
 	for _, prefix := range []string{"", "/projects/{id}"} {
 		api.Handle("POST "+prefix+"/api/rpc/spheredim.rpc.v1.ProjectService/{method}", forward)
 		artifactproxy.MountRPC(api, prefix, forward)
@@ -53,9 +58,18 @@ func remoteViewer(address string, viewer http.Handler, bindings ...string) (http
 	if err != nil {
 		return nil, err
 	}
+	// Older servers served feature masks alongside the UI. A standalone
+	// project API leaves these files to the viewer's local web directory.
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if err == missing {
+			pages.ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "Project server unavailable", http.StatusBadGateway)
+	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /features/", forward)
-	mux.Handle("GET /projects/{id}/features/", forward)
+	mux.Handle("GET /features/{feature...}", forward)
+	mux.Handle("GET /projects/{id}/features/{feature...}", forward)
 	mux.Handle("/", pages)
 	return mux, nil
 }

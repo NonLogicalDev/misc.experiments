@@ -43,7 +43,7 @@ func TestStreamRanges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "file"), []byte("abcdef"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	handler := newRegistry("").stream(root, func(dir, id string) (string, error) {
+	handler := newRegistry().stream(root, func(dir, id string) (string, error) {
 		return filepath.Join(dir, id), nil
 	}, "application/octet-stream")
 	for _, tc := range []struct {
@@ -131,7 +131,7 @@ func TestLocationFollowsLocalProject(t *testing.T) {
 	if err := project.Init("../../examples/walk", root); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := newRegistry("").handlerForMachine(root, "worker.test")
+	handler, err := newRegistry().handlerForMachine(root, "worker.test")
 	if err != nil {
 		t.Fatal(err)
 	}

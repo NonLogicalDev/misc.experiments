@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,14 +21,10 @@ import (
 )
 
 func TestRegistrationOrigin(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(file, []byte(strings.Repeat("a", 32)), 0600); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	reject := func(url, name string) error {
-		return artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), url, name, file, 0)
+		return artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), url, name, "", 0, false)
 	}
 	for _, raw := range []string{
 		"https://127.0.0.1", "http://example.org", "http://192.0.2.1", "http://127.0.0.1:0",
@@ -44,23 +40,28 @@ func TestRegistrationOrigin(t *testing.T) {
 			t.Errorf("accepted name %q", name)
 		}
 	}
+	for _, ip := range []string{"0.0.0.0", "::", "224.0.0.1", "localhost", "127.0.0.1:80"} {
+		if err := artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), "http://example.org", "survey", ip, 0, false); err == nil {
+			t.Errorf("accepted listen address %q", ip)
+		}
+	}
+	for _, origin := range []string{"http://example.org", "http://192.0.2.1:5189"} {
+		if err := artifactclient.ServeRegistered(ctx, http.NotFoundHandler(), origin, "survey", "127.0.0.1", 0, false); err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 func TestRegistrationLease(t *testing.T) {
-	token := strings.Repeat("a", 32)
-	file := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(file, []byte(token+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		name      string
 		replies   []int
 		deletes   int32
 		wantError string
 	}{
-		{"retry-renew-and-stop", []int{503, 200, 200}, 1, ""},
-		{"conflict", []int{409}, 0, "owns this name"},
-		{"lost-lease", []int{200, 409}, 0, "owns this name"},
+		{"force-retry-renew-and-stop", []int{503, 200, 200}, 1, ""},
+		{"conflict", []int{409}, 0, "owns this ID"},
+		{"lost-lease", []int{200, 409}, 0, "owns this ID"},
 		{"redirect", []int{307}, 0, "registration failed"},
 		{"forbidden", []int{403}, 0, "registration failed"},
 		{"bad-ttl", []int{200}, 1, "invalid registration response"},
@@ -70,10 +71,16 @@ func TestRegistrationLease(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
+			force := tc.name == "force-retry-renew-and-stop"
+			listen, source := "", "127.0.0.1"
+			if force && runtime.GOOS == "linux" {
+				listen, source = "127.0.0.2", "127.0.0.2"
+			}
 			var puts, deletes atomic.Int32
 			var first atomic.Pointer[pb.RegisterIn]
 			registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if !strings.HasPrefix(r.URL.Path, "/api/rpc/spheredim.rpc.v1.ArtifactRegistry/") || r.Header.Get("Authorization") != "Bearer "+token ||
+				peer, _, _ := net.SplitHostPort(r.RemoteAddr)
+				if peer != source || !strings.HasPrefix(r.URL.Path, "/api/rpc/spheredim.rpc.v1.ArtifactRegistry/") || r.Header.Get("Authorization") != "" ||
 					r.Header.Get("Content-Type") != "application/proto" || r.Header.Get("Connect-Protocol-Version") != "1" {
 					t.Error("unexpected registration path or headers")
 					w.WriteHeader(400)
@@ -85,6 +92,11 @@ func TestRegistrationLease(t *testing.T) {
 				if proto.Unmarshal(data, &lease) != nil || lease.Name != "survey" || lease.Port == 0 || lease.Port > 65535 || !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(lease.Instance) {
 					t.Error("invalid registration body")
 				}
+				// The first call fails transiently. The second claims the ID.
+				if lease.Force != (force && puts.Load() < 2) {
+					t.Errorf("unexpected force on request after %d registrations", puts.Load())
+				}
+				lease.Force = false
 				if !first.CompareAndSwap(nil, &lease) && !proto.Equal(first.Load(), &lease) {
 					t.Error("registration changed identity")
 				}
@@ -108,7 +120,7 @@ func TestRegistrationLease(t *testing.T) {
 						io.WriteString(w, `{"code":"already_exists","message":"claimed"}`)
 						return
 					}
-					http.Error(w, token, status)
+					http.Error(w, http.StatusText(status), status)
 					return
 				}
 				switch tc.name {
@@ -127,7 +139,7 @@ func TestRegistrationLease(t *testing.T) {
 					return
 				}
 				if i+1 == len(tc.replies) {
-					res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/file", lease.Port))
+					res, err := http.Get(fmt.Sprintf("http://%s:%d/file", source, lease.Port))
 					if err != nil {
 						t.Error(err)
 					} else {
@@ -149,9 +161,9 @@ func TestRegistrationLease(t *testing.T) {
 				}
 				w.WriteHeader(204)
 			})
-			err := artifactclient.ServeRegistered(ctx, handler, registry.URL, "survey", file, 0)
-			if tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError) || strings.Contains(err.Error(), token)) {
-				t.Errorf("unexpected error, want %q without token", tc.wantError)
+			err := artifactclient.ServeRegistered(ctx, handler, registry.URL, "survey", listen, 0, force)
+			if tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
+				t.Errorf("unexpected error %v, want %q", err, tc.wantError)
 			}
 			if int(puts.Load()) != len(tc.replies) || deletes.Load() != tc.deletes || ctx.Err() == context.DeadlineExceeded {
 				t.Errorf("unexpected lease lifecycle, %d registrations and %d withdrawals", puts.Load(), deletes.Load())

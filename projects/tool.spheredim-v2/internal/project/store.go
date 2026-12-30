@@ -104,17 +104,8 @@ func AvailableArtifact(p *proto_project_v1.Project, id string) (*proto_project_v
 	return nil, fmt.Errorf("unknown artifact %q", id)
 }
 
-// A logical location only names a provider and path. It grants no file or
-// network access. Keep this syntax aligned with the viewer's resourceParts.
-func logicalResource(a *proto_project_v1.Artifact) bool {
-	if len(a.Locations) != 1 {
-		return false
-	}
-	_, _, ok := ParseResource(a.Locations[0])
-	return ok
-}
-
 // ParseResource accepts a provider and a relative path, never a network address.
+// Keep this syntax aligned with the viewer's resourceParts.
 func ParseResource(location string) (provider, path string, valid bool) {
 	key, ok := strings.CutPrefix(location, "resource:")
 	provider, path, slash := strings.Cut(key, "/")
@@ -124,8 +115,7 @@ func ParseResource(location string) (provider, path string, valid bool) {
 	return provider, path, strings.IndexFunc(path, func(r rune) bool { return r < 0x20 }) < 0
 }
 
-// ResourceLocation indicates that this artifact has no local filename.
-// A server can route it to a registered provider after availability checks.
+// ResourceLocation identifies the provider and path declared for an artifact.
 type ResourceLocation struct {
 	ID, Provider, Path string
 }
@@ -138,25 +128,42 @@ func (r *ResourceLocation) URI() string {
 	return "resource:" + r.Provider + "/" + r.Path
 }
 
+// Locate prefers the first available local file, then the first resource URI.
 func Locate(root string, p *proto_project_v1.Project, id string) (string, error) {
 	a, err := AvailableArtifact(p, id)
 	if err != nil {
 		return "", err
 	}
-	if logicalResource(a) {
-		provider, path, _ := ParseResource(a.Locations[0])
-		return "", &ResourceLocation{id, provider, path}
+	return resolveLocation(root, a, false)
+}
+
+func resolveLocation(root string, a *proto_project_v1.Artifact, published bool) (string, error) {
+	var resource *ResourceLocation
+	for _, location := range a.Locations {
+		if provider, path, ok := ParseResource(location); ok {
+			resource = &ResourceLocation{a.Id, provider, path}
+			if published {
+				return "", resource
+			}
+			break
+		}
 	}
 	var failures []error
 	for _, rel := range a.Locations {
+		if _, _, ok := ParseResource(rel); ok {
+			continue
+		}
 		file, err := resolve(root, rel)
 		if err == nil {
 			return file, nil
 		}
 		failures = append(failures, err)
 	}
+	if resource != nil {
+		return "", resource
+	}
 	return "", fmt.Errorf("artifact %q has no available local location %v: %v",
-		id, a.Locations, errors.Join(failures...))
+		a.Id, a.Locations, errors.Join(failures...))
 }
 
 func AssetPath(root, id string) (string, error) {
@@ -165,6 +172,20 @@ func AssetPath(root, id string) (string, error) {
 		return "", err
 	}
 	return Locate(root, p, id)
+}
+
+// PublishedLocation prefers a *ResourceLocation error over a local replica.
+// Without a resource URI it returns the same file as AssetPath.
+func PublishedLocation(root, id string) (string, error) {
+	p, err := Load(root)
+	if err != nil {
+		return "", err
+	}
+	a, err := AvailableArtifact(p, id)
+	if err != nil {
+		return "", err
+	}
+	return resolveLocation(root, a, true)
 }
 
 // Init snapshots only declared inputs, never the rest of the source folder.
@@ -202,10 +223,12 @@ func Init(source, root string) error {
 			a.Locations = nil
 			continue
 		}
-		if logicalResource(a) {
+		src, err := resolveLocation(source, a, false)
+		var resource *ResourceLocation
+		if errors.As(err, &resource) {
+			a.Locations = snapshotLocations(a.Locations, "")
 			continue
 		}
-		src, err := Locate(source, p, a.Id)
 		if err != nil {
 			return err
 		}

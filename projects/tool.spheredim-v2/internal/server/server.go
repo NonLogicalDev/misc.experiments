@@ -15,7 +15,7 @@ import (
 
 // Handler serves the project API with the system hostname.
 func Handler(root string) (http.Handler, error) {
-	return newRegistry("").handlerForMachine(root, "")
+	return newRegistry().handlerForMachine(root, "")
 }
 
 func (a *artifactRegistry) handlerForMachine(root, machine string) (http.Handler, error) {
@@ -28,7 +28,13 @@ func (a *artifactRegistry) handlerForMachine(root, machine string) (http.Handler
 	}
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/locations/{id}", func(w http.ResponseWriter, r *http.Request) {
-		path, err := project.AssetPath(root, r.PathValue("id"))
+		path, err := project.PublishedLocation(root, r.PathValue("id"))
+		var ref *project.ResourceLocation
+		if errors.As(err, &ref) {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]string{"resource": ref.URI()})
+			return
+		}
 		if err != nil {
 			unavailable(w, r, err)
 			return
@@ -88,7 +94,7 @@ func (a *artifactRegistry) stream(root string, resolve func(string, string) (str
 	return func(w http.ResponseWriter, r *http.Request) {
 		path, err := resolve(root, r.PathValue("id"))
 		var ref *project.ResourceLocation
-		if a.token != "" && errors.As(err, &ref) {
+		if errors.As(err, &ref) {
 			r.SetPathValue("provider", ref.Provider)
 			r.SetPathValue("resource", ref.Path)
 			a.serve(w, r)

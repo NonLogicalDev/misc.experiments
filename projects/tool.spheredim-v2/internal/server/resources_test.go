@@ -20,41 +20,17 @@ import (
 	server "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/server"
 )
 
-func withToken(t *testing.T, o server.Options, token string) (http.Handler, error) {
-	t.Helper()
-	o.ArtifactTokenFile = filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(o.ArtifactTokenFile, []byte(token), 0600); err != nil {
-		t.Fatal(err)
-	}
-	return o.Handler()
-}
-func TestArtifactToken(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "walk")
-	if err := project.Init("../../examples/walk", root); err != nil {
-		t.Fatal(err)
-	}
-	path := t.TempDir() + "/token"
-	for _, invalid := range []string{"", "too short", strings.Repeat("a b", 20)} {
-		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := (server.Options{Project: root, Flags: server.Flags{ArtifactTokenFile: path}}).Handler(); err == nil {
-			t.Error("accepted invalid token")
-		}
-	}
-}
-
 func TestArtifactServerExpiry(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits for real registration expiry")
 	}
 	t.Parallel()
-	h, token := registrationFixture(t)
+	h := registrationFixture(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	c := services.NewArtifactRegistryClient(srv.Client(), srv.URL+"/api/rpc")
 	req := connect.NewRequest(&pb.RegisterIn{Name: "expiry", Instance: strings.Repeat("b", 32), Port: 12345})
-	req.Header().Set("Authorization", "Bearer "+token)
+
 	lease, err := c.Register(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -95,17 +71,7 @@ func TestResourceProviders(t *testing.T) {
 		return root
 	}
 	opts := server.Options{Project: initProject("walk"), Flags: server.Flags{Also: []string{initProject("photos")}}}
-	unconfigured, err := opts.Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	unconfigured.ServeHTTP(rec, httptest.NewRequest("GET", "/api/resources/tiles/a", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("unconfigured route: %d", rec.Code)
-	}
-	token := strings.Repeat("a", 32)
-	h, err := withToken(t, opts, token)
+	h, err := opts.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +79,7 @@ func TestResourceProviders(t *testing.T) {
 		body := registrationBody(t, name, upstream.Listener.Addr().(*net.TCPAddr).Port, strings.Repeat("b", 32))
 		req := httptest.NewRequest("POST", "/api/rpc/spheredim.rpc.v1.ArtifactRegistry/Register", bytes.NewReader(body))
 		req.RemoteAddr = "127.0.0.1:45678"
-		req.Header.Set("Authorization", "Bearer "+token)
+
 		req.Header.Set("Content-Type", "application/proto")
 		req.Header.Set("Connect-Protocol-Version", "1")
 		res := httptest.NewRecorder()
@@ -169,6 +135,36 @@ func TestResourceProviders(t *testing.T) {
 	}
 }
 
+func TestPublishedLocationWithLocalFile(t *testing.T) {
+	dir := t.TempDir()
+	const source = `{"id":"example","artifacts":[{"id":"scan","locations":["scan.bin","resource:workstation/example/scan.bin"]}]}`
+	for name, data := range map[string]string{"project.proto.json": source, "scan.bin": "sample"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := filepath.Join(dir, "project")
+	if err := project.Init(dir, root); err != nil {
+		t.Fatal(err)
+	}
+	h, err := (server.Options{Project: root}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	client := services.NewProjectServiceClient(srv.Client(), srv.URL+"/api/rpc")
+	loc, err := client.GetLocation(t.Context(), connect.NewRequest(&pb.GetLocationIn{Id: "scan"}))
+	if err != nil || loc.Msg.Resource != "resource:workstation/example/scan.bin" || loc.Msg.Path != "" {
+		t.Fatal(loc, err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/assets/scan", nil))
+	if rec.Code != 200 || rec.Body.String() != "sample" {
+		t.Fatalf("local read with offline provider: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestLogicalLocationServesRegisteredFile(t *testing.T) {
 	dir := t.TempDir()
 	data := []byte(`{"id":"example","artifacts":[{"id":"scan","locations":["resource:survey/raw/scan.bin"]}]}`)
@@ -187,8 +183,7 @@ func TestLogicalLocationServesRegisteredFile(t *testing.T) {
 		http.ServeContent(w, r, "scan.bin", time.Time{}, strings.NewReader("abcdef"))
 	}))
 	defer service.Close()
-	token := strings.Repeat("a", 32)
-	handler, err := withToken(t, server.Options{Project: root}, token)
+	handler, err := (server.Options{Project: root}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,13 +209,13 @@ func TestLogicalLocationServesRegisteredFile(t *testing.T) {
 	port := uint32(service.Listener.Addr().(*net.TCPAddr).Port)
 	id := strings.Repeat("b", 32)
 	start := connect.NewRequest(&pb.RegisterIn{Name: "survey", Port: port, Instance: id})
-	start.Header().Set("Authorization", "Bearer "+token)
+
 	if _, err := c.Register(t.Context(), start); err != nil {
 		t.Fatal(err)
 	}
 	read(206)
 	stop := connect.NewRequest(&pb.UnregisterIn{Name: "survey", Port: port, Instance: id})
-	stop.Header().Set("Authorization", "Bearer "+token)
+
 	if _, err := c.Unregister(t.Context(), stop); err != nil {
 		t.Fatal(err)
 	}

@@ -16,8 +16,7 @@ import (
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/internal/artifactproxy"
 )
 
-// The parent owns the socket paths. A child receives only its own listening
-// descriptor, never the registration token or a TCP port to advertise.
+// The parent owns the socket paths and gives each child its own listening descriptor.
 func host(parent context.Context, config string, publish func(context.Context, http.Handler) error) error {
 	routes, err := readConfig(config)
 	if err != nil {

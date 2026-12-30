@@ -2,14 +2,12 @@ package server_test
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,7 +30,7 @@ func registrationBody(t *testing.T, name string, port int, instance string) []by
 	return body
 }
 
-func registrationFixture(t *testing.T) (http.Handler, string) {
+func registrationFixture(t *testing.T) http.Handler {
 	t.Helper()
 	dir := t.TempDir()
 	for _, id := range []string{"walk", "photos"} {
@@ -40,19 +38,14 @@ func registrationFixture(t *testing.T) (http.Handler, string) {
 			t.Fatal(err)
 		}
 	}
-	token := rand.Text() + rand.Text()
-	file := filepath.Join(dir, "token")
-	if err := os.WriteFile(file, []byte(token+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	opts := server.Options{Project: filepath.Join(dir, "walk"), Flags: server.Flags{
-		Also: []string{filepath.Join(dir, "photos")}, ArtifactTokenFile: file,
+		Also: []string{filepath.Join(dir, "photos")},
 	}}
 	h, err := opts.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return h, token
+	return h
 }
 
 func TestArtifactServerLifecycle(t *testing.T) {
@@ -76,7 +69,7 @@ func TestArtifactServerLifecycle(t *testing.T) {
 	body := registrationBody(t, "tiles", port, instance)
 	other := registrationBody(t, "tiles", port, strings.Repeat("b", 32))
 	otherPort := registrationBody(t, "tiles", port%65535+1, instance)
-	h, token := registrationFixture(t)
+	h := registrationFixture(t)
 	server := httptest.NewServer(h)
 	defer server.Close()
 
@@ -89,7 +82,6 @@ func TestArtifactServerLifecycle(t *testing.T) {
 		if payload != nil {
 			req.Header.Set("Content-Type", "application/proto")
 			req.Header.Set("Connect-Protocol-Version", "1")
-			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		if len(accept) > 0 {
 			req.Header.Set("Accept", accept[0])
@@ -165,46 +157,82 @@ func TestArtifactServerLifecycle(t *testing.T) {
 	}
 	send("POST", register, other, 200)
 	list(registry, "layers", "tiles")
+
+	replacement := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "new data")
+	}))
+	defer replacement.Close()
+	force, err := proto.Marshal(&pb.RegisterIn{
+		Name: "tiles", Instance: instance, Force: true,
+		Port: uint32(replacement.Listener.Addr().(*net.TCPAddr).Port),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("POST", register, force, 200)
+	// A renewal or shutdown from the old process cannot undo the replacement.
+	send("POST", register, other, 409)
+	send("POST", unregister, other, 409)
+	if got := send("GET", resource, nil, 200); string(got) != "new data" {
+		t.Fatalf("forced registration still routed to the old server: %q", got)
+	}
+}
+
+func TestArtifactServerPeerAddress(t *testing.T) {
+	h := registrationFixture(t)
+	body := registrationBody(t, "tiles", 8200, strings.Repeat("c", 32))
+	send := func(peer, method string, want int) {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/api/rpc/spheredim.rpc.v1.ArtifactRegistry/"+method, bytes.NewReader(body))
+		req.RemoteAddr = peer
+		req.Header.Set("X-Forwarded-For", "192.0.2.10")
+		req.Header.Set("Content-Type", "application/proto")
+		req.Header.Set("Connect-Protocol-Version", "1")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%s from %s: got %d, want %d", method, peer, rec.Code, want)
+		}
+	}
+	send("192.0.2.10:1234", "Register", 200)
+	send("192.0.2.10:1235", "Register", 200)
+	send("[2001:db8::11]:1234", "Register", 409)
+	send("[2001:db8::11]:1234", "Unregister", 409)
+	send("192.0.2.10:1236", "Unregister", 200)
+	send("[2001:db8::11]:1234", "Register", 200)
 }
 
 func TestArtifactServerRegistrationChecks(t *testing.T) {
-	h, token := registrationFixture(t)
+	h := registrationFixture(t)
 	const path = "http://127.0.0.1/api/rpc/spheredim.rpc.v1.ArtifactRegistry/"
 	const instance = "0123456789abcdef0123456789abcdef"
 	valid := registrationBody(t, "tiles", 8200, instance)
 	for _, tc := range []struct {
-		name, auth string
-		body       []byte
-		status     int
+		name   string
+		body   []byte
+		status int
 	}{
-		{"missing token", "", valid, 403},
-		{"incorrect token", "Bearer " + rand.Text(), valid, 403},
-		{"remote client", "Bearer " + token, valid, 403},
-		{"browser origin", "Bearer " + token, valid, 403},
-		{"wrong media", "Bearer " + token, valid, 415},
-		{"invalid binary", "Bearer " + token, []byte{0xff}, 400},
-		{"old JSON", "Bearer " + token, []byte(`{"port":8200,"instance":"0123456789abcdef0123456789abcdef"}`), 400},
-		{"unknown field", "Bearer " + token, append(bytes.Clone(valid), 0x20, 1), 400},
-		{"oversized body", "Bearer " + token, bytes.Repeat(valid, 64), 429},
-		{"missing name", "Bearer " + token, registrationBody(t, "", 8200, instance), 400},
-		{"invalid name", "Bearer " + token, registrationBody(t, "bad/name", 8200, instance), 400},
-		{"zero port", "Bearer " + token, registrationBody(t, "tiles", 0, instance), 400},
-		{"port too large", "Bearer " + token, registrationBody(t, "tiles", 65536, instance), 400},
-		{"short instance", "Bearer " + token, registrationBody(t, "tiles", 8200, "abc"), 400},
-		{"invalid hex", "Bearer " + token, registrationBody(t, "tiles", 8200, strings.ToUpper(instance)), 400},
+		{"browser origin", valid, 403},
+		{"wrong media", valid, 415},
+		{"invalid binary", []byte{0xff}, 400},
+		{"old JSON", []byte(`{"port":8200,"instance":"0123456789abcdef0123456789abcdef"}`), 400},
+		{"unknown field", append(bytes.Clone(valid), 0xf8, 0x07, 1), 400},
+		{"oversized body", bytes.Repeat(valid, 64), 429},
+		{"missing name", registrationBody(t, "", 8200, instance), 400},
+		{"invalid name", registrationBody(t, "bad/name", 8200, instance), 400},
+		{"zero port", registrationBody(t, "tiles", 0, instance), 400},
+		{"port too large", registrationBody(t, "tiles", 65536, instance), 400},
+		{"short instance", registrationBody(t, "tiles", 8200, "abc"), 400},
+		{"invalid hex", registrationBody(t, "tiles", 8200, strings.ToUpper(instance)), 400},
 	} {
 		for _, method := range []string{"Register", "Unregister"} {
 			req := httptest.NewRequest("POST", path+method, bytes.NewReader(tc.body))
 			req.RemoteAddr = "127.0.0.1:12345"
 			req.Header.Set("Content-Type", "application/proto")
 			req.Header.Set("Connect-Protocol-Version", "1")
-			req.Header.Set("Authorization", tc.auth)
 			switch tc.name {
 			case "wrong media":
 				req.Header.Set("Content-Type", "text/plain")
-			case "remote client":
-				req.RemoteAddr = "192.0.2.1:12345"
-				req.Header.Set("X-Forwarded-For", "127.0.0.1")
 			case "browser origin":
 				req.Header.Set("Origin", "http://127.0.0.1")
 			}
@@ -218,7 +246,7 @@ func TestArtifactServerRegistrationChecks(t *testing.T) {
 }
 
 func TestConcurrentArtifactServerClaims(t *testing.T) {
-	h, token := registrationFixture(t)
+	h := registrationFixture(t)
 	const attempts = 8
 	start := make(chan struct{})
 	results := make(chan int, attempts)
@@ -227,7 +255,7 @@ func TestConcurrentArtifactServerClaims(t *testing.T) {
 		go func() {
 			req := httptest.NewRequest("POST", "http://127.0.0.1/api/rpc/spheredim.rpc.v1.ArtifactRegistry/Register", bytes.NewReader(payload))
 			req.RemoteAddr = "127.0.0.1:12345"
-			req.Header.Set("Authorization", "Bearer "+token)
+
 			req.Header.Set("Content-Type", "application/proto")
 			req.Header.Set("Connect-Protocol-Version", "1")
 			rec := httptest.NewRecorder()

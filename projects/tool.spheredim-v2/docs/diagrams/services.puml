@@ -28,14 +28,6 @@ package "Project API host" {
     [ArtifactRegistry\nResource routes] as registry
     projects -[hidden]right- registry
   }
-  [spheredim-artifact-server\nConfigured routes] as proxy #D9F3ED
-  [artifact-files\nFileService] as files #D9F3ED
-  [artifact-usd\nUsdService] as usd #D9F3ED
-  registry -down-> proxy : HTTP\nloopback
-  proxy .up.> registry : Register\nProtobuf
-  proxy --> files : HTTP over\nUnix socket
-  proxy --> usd : HTTP over\nUnix socket
-
   package "Project" {
     database "project.sqlite\nProtobuf manifest" as db #FFF2D7
     folder "assets/ and attempts/\nInputs, outputs, logs" as data #FFF2D7
@@ -49,7 +41,17 @@ package "Project API host" {
   worker -up-> data : inputs and outputs
 }
 viewer --> api : Connect · ProtoJSON\nGET / HEAD · Range
-folder "Provider storage\nFiles, directories, USDZ" as storage #FFF2D7
-files --> storage : read
-usd --> storage : read
+package "Artifact server host · one per machine" {
+  [spheredim-artifact-server\nConfigured routes] as proxy #D9F3ED
+  [artifact-files\nFileService] as files #D9F3ED
+  [artifact-usd\nUsdService] as usd #D9F3ED
+  registry -down-> proxy : HTTP reads
+  proxy .up.> registry : Register ID\nProtobuf
+  proxy --> files : HTTP over\nUnix socket
+  proxy --> usd : HTTP over\nUnix socket
+
+  folder "Provider storage\nFiles, directories, USDZ" as storage #FFF2D7
+  files --> storage : read
+  usd --> storage : read
+}
 @enduml

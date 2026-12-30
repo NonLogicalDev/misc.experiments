@@ -10,22 +10,23 @@ Run these commands from the SphereDim v2 directory. Use a new directory for the 
 go run build.go build --headless
 go run build.go addon artifact-files
 .local/bin/spheredim init examples/walk .local/demo
-test -f .local/artifact-token || (umask 077 && openssl rand -hex 32 > .local/artifact-token)
-.local/bin/spheredim serve .local/demo --artifact-token-file .local/artifact-token
+.local/bin/spheredim serve .local/demo
 ```
 
-In another terminal, start the proxy. Keep the token private. The proxy uses it to register the name `survey` with the project API.
+In another terminal, register the artifact server as `survey`. A graph can now refer to the point cloud as `resource:survey/points.ply`.
 
 ```sh
-.local/bin/spheredim-artifact-server examples/resources/server.json \
-  --server http://127.0.0.1:5189 --token-file .local/artifact-token --name survey
+.local/bin/spheredim-artifact-server examples/resources/server.json --id survey
 ```
+
+Both commands default to loopback. To serve data from another machine on a trusted network, [set `--server` and `--listen`](../../docs/reference.md#register-the-proxy-with-the-project-api). Use `--force` only when you intend to replace the current `survey` server for every project.
 
 ## Inspect one artifact
 
-In a third terminal, list the resources, request five camera positions and read the first 21 bytes of the point cloud.
+In a third terminal, check that `survey` appears in the list of registered IDs. Then list the resources, request five camera positions and read the first 21 bytes of the point cloud.
 
 ```sh
+curl -fsS http://127.0.0.1:5189/api/artifact-servers
 base=http://127.0.0.1:5189/api/resources/survey
 files=$base/rpc/spheredim.files.v1.FileService
 rpc() {

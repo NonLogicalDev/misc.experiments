@@ -2,9 +2,7 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
-import secrets
 import shutil
 import subprocess
 import sys
@@ -97,9 +95,6 @@ def generate(root):
         "name": "files", "services": ["spheredim.files.v1.FileService"],
         "argv": [str(files), "artifacts.json"],
     }]})
-    with (root / "token").open("x") as token:
-        os.fchmod(token.fileno(), 0o600)
-        token.write(secrets.token_hex(32) + "\n")
 
 
 if __name__ == "__main__":

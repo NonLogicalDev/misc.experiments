@@ -4,7 +4,7 @@ package spheredim.rpc.v1;
 
 option go_package = "github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/rpc/v1;proto_rpc_v1";
 
-// Only the machine proxy holds the token. Each renewal uses the same identity.
+// Artifact servers register directly on a trusted network.
 service ArtifactRegistry {
   rpc Register(RegisterIn) returns (RegisterOut);
   rpc Unregister(UnregisterIn) returns (UnregisterOut);
@@ -12,9 +12,10 @@ service ArtifactRegistry {
 }
 
 message RegisterIn {
-  string name = 1;
-  uint32 port = 2;
+  string name = 1; // Stable server ID used in resource:<id>/<path>.
+  uint32 port = 2; // The registry takes the IP from the TCP connection.
   string instance = 3; // 16 random bytes in lowercase hex.
+  bool force = 4; // Replace a live registration. Leave false on renewals.
 }
 
 message RegisterOut {
@@ -23,7 +24,7 @@ message RegisterOut {
 
 message UnregisterIn {
   string name = 1;
-  uint32 port = 2;
+  uint32 port = 2; // The registry takes the IP from the TCP connection.
   string instance = 3;
 }
 message UnregisterOut {}

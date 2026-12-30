@@ -2,12 +2,105 @@ package project
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/NonLogicalDev/misc.experiments/projects/tool.spheredim-v2/gen/spheredim/project/v1"
 )
+
+func TestMixedArtifactLocations(t *testing.T) {
+	source, root := t.TempDir(), filepath.Join(t.TempDir(), "project")
+	const spec = `{"id":"demo","artifacts":[
+		{"id":"first","locations":["resource:survey/scan","scan","resource:mirror/scan"]},
+		{"id":"last","locations":["scan","resource:survey/scan"]},
+		{"id":"missing","locations":["absent","resource:survey/scan"]},
+		{"id":"local","locations":["scan"]}
+	]}`
+	if err := os.WriteFile(filepath.Join(source, "project.proto.json"), []byte(spec), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "scan"), []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Init(source, root); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkResource := func(id, path string, err error) {
+		t.Helper()
+		var ref *ResourceLocation
+		if path != "" || !errors.As(err, &ref) || ref.ID != id || ref.URI() != "resource:survey/scan" {
+			t.Fatalf("%s: expected survey resource, got %q, %v", id, path, err)
+		}
+	}
+	for _, id := range []string{"first", "last", "local"} {
+		file, err := Locate(root, p, id)
+		if err != nil || filepath.Base(filepath.Dir(file)) != "assets" {
+			t.Fatalf("%s: expected local replica, got %q, %v", id, file, err)
+		}
+		if got, err := AssetPath(root, id); err != nil || got != file {
+			t.Fatalf("%s: AssetPath returned %q, %v", id, got, err)
+		}
+		path, err := PublishedLocation(root, id)
+		if id == "local" {
+			if err != nil || path != file {
+				t.Fatalf("local publication: %q, %v", path, err)
+			}
+			continue
+		}
+		checkResource(id, path, err)
+		if id == "last" {
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			path, err = AssetPath(root, id)
+			checkResource(id, path, err)
+		}
+	}
+	path, err := AssetPath(root, "missing")
+	checkResource("missing", path, err)
+	if !slices.Equal(p.Artifacts[2].Locations, []string{"resource:survey/scan"}) {
+		t.Fatalf("missing file imported: %v", p.Artifacts[2].Locations)
+	}
+
+	// The provider alias must not bypass local import protection or expiry.
+	opts := CleanupOptions{Action: "expire", IDs: []string{"first"}, Apply: true}
+	if _, err := Cleanup(root, opts); err == nil {
+		t.Fatal("expired a local import without explicit permission")
+	}
+	opts.IncludeImports = true
+	report, err := Cleanup(root, opts)
+	if err != nil || report.Bytes != 4 || len(report.Artifacts[0].Files) != 1 {
+		t.Fatalf("unexpected local impact: %+v, %v", report, err)
+	}
+	for _, lookup := range []func(string, string) (string, error){AssetPath, PublishedLocation} {
+		if _, err := lookup(root, "first"); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("expired alias still readable: %v", err)
+		}
+	}
+	rel := report.Artifacts[0].Files[0]
+	opts.Action = "gc"
+	if _, err := Cleanup(root, opts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
+		t.Fatalf("local copy survived GC: %v", err)
+	}
+	p, err = Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := p.Artifacts[0].Evictions
+	if len(history) != 1 || !slices.Equal(history[0].Locations, []string{"resource:survey/scan", rel, "resource:mirror/scan"}) {
+		t.Fatalf("lost aliases on eviction: %v", history)
+	}
+}
 
 func TestInitLogicalResource(t *testing.T) {
 	source := t.TempDir()
