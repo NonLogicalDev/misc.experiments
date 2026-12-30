@@ -2,10 +2,11 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  container-type: inline-size;
   font-variant-numeric: tabular-nums;
 }
 .activity-title,
-.job > summary,
+.job-summary,
 .job-meta,
 .console-bar,
 .console-bar button,
@@ -15,19 +16,22 @@
   gap: 8px;
 }
 .activity-title {
-  padding: 6px 10px;
+  padding: 7px 12px;
   color: var(--muted);
-  font-size: 11px;
   flex-wrap: wrap;
+}
+.activity-title strong {
+  font-size: 14px;
+  color: #e3e9ee;
 }
 .activity-title button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   margin-left: auto;
-  padding: 4px 8px;
+  padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: 6px;
 }
 .activity-title button[aria-pressed="true"] {
   color: var(--accent);
@@ -35,62 +39,88 @@
   border-color: #574c78;
 }
 .job-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   width: 100%;
-  gap: 7px;
+  gap: 8px;
   align-items: center;
-  padding: 7px 10px;
+  padding: 8px 12px;
   background: #192430;
   border-top: 1px solid var(--line);
   color: #c4d3e0;
-  font-weight: 650;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
+  font-weight: 600;
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
 }
 .job-group span {
   color: var(--muted);
-  letter-spacing: normal;
+  font-weight: 450;
 }
-.job-group[aria-expanded="true"] svg {
+.job-group svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.job-group[aria-expanded="true"] svg:last-child {
   transform: rotate(90deg);
-}
-.activity-title strong {
-  font-size: 12px;
-  color: #e3e9ee;
 }
 .job {
   border-top: 1px solid var(--line);
+  scroll-margin-top: 44px;
 }
-.job > summary {
-  padding: 8px 10px;
+.job-summary {
+  padding: 6px 12px;
   background: var(--panel);
-  list-style: none;
+  position: relative;
   flex-wrap: wrap;
+  cursor: pointer;
 }
-.job > summary::-webkit-details-marker {
-  display: none;
+.job-summary:has(.job-heading:hover) {
+  background: var(--hover);
 }
-.job[open] > summary {
+.job-summary:has([aria-expanded="true"]) {
   background: #1b2432;
   box-shadow: inset 2px 0 var(--accent);
 }
-.job > summary strong {
+.job-heading > svg {
+  color: var(--muted);
+}
+.job-heading[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+.job-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  flex: 1 1 14em;
+  text-align: left;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.job[open] > summary > svg {
-  transform: rotate(90deg);
-  color: var(--accent);
+/* Make the row clickable without nesting Graph or the progress meter in a button. */
+.job-heading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.job-heading strong {
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.job-heading span span {
+  display: block;
+  color: var(--muted);
 }
 .job-time {
   display: inline-flex;
   align-items: center;
-  gap: 5px 12px;
+  gap: 4px 12px;
   flex-wrap: wrap;
-  margin-left: auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .job-time time {
   white-space: nowrap;
@@ -99,21 +129,65 @@
   color: #c4d3e0;
 }
 .job-graph {
+  position: relative;
+  order: 3;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  margin-block: -4px;
-  border-radius: 4px;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 5px;
   text-decoration: none;
-  font-size: 11px;
 }
 .job-graph:hover, .job-graph:focus-visible {
   background: #312c45;
   text-decoration: underline;
 }
-.job > summary:not(:has(time)) .job-graph {
-  margin-left: auto;
+.activity-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  color: #c4d3e0;
+  overflow-wrap: anywhere;
+}
+.activity-progress strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.activity-progress progress {
+  width: clamp(64px, 12vw, 180px);
+  height: 6px;
+  appearance: none;
+  border: none;
+  border-radius: 4px;
+  background: #354051;
+  overflow: hidden;
+  accent-color: var(--accent);
+}
+.activity-progress progress::-webkit-progress-bar {
+  background: transparent;
+}
+.activity-progress progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 4px;
+}
+.activity-progress progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.job .activity-progress {
+  order: 1;
+  margin-left: 16px;
+}
+.job .job-time {
+  order: 2;
+  margin-left: 16px;
+}
+@container (min-width: 920px) {
+  .job-time time + time {
+    min-width: 9.5em;
+    text-align: right;
+  }
 }
 .job-meta {
   padding: 5px 10px 5px 32px;
@@ -159,33 +233,127 @@
 .job-output .log-section-header[aria-expanded="true"] strong {
   color: var(--accent);
 }
-@media (max-width: 650px) {
-  .job > summary {
+@container (max-width: 760px) {
+  .activity-title {
+    min-height: 56px;
+    font-size: 12px;
+  }
+  .activity-title strong {
+    font-size: 16px;
+  }
+  .activity-title button,
+  .job-group {
+    min-height: 44px;
+  }
+  .job-group {
+    font-size: 14px;
+  }
+  .job-summary {
     display: grid;
-    grid-template-columns: 14px minmax(0, 1fr) auto auto;
-    gap: 4px 7px;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    padding: 12px 8px 12px 12px;
+    gap: 5px 8px;
+    align-items: start;
   }
-  .job > summary > span:not(.job-state) {
+  .job-heading > svg {
+    margin-top: 2px;
+  }
+  .job-heading {
+    grid-column: 1 / 3;
+    align-items: start;
+    font-size: 14px;
+  }
+  .job .job-time {
+    margin: 0;
     grid-column: 2 / -1;
-    overflow-wrap: anywhere;
+    padding-right: 8px;
   }
-  .job-time {
-    margin-left: 0;
-    font-size: 10px;
+  .job .job-state {
+    grid-column: 2 / -1;
+    font-size: 12px;
+  }
+  .job .activity-progress {
+    grid-column: 2 / -1;
+    order: 3;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    margin: 6px 8px 3px 0;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .activity-progress progress {
+    grid-column: 1 / -1;
+    width: 100%;
   }
   .job-graph {
-    grid-column: 4;
+    grid-column: 3;
     grid-row: 1;
+    margin: -10px 0;
+    width: 44px;
+    height: 44px;
+  }
+  .job-graph svg {
+    width: 19px;
+    height: 19px;
+  }
+  .job-graph span {
+    display: none;
   }
   .job-meta {
-    gap: 3px 7px;
-    font-size: 10px;
+    padding: 9px 12px;
+    gap: 4px 8px;
   }
   .job-meta code {
-    overflow-wrap: anywhere;
+    margin-left: 0;
+  }
+  .job-output .log-header {
+    padding: 0 12px;
+    font-size: 12px;
+  }
+  .job-output .log-header > div {
+    margin-left: auto;
+    gap: 12px;
+  }
+  .job-output .log-header :is(button, label, a),
+  .job-output .log-section-header {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 12px;
   }
   .job-output .log-section-header {
-    padding-block: 7px;
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    gap: 3px 8px;
+    padding: 8px 12px;
+  }
+  .job-output .log-section-header time {
+    grid-column: 2 / -1;
+    padding-left: 0;
+    color: var(--muted);
+  }
+  .job-output .log-scroll {
+    font-size: 12px;
+  }
+  .job-output .log-line {
+    padding-block: 5px;
+  }
+  .job-output .log-line time {
+    color: var(--muted);
+    font-size: 11px;
+  }
+}
+@container (max-width: 360px) {
+  .activity-title {
+    padding-inline: 8px;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .activity-title button {
+    padding-inline: 6px;
+  }
+  .job-output .log-header > strong {
+    display: none;
   }
 }
 .job-state {
@@ -196,14 +364,14 @@
   color: var(--muted);
   font-size: 11px;
 }
-.job-state[data-status="complete"] {
+:is(.job-group, .job-state)[data-status="complete"] {
   color: var(--teal);
 }
-.job-state[data-status="running"],
+:is(.job-group, .job-state)[data-status="running"],
 .live-job {
   color: var(--accent);
 }
-.job-state[data-status="failed"] {
+:is(.job-group, .job-state)[data-status="failed"] {
   color: #ff9d8c;
 }
 .job-state:before {
@@ -213,11 +381,6 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-}
-.activity-progress progress {
-  height: 6px;
-  accent-color: var(--accent);
-  margin-left: 6px;
 }
 .console {
   display: flex;
@@ -279,15 +442,9 @@
   font-variant-numeric: tabular-nums;
   text-transform: none;
 }
-.job > summary .job-elapsed {
+.job-summary .job-elapsed {
   color: var(--accent);
   max-width: none;
-}
-.activity-progress {
-  font-variant-numeric: tabular-nums;
-}
-.activity-progress progress {
-  width: clamp(48px, 10vw, 112px);
 }
 .live-title {
   overflow: hidden;

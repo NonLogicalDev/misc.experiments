@@ -23,7 +23,7 @@ function duration(ms: number) {
   return (hours ? hours + "h " : "") + (minutes ? minutes % 60 + "m " : "") + seconds % 60 + "s";
 }
 
-function LiveTime({ start }: { start: number }) {
+function LiveTime({ start, showLabel }: { start: number; showLabel?: boolean }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -33,7 +33,7 @@ function LiveTime({ start }: { start: number }) {
   const label = seconds ? duration(seconds * 1000) : "0s";
   return (
     <time className="job-elapsed" dateTime={`PT${seconds}S`} aria-label={`Elapsed ${label}`}
-      title={`Started ${new Date(start).toLocaleString()}`}>{label}</time>
+      title={`Started ${new Date(start).toLocaleString()}`}>{showLabel && "Elapsed "}{label}</time>
   );
 }
 
@@ -63,7 +63,7 @@ export function JobTime({ job }: { job: Attempt }) {
           Ran {duration(end - start)}
         </time>
       )}
-      {known && job.status === "running" && <LiveTime start={start} />}
+      {known && job.status === "running" && <LiveTime start={start} showLabel />}
     </span>
   );
 }

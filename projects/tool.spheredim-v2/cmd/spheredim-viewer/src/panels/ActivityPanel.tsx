@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { JobTime } from "./JobTime";
 import { LogTail } from "./LogTail";
-import { ChevronRight, ListFilter, Terminal, Workflow } from "lucide-react";
+import { Activity, ChevronRight, CircleCheck, CircleX, Layers, Terminal, Workflow } from "lucide-react";
 import { matchesType, types } from "../model/registry";
 import type { Attempt, Graph, Project } from "../model/types";
 import type { LayoutSpec, WorkspaceSpec } from "../workspace/context";
@@ -62,7 +62,7 @@ function GraphLink({ job, tab, route }: { job: Job; tab: string; route: URLSearc
         navigate(dest);
       }}
     >
-      <Workflow size={13} aria-hidden="true" /> Graph
+      <Workflow size={16} aria-hidden="true" /> <span>Graph</span>
     </a>
   );
 }
@@ -76,15 +76,20 @@ export function Progress({ progress }: Pick<Job, "progress">) {
   const hasTotal = Number.isFinite(total) && total > 0;
   return (
     <span className="activity-progress">
-      {done.toLocaleString()}
-      {hasTotal && " / " + total.toLocaleString()} {progress.unit}
-      {hasTotal && " · " + Math.min(100, Math.floor(100 * done / total)) + "%"}
+      <span>{done.toLocaleString()}{hasTotal && " / " + total.toLocaleString()} {progress.unit}</span>
+      {hasTotal && <strong>{Math.min(100, Math.floor(100 * done / total))}%</strong>}
       {hasTotal && (
         <progress aria-label="Job progress" value={done} max={total} />
       )}
     </span>
   );
 }
+
+const statusIcons: Record<string, typeof Activity> = {
+  complete: CircleCheck,
+  running: Activity,
+  failed: CircleX,
+};
 
 const groupingKey = "spheredim.activity.groupByStatus";
 
@@ -136,80 +141,79 @@ export default function ActivityPanel({ attempts, project, workspace }: Props) {
           {attempts.length} total · {active} running
         </span>
         <button type="button" aria-pressed={grouped} onClick={toggleGrouping}>
-          <ListFilter size={13} /> Group by status
+          <Layers size={15} aria-hidden="true" /> Group by status
         </button>
       </div>
       {!attempts.length && <p className="notes">No jobs yet.</p>}
-      {jobGroups(attempts, grouped).flatMap(({ status, jobs }) => {
-        const closed = grouped && !!collapsed[status];
+      {jobGroups(attempts, grouped).map(({ status, jobs }) => {
+        const closed = grouped && collapsed[status] === true;
         const label = status === "complete" ? "Completed" : status;
-        return [
-          grouped && (
-            <button
-              type="button"
-              key={"group:" + status}
-              className="job-group"
-              aria-expanded={!closed}
-              onClick={() =>
-                setCollapsed((prev) => ({ ...prev, [status]: !closed }))
-              }
-            >
-              <ChevronRight size={13} />
-              {label} <span>{jobs.length}</span>
-            </button>
-          ),
-          ...jobs.map((job) => {
-            const running = job.status === "running";
-            const node = jobNode(project, job);
-            const tab = node && graphTab(job);
-            const open =
-              expanded[job.id] ?? (running || (!active && job === attempts[0]));
-            return (
-              <details
-                key={job.id}
-                className="job"
-                hidden={closed}
-                open={open}
-                onToggle={(event) => {
-                  const value = event.currentTarget.open;
-                  if (value !== open)
-                    setExpanded((prev) => ({ ...prev, [job.id]: value }));
-                }}
+        const Icon = Object.hasOwn(statusIcons, status) ? statusIcons[status] : undefined;
+        return (
+          <div key={status}>
+            {grouped && (
+              <button
+                type="button"
+                className="job-group" data-status={status}
+                aria-expanded={!closed}
+                onClick={() =>
+                  setCollapsed((prev) => ({ ...prev, [status]: !closed }))
+                }
               >
-                <summary>
-                  <ChevronRight size={14} />
-                  <strong>{node?.title || job.node_id || job.id}</strong>
-                  <span className="job-state" data-status={job.status}>
-                    {job.status}
-                  </span>
-                  {job.phase && <span>{job.phase}</span>}
-                  <Progress progress={job.progress} />
-                  <JobTime job={job} />
-                  {tab && <GraphLink job={job} tab={tab} route={route} />}
-                </summary>
-                {open && !closed && (
-                  <>
-                    <div className="job-meta">
-                      <Terminal size={13} />
-                      {job.graph_id && job.node_id && job.revision && (
-                        <span>{job.graph_id} · {job.node_id} @ {job.revision}</span>
-                      )}
-                      {job.worker && <span>{job.worker}</span>}
-                      {job.exit_code != null && (
-                        <span>Exit {job.exit_code}</span>
-                      )}
-                      <code title={job.id}>{job.id}</code>
-                    </div>
-                    {job.error && <p className="error">{job.error}</p>}
-                    <div className="job-output">
-                      <LogTail id={job.id} running={running} />
-                    </div>
-                  </>
-                )}
-              </details>
-            );
-          }),
-        ];
+                {Icon && <Icon size={16} aria-hidden="true" />}
+                {label} <span>{jobs.length}</span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            )}
+            {!closed && jobs.map((job) => {
+              const running = job.status === "running";
+              const node = jobNode(project, job);
+              const tab = node && graphTab(job);
+              const open = expanded[job.id] === true;
+              return (
+                <div key={job.id} className="job">
+                  <div className="job-summary">
+                    <button
+                      type="button"
+                      className="job-heading"
+                      aria-expanded={open}
+                      onClick={() => setExpanded((prev) => ({ ...prev, [job.id]: !open }))}
+                    >
+                      <ChevronRight size={16} aria-hidden="true" />
+                      <span>
+                        <strong>{node?.title || job.node_id || job.id}</strong>
+                        {job.phase && <span>{job.phase}</span>}
+                      </span>
+                    </button>
+                    {!grouped && <span className="job-state" data-status={job.status}>{job.status || "unknown"}</span>}
+                    <JobTime job={job} />
+                    <Progress progress={job.progress} />
+                    {tab && <GraphLink job={job} tab={tab} route={route} />}
+                  </div>
+                  {open && (
+                    <>
+                      <div className="job-meta">
+                        <Terminal size={13} />
+                        {job.graph_id && job.node_id && job.revision && (
+                          <span>{job.graph_id} · {job.node_id} @ {job.revision}</span>
+                        )}
+                        {job.worker && <span>{job.worker}</span>}
+                        {job.exit_code != null && (
+                          <span>Exit {job.exit_code}</span>
+                        )}
+                        <code title={job.id}>{job.id}</code>
+                      </div>
+                      {job.error && <p className="error">{job.error}</p>}
+                      <div className="job-output">
+                        <LogTail id={job.id} running={running} />
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
       })}
     </section>
   );

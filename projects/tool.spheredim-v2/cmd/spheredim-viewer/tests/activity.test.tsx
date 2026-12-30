@@ -28,22 +28,22 @@ test("status groups put active jobs first and keep all attempts in server order 
   expect(jobGroups([], true)).toEqual([]);
 });
 
-test("only live job logs open initially when a newer finished attempt exists", () => {
+test("running jobs start collapsed while their status group is visible", () => {
   const html = renderToStaticMarkup(
     <ActivityPanel project={{ id: "p" }} attempts={jobs} />,
   );
-  expect(html.match(/<details[^>]* open/g)).toHaveLength(1);
+  expect(html).not.toContain("Download log");
   expect(html.indexOf("step-2")).toBeLessThan(html.indexOf("step-0"));
   expect(html).toContain('aria-pressed="true"');
   expect(html).toContain("Completed");
   expect(html).toContain("step-4");
 });
 
-test("show the most recent log when the queue is idle", () => {
+test("finished jobs also start collapsed when the queue is idle", () => {
   const html = renderToStaticMarkup(
     <ActivityPanel project={{ id: "p" }} attempts={jobs.slice(0, 2)} />,
   );
-  expect(html.match(/<details[^>]* open/g)).toHaveLength(1);
+  expect(html).not.toContain("Download log");
   expect(html).toContain("0 running");
 });
 
@@ -79,9 +79,6 @@ test("running and collapsed jobs link to their own node and revision within the 
     });
     expect(html).toContain(`aria-label="View solve + fit in graph scan, revision ${revision}"`);
   }
-  expect(html.match(/<details[^>]* open/g)).toHaveLength(1);
-  expect(html).toContain("Loading log");
-  expect(html).toContain("Download log");
 });
 
 test("saved layouts use the tab containing the matching graph, respecting pinned revisions", () => {
@@ -101,7 +98,7 @@ test("saved layouts use the tab containing the matching graph, respecting pinned
   expect(graphLinks(pinned)).toEqual([]);
 });
 
-test("missing graph origins, removed nodes and unavailable revisions keep logs without incorrect links", async () => {
+test("missing graph origins, removed nodes and unavailable revisions keep job names without incorrect links", async () => {
   const saved = globalThis.fetch;
   try {
     globalThis.fetch = (async () => Response.json({ attempts: [
@@ -112,8 +109,8 @@ test("missing graph origins, removed nodes and unavailable revisions keep logs w
     const html = renderToStaticMarkup(<ActivityPanel project={project} attempts={attempts} />);
     expect(graphLinks(html)).toEqual([]);
     expect(html).toContain("3 total");
-    expect(html).toContain("history");
-    expect(html).toContain("Loading log");
+    expect(html).toContain("solve + fit");
+    expect(html).toContain("step-1");
   } finally {
     globalThis.fetch = saved;
   }
@@ -130,9 +127,10 @@ test("a running job shows elapsed time from its start and progress before the fi
       { state: { origin: { attemptId: "counter" }, status: "running", progress: { done: "6", unit: "frames" } } },
     ] })) as typeof fetch;
     const html = renderToStaticMarkup(<ActivityPanel project={project} attempts={await readAttempts()} />);
-    expect(html.match(/Elapsed /g)).toHaveLength(1);
+    expect(html.match(/aria-label="Elapsed /g)).toHaveLength(1);
     expect(html).toContain("Elapsed 1h 2m ");
-    expect(html).toContain("0 / 12 images · 0%");
+    expect(html).toContain("0 / 12 images");
+    expect(html).toContain("0%");
     expect(html).toContain("6 frames");
     expect(html.match(/<progress/g)).toHaveLength(1);
   } finally {

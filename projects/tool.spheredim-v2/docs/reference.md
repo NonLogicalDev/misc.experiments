@@ -221,6 +221,21 @@ Use nonnegative whole numbers. A positive `total` gives the viewer a percentage 
 
 During `spheredim run`, the worker samples the file once per second and once more on exit. The attempt keeps the last valid value. Missing, malformed or oversized updates (over 4 KiB) leave the job and its logs alone. The exit status still determines whether the command succeeded. When running `spheredim-worker` directly, the caller can read `progress.json` from the attempt directory.
 
+### Organize job logs
+
+Activity starts with job logs collapsed. Select a job to read its log. The Graph link opens the node and graph revision that ran the job.
+
+A worker can print Buildkite-style headings on separate lines. Each heading starts a section that ends at the next heading or the end of the log.
+
+| Worker output | Initial display |
+| --- | --- |
+| `--- Estimate depth` | Open while this is the last section |
+| `~~~ Camera diagnostics` | Closed |
+| `+++ Validation results` | Open |
+| `^^^ +++` | Expand the current section, for example when a check fails |
+
+The viewer starts with the last 64 KiB. Choose **Load earlier** to retrieve headings outside that range. If the loaded text contains no headings, the viewer folds long logs into groups of 50 lines. The numbers refer to the loaded text and can change as you load earlier output.
+
 ## Expose resources from a pipeline
 
 A pipeline can run an artifact server alongside SphereDim. It can serve a file in place, read part of an archive or compute a response on demand. The pipeline owns the format and the storage. Each artifact server registers one ID that every project on the same SphereDim server can use.
