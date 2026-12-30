@@ -24,7 +24,7 @@ export class Flight {
     // Heavy splats can pull mobile rendering below 20 fps. Count up to
     // 100 ms of touch travel, but bound turn angles and hardware steps as before.
     const lookDt = Math.min(dt, 0.05);
-    const travelDt = input.travelScale > 1 ? Math.min(dt, 0.1) : lookDt;
+    const travelDt = input.touchTravel ? Math.min(dt, 0.1) : lookDt;
     direction.applyAxisAngle(up, -input.yaw * lookDt * LOOK_SPEED);
     const right = this.right.crossVectors(direction, up).normalize();
     const pitch = Math.asin(Math.min(1, Math.max(-1, direction.dot(up))));
@@ -191,7 +191,7 @@ export function bindNavigation(
     const sampled = sampleMovement(keys, pad, sticks.axes, sticks.faster, !!stepPose);
     const input = ramp.update(
       sampled,
-      sampled.travelScale > 1 ? dt : Math.min(dt, 0.05),
+      sampled.touchTravel ? dt : Math.min(dt, 0.05),
     );
     if (input.right || input.forward || input.up || input.pitch || input.yaw) {
       moving = true;

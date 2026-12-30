@@ -6,6 +6,7 @@ export type Movement = {
   yaw: number;
   pitch: number;
   boost: boolean;
+  touchTravel: boolean;
   travelScale: number;
 };
 
@@ -17,19 +18,27 @@ const finite = (value: number | undefined) =>
 function stick(
   x: number | undefined,
   y: number | undefined,
-  touchGain?: number,
-  initialGain = 0.25,
+  response?: (radius: number) => number,
 ): [number, number] {
   const sx = finite(x),
     sy = finite(y),
     length = Math.hypot(sx, sy);
   if (length <= DEAD_ZONE) return [0, 0];
-  let magnitude = clamp((length - DEAD_ZONE) / (1 - DEAD_ZONE), 0, 1);
-  // Ease into small thumb movements without making the center feel unresponsive.
-  if (touchGain !== undefined)
-    magnitude *= touchGain * (initialGain + (1 - initialGain) * magnitude);
+  const radius = clamp((length - DEAD_ZONE) / (1 - DEAD_ZONE), 0, 1);
+  const magnitude = response ? response(radius) : radius;
   return [(sx / length) * magnitude, (sy / length) * magnitude];
 }
+// Preserve fine aim through half of the physical stick radius. The extra
+// turn rate starts with zero slope and curvature and reaches +50% at the edge.
+function touchLook(r: number) {
+  const radius = DEAD_ZONE + r * (1 - DEAD_ZONE);
+  const outer = Math.max(0, 2 * radius - 1);
+  const ramp = outer ** 3 * (2 - outer);
+  return 0.45 * r * (0.25 + 0.75 * r) + 0.225 * ramp;
+}
+const touchMove = (r: number) => r * (0.15 + 0.85 * r);
+const touchHeight = (r: number) => 0.875 * r * (0.1 + 0.9 * r);
+
 function button(pad: Gamepad | null | undefined, index: number): number {
   const entry = pad?.buttons?.[index];
   const pressure = entry
@@ -101,14 +110,14 @@ export function sampleMovement(
   const axes = gamepad?.axes;
   const [leftX, leftY] = stick(axes?.[0], axes?.[1]);
   const [rightX, rightY] = stick(axes?.[2], axes?.[3]);
-  // Keep fine motion near center. Apply extra speed after direction normalization.
-  const [moveX, moveY] = stick(touch?.[0], touch?.[1], 1, 0.15);
-  const [lookX, lookY] = stick(touch?.[2], touch?.[3], 0.45);
-  const [height] = stick(touch?.[4], 0, 1, 0.0875);
+  // At 1×, full touch travel is 3 scene units/s horizontally and 1.75 vertically.
+  // Keep small nudges gentle and scale planar travel after normalization.
+  const [moveX, moveY] = stick(touch?.[0], touch?.[1], touchMove);
+  const [lookX, lookY] = stick(touch?.[2], touch?.[3], touchLook);
+  const [height] = stick(touch?.[4], 0, touchHeight);
   const travel = Math.hypot(moveX, moveY);
-  const lift = Math.abs(height);
-  const travelScale =
-    1 + Math.max(2 * Math.min(1, travel / 0.4), 0.75 * Math.min(1, lift / 0.4));
+  const touchTravel = travel > 0 || height !== 0;
+  const travelScale = 1 + 0.5 * Math.min(1, travel / 0.4);
   const [right, forward, up] = normalize(
     Number(keys.has("KeyD")) -
       Number(keys.has("KeyA")) +
@@ -135,9 +144,10 @@ export function sampleMovement(
     up,
     yaw: clamp(rightX + lookX),
     pitch: -clamp(rightY + lookY),
+    touchTravel,
     travelScale,
     boost:
-      (faster && (travel > 0 || lift > 0)) ||
+      (faster && touchTravel) ||
       keys.has("ShiftLeft") ||
       keys.has("ShiftRight") ||
       button(gamepad, 4) > 0.5 ||

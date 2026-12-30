@@ -38,12 +38,12 @@ test("flight translates forward and E moves along scene up", () => {
   expect(target.distanceTo(c.position)).toBeCloseTo(1);
 });
 
-test("at 1× full touch stick travels six scene units per second", () => {
+test("at 1× full touch stick travels three scene units per second", () => {
   const input = sampleMovement(new Set(), null, [0, -1, 0, 0, 0]);
   for (const speed of [0.5, 1, 2]) {
     const c = camera();
     new Flight().advance(c, new Vector3(), input, 0.1, speed);
-    expect(c.position.y).toBeCloseTo(0.6 * speed);
+    expect(c.position.y).toBeCloseTo(0.3 * speed);
   }
 });
 
@@ -64,7 +64,7 @@ test("touch movement and aim combine without changing follow on look alone", () 
   const keys = new Set<string>();
   const both = sampleMovement(keys, null, [0, -1, 1, 0, 0]);
   expect(both.forward).toBe(1);
-  expect(both.yaw).toBe(0.45);
+  expect(both.yaw).toBe(0.675);
   const half = sampleMovement(keys, null, [0, -0.5, 0.5, 0, 0]);
   expect(half.forward).toBeCloseTo(0.206, 3);
   expect(half.forward).toBeLessThan(both.forward / 3);
@@ -72,10 +72,46 @@ test("touch movement and aim combine without changing follow on look alone", () 
   expect(half.yaw).toBeLessThan(both.yaw / 3);
   const look = sampleMovement(keys, null, [0.04, -0.04, 0, -1, 0]);
   expect(hasTranslation(look)).toBe(false);
-  expect(look.pitch).toBe(0.45);
+  expect(look.pitch).toBe(0.675);
   expect(stickOffset(30, 40, 20)).toEqual([0.6, 0.8]);
   expect(stickOffset(0, 10, 20)).toEqual([0, 0.5]);
   expect(stickOffset(1, 1, 0)).toEqual([0, 0]);
+});
+
+test("full virtual look turns either axis at 1.485 radians per second without moving", () => {
+  for (const [x, y] of [[1, 0], [0, -1]]) {
+    const c = camera();
+    const target = new Vector3();
+    const input = sampleMovement(new Set(), null, [0, 0, x, y, 0]);
+    new Flight().advance(c, target, input, 0.05, 1);
+    expect(target.angleTo(new Vector3(0, 1, 0))).toBeCloseTo(1.485 * 0.05, 6);
+    expect(c.position.length()).toBe(0);
+  }
+});
+
+test("look accelerates toward the edge with the same feel on diagonals", () => {
+  function turn(x: number, y = 0) {
+    const c = camera();
+    const target = new Vector3();
+    const input = sampleMovement(new Set(), null, [0, 0, x, y, 0]);
+    new Flight().advance(c, target, input, 0.05, 1);
+    return target.angleTo(new Vector3(0, 1, 0)) / 0.05;
+  }
+  expect(turn(0.15)).toBe(0);
+  expect(turn(0.2)).toBeGreaterThan(0);
+  expect(turn(0.5)).toBeCloseTo(0.228, 3);
+  expect(turn(0.3, 0.4)).toBeCloseTo(turn(0.5), 4);
+  const h = 0.0001;
+  const before = (turn(0.5) - turn(0.5 - h)) / h;
+  const after = (turn(0.5 + h) - turn(0.5)) / h;
+  expect(after).toBeCloseTo(before, 3);
+  const rates = [0.2, 0.4, 0.6, 0.8, 1].map(x => turn(x));
+  let last = 0;
+  for (let i = 1; i < rates.length; i++) {
+    const gain = rates[i] - rates[i - 1];
+    expect(gain).toBeGreaterThan(last);
+    last = gain;
+  }
 });
 
 test("touch scales speed separately from direction and preserves small nudges", () => {
@@ -85,7 +121,9 @@ test("touch scales speed separately from direction and preserves small nudges", 
   expect(Math.hypot(diagonal.right, diagonal.forward)).toBeCloseTo(
     walk.forward,
   );
-  expect(diagonal.travelScale).toBeCloseTo(3);
+  const c = camera();
+  new Flight().advance(c, new Vector3(), diagonal, 0.1, 1);
+  expect(c.position.length()).toBeCloseTo(0.3);
   expect(walk.travelScale).toBe(1);
   expect(diagonal.boost).toBe(false);
   const nudge = sampleMovement(keys, null, [0, -0.2, 0, 0, 0]);
@@ -98,7 +136,7 @@ test("touch height follows the scene up axis in either direction", () => {
     const input = sampleMovement(new Set(), null, [0, 0, 0, 0, direction]);
     expect(hasTranslation(input)).toBe(true);
     new Flight().advance(c, new Vector3(), input, 0.1, 2);
-    expect(c.position.z).toBeCloseTo(0.7 * direction);
+    expect(c.position.z).toBeCloseTo(0.35 * direction);
     expect(c.position.x).toBe(0);
     expect(c.position.y).toBe(0);
   }
@@ -181,7 +219,7 @@ test("touch boost multiplies both translations after ramp without changing aim o
         1,
       );
       expect(c.position.length() * 60).toBeCloseTo(
-        (lift ? 3.5 : 6) * (faster ? 4 : 1),
+        (lift ? 1.75 : 3) * (faster ? 4 : 1),
         3,
       );
     }
@@ -191,7 +229,7 @@ test("touch boost multiplies both translations after ramp without changing aim o
       [0, 0, 1, 0, 0],
       faster,
     );
-    expect(hardware.yaw).toBe(0.45);
+    expect(hardware.yaw).toBe(0.675);
     expect(hardware.travelScale).toBe(1);
     expect(hardware.boost).toBe(false);
   }
@@ -263,7 +301,7 @@ test("touch travel keeps pace at 10 fps without amplifying turns or resuming a l
     return { distance: c.position.length(), aim: target.sub(c.position) };
   }
   const slow = step(0.1, true);
-  expect(slow.distance).toBeCloseTo(0.6);
+  expect(slow.distance).toBeCloseTo(0.3);
   expect(slow.aim.distanceTo(step(0.05, true).aim)).toBeCloseTo(0);
   expect(step(2, true).distance).toBeCloseTo(slow.distance);
   expect(step(0.1, false).distance).toBeCloseTo(0.1);
