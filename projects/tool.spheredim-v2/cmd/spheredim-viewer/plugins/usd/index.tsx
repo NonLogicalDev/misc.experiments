@@ -4,18 +4,15 @@ import { portableLayers, sources } from "./provenance";
 import { registerFileAction } from "../../src/panels/FileActions";
 import { InspectTree } from "./InspectTree";
 import { sceneUrl } from "../../src/scene/assets";
-import { useRoute } from "../../src/workspace/routes";
 import { assetUrl, resourceUrl } from "../../src/client/api";
 import { registerSceneFormat, type LayoutProps } from "../../src/panels/previewRegistry";
 import { registerGeometryReader, type Importer } from "../scene/compose";
-import { stageInputs } from "./inputs";
 import "./usd.css";
 import { Hierarchy, type PackageSource } from "./Hierarchy";
 import { resourcePrefix } from "../../src/client/resources";
 import { identity, readStage, writeStage, type StagePrim } from "./usdStage";
 
 export * from "./usdStage";
-export { stageInputs } from "./inputs";
 
 export function register() {
   const packageReader: Importer = async (bytes, path) =>
@@ -36,7 +33,6 @@ export function register() {
       mime: "model/vnd.usda",
       sourceName: "Scene source",
       Document: StageDocument,
-      inputs: stageInputs,
       LayerControls: Objects,
       SaveLayout,
     }),
@@ -55,13 +51,13 @@ export function documentLayers(text: string, port: string, cameraPort?: string, 
   return [{ id: "scene", title: port, format: "usda", port, cameraPort, ...(path && { resource: resourcePrefix + path }), matrix: identity, visible: true }];
 }
 
-function StageDocument({ id, port, cameraPort, children }: {
+function StageDocument({ id, port, cameraPort, path, children }: {
+  path?: string;
   port: string;
   cameraPort?: string;
   id: string;
   children: (layers: StagePrim[]) => ReactNode;
 }) {
-  const path = useRoute().get("stage") || undefined;
   const [doc, setDoc] = useState<{ layers: StagePrim[] }>();
   const [error, setError] = useState("");
   useEffect(() => {

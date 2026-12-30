@@ -94,6 +94,10 @@ The writer stores the full URI in each layer, for example `custom string sphered
 
 ## Inspect a scene
 
+Open a raw model artifact to inspect that file alone. A PLY preview reads the selected PLY even when a paged RAD is available. To see the model with its camera track, open a configured viewer such as **Splats** or **Scene**.
+
+A USD file can explicitly reference other resources. Opening the file follows those URIs. If a layout leaves ports unbound, open it through a viewer that supplies those inputs.
+
 Choose **Scene → Inspect tree** on a graph node, or select the USD file in **Artifacts → Browse**. The tree shows each layer’s data type and source file. Select a prim to see its path, transform and storage location. When the project has a record of the job that produced the file, the checkpoint link opens that step in the graph. A later checkpoint can carry the same file forward.
 
 SphereDim saves provenance in `custom string spheredim:metadata:<key>` attributes on each layer. Select **USD attributes** to see the values. The metadata can include the artifact ID, locations, producing job and input artifact IDs. These attributes describe the data. Only the resource address or the port binding determines where the viewer loads it. Review paths and identifiers before sharing a layout outside the project.

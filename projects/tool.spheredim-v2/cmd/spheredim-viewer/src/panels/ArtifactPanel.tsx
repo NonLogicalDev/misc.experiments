@@ -6,7 +6,6 @@ import { canonicalType } from "../model/registry";
 import { panelRegistry } from "../workspace/context";
 import type { Media } from "../model/types";
 import {
-  modelSourceKey,
   sceneFormats,
   previewFor,
   plyFormat,
@@ -14,7 +13,6 @@ import {
 } from "./previewRegistry";
 import { artifactPanelId } from "../workspace/routes";
 import { archiveListing, readHexPrefix, readPrefix } from "./assetRead";
-import { modelTargets } from "./splatTargets";
 import { PreviewLink } from "../workspace/PreviewLink";
 import { typeLabel } from "../graph/media";
 import { Download, X, FileBox } from "lucide-react";
@@ -224,26 +222,11 @@ function FilePreview({
   const name = canonicalType(component?.typedConfig?.["@type"]);
   const Panel = full && name && panelRegistry.get(name);
   const format = component?.typedConfig?.format;
-  const catalog =
-    Panel && format && format !== "poses"
-      ? modelTargets(
-          context.project,
-          context.attempts,
-          modelSourceKey(format),
-          format === "gaussian-ply" ? id : undefined,
-        )
-      : undefined;
-  const renderId = catalog?.aliases.get(id) ?? id;
-  const target = catalog?.choices.find((t) => t.id === renderId);
-  const config = { ...component?.typedConfig };
-  if (target?.cameraId) config.cameraArtifactId = target.cameraId;
-  if (renderId !== id) config.format = target?.format;
   return (
     <div className={"workspace-artifact" + (Panel ? " with-model" : "")}>
       <div className="file-heading">
         <strong>{port}</strong>
         <RetentionBadge tag={artifact?.retentionTag} scope="Artifact" />
-        {id !== renderId && <span>Paged preview</span>}
         {Number.isFinite(size) && (
           <span title={size.toLocaleString() + " bytes"}>{fileSize(size)}</span>
         )}
@@ -270,11 +253,10 @@ function FilePreview({
           panel={{
             id: artifactPanelId(id),
             preview: format !== "points-ply" && !sceneFormats.has(format),
-            inputs: {
-              ...sceneFormats.get(format)?.inputs?.(context.project, id),
-              [port]: renderId,
-            },
-            component: { ...component, typedConfig: config },
+            // A raw preview binds exactly the selected file. Configured
+            // viewers and references authored in a scene supply other inputs.
+            inputs: { [port]: id },
+            component,
           }}
         />
       )}

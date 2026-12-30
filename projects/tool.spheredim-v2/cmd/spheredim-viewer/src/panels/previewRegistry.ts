@@ -97,9 +97,9 @@ type SceneFormat = {
     id: string;
     port: string;
     cameraPort?: string;
+    path?: string;
     children: (layers: LayerSpec[]) => ReactNode;
   }>;
-  inputs?: (project: Project, id: string) => Record<string, string> | undefined;
   LayerControls?: ComponentType<LayoutProps>;
   SaveLayout?: ComponentType<LayoutProps>;
   Open?: ComponentType<{ project: string; id: string }>;

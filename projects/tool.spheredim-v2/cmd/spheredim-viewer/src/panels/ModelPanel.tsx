@@ -67,11 +67,12 @@ export function ModelPanel(props: PanelProps) {
   const config = panel.component?.typedConfig;
   const Document = sceneFormats.get(config?.format)?.Document;
   const id = config && checkpointFor(panel, context)?.outputs?.[config.port];
-  const path = useRoute().get("stage");
+  const route = useRoute();
+  const path = panel.id === artifactPanelId(id ?? "") ? undefined : route.get("stage") || undefined;
   if (!config || !Document || (!id && !path)) return <SceneView {...props} />;
   return (
-    <Document key={path || id} id={id ?? ""} port={config.port} cameraPort={config.cameraPort}>
-      {(stage) => <SceneView {...props} stage={stage} />}
+    <Document key={path || id} path={path} id={id ?? ""} port={config.port} cameraPort={config.cameraPort}>
+      {(stage) => <SceneView {...props} stage={stage} stagePath={path} />}
     </Document>
   );
 }
@@ -80,7 +81,8 @@ function SceneView({
   panel,
   context,
   stage,
-}: PanelProps & { stage?: StagePrim[] }) {
+  stagePath,
+}: PanelProps & { stage?: StagePrim[]; stagePath?: string }) {
   const config = panel.component?.typedConfig;
   const checkpoint = checkpointFor(panel, context);
   const initialPort = typeof config?.port === "string" ? config.port : "";
@@ -94,7 +96,7 @@ function SceneView({
   // Project refreshes return fresh objects, even when all layer bindings are unchanged.
   const route = useRoute();
   const layerSpec = stage
-    ? JSON.stringify([stage, route.get("stage") ? {} : checkpoint?.outputs ?? {}])
+    ? JSON.stringify([stage, stagePath ? {} : checkpoint?.outputs ?? {}])
     : initialFormat === "points-ply" && config?.layers?.length
       ? JSON.stringify([config.layers, checkpoint?.outputs ?? {}])
       : "";
@@ -1192,7 +1194,6 @@ function SceneView({
   }, [up, id, format]);
   // A node's Scene shortcut opens the model directly. Keep its actions
   // bound to the document, even while another layer is selected.
-  const stagePath = stage && route.get("stage");
   const sceneFormat = sceneFormats.get(initialFormat ?? "");
   const sceneId = sceneFormat?.Document ? initialId : id;
   const file = context.project.artifacts?.find(a => a.id === sceneId);

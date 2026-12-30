@@ -4,7 +4,6 @@ import { ChevronRight, FileBox, Folder, FolderOpen, ListTree, Search, X } from "
 import type { FileActionProps } from "../../src/panels/FileActions";
 import { useViewer } from "../../src/workspace";
 import { sources } from "./provenance";
-import { stageInputs } from "./inputs";
 import { PrimDetails, dataType, sourceName } from "./PrimDetails";
 import type { TreePrim } from "./tree";
 import "./inspect-tree.css";
@@ -30,7 +29,7 @@ export function InspectTree(file: FileActionProps) {
   </>;
 }
 
-function TreeDialog({ url, name, close, source, inputs }: FileActionProps & { close: () => void }) {
+function TreeDialog({ url, name, close, inputs }: FileActionProps & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [prims, setPrims] = useState<TreePrim[]>();
   const [error, setError] = useState("");
@@ -57,7 +56,7 @@ function TreeDialog({ url, name, close, source, inputs }: FileActionProps & { cl
       {error ? <p role="alert">Could not read the scene tree. {error}</p>
         : !prims ? <p role="status">Reading the scene hierarchy…</p>
         : !prims.length ? <p>No prims in this layer.</p>
-        : <Tree prims={prims} source={source} inputs={inputs} />}
+        : <Tree prims={prims} inputs={inputs} />}
     </div>
   </dialog>;
 }
@@ -65,11 +64,9 @@ function TreeDialog({ url, name, close, source, inputs }: FileActionProps & { cl
 const parent = (path: string) => path.slice(0, path.lastIndexOf("/"));
 const label = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-function Tree({ prims, source, inputs }: { prims: TreePrim[] } & Pick<FileActionProps, "source" | "inputs">) {
+function Tree({ prims, inputs }: { prims: TreePrim[] } & Pick<FileActionProps, "inputs">) {
   const { project, attempts } = useViewer();
   const catalog = useMemo(() => sources(project, attempts), [project, attempts]);
-  const bindings = useMemo(() => inputs ?? (source ? stageInputs(project, catalog.find(source).id) : undefined) ?? {},
-    [catalog, inputs, project, source]);
   const children = useMemo(() => {
     const groups = new Map<string, TreePrim[]>();
     for (const prim of prims) {
@@ -136,7 +133,7 @@ function Tree({ prims, source, inputs }: { prims: TreePrim[] } & Pick<FileAction
         {visible.length > limit && <button type="button" onClick={() => setLimit(limit + 150)}>Show more</button>}
       </div>
       {current && <PrimDetails key={current.path} prim={current} count={children.get(current.path)?.length}
-        catalog={catalog} bindings={bindings} />}
+        catalog={catalog} bindings={inputs ?? {}} />}
     </div>
   </>;
 }

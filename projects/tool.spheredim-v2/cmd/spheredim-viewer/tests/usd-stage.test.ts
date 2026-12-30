@@ -8,8 +8,9 @@ import {
   validateMatrix,
   writeStage,
   type StagePrim,
-  stageInputs,
 } from "../plugins/usd";
+
+import { resolveCheckpoint } from "../src/model/checkpoints";
 
 const garden: StagePrim = {
   id: "garden-points",
@@ -197,40 +198,8 @@ test("only named custom string attributes can store per-layer metadata", () => {
   ]) expect(() => readStage(stage.replace(declaration, replacement))).toThrow();
 });
 
-test("binds layer data and poses from the same workspace without guessing between revisions", () => {
-  const panel = (points: string) => ({
-    content: {
-      typedConfig: {
-        "@type": "/spheredim.viewer.v1.Workspace",
-        windows: [
-          {
-            tabs: [
-              {
-                root: {
-                  panel: {
-                    inputs: {
-                      stage: "layout",
-                      "garden.ply": points,
-                      poses_1: "cameras",
-                    },
-                    component: {
-                      typedConfig: {
-                        "@type": "/spheredim.viewer.v1.ModelPanel",
-                        port: "stage",
-                        format: "usda",
-                      },
-                    },
-                  },
-                },
-              },
-            ],
-          },
-        ],
-      },
-    },
-  });
-  const resources = [panel("scan"), panel("scan")];
-  const inputs = stageInputs({ resources, id: "demo" } as any, "layout")!;
+test("binds layer data and poses only from explicitly supplied ports", () => {
+  const inputs = { stage: "layout", "garden.ply": "scan", poses_1: "cameras" };
   const [layer] = bindStage(readStage(writeStage([garden])), inputs);
   expect(layer.artifact).toBe("scan");
   expect(layer.cameraId).toBe("cameras");
@@ -239,10 +208,6 @@ test("binds layer data and poses from the same workspace without guessing betwee
   expect(() => bindStage([garden], Object.create(inputs))).toThrow(
     "Missing scene input",
   );
-  resources.push(panel("other"));
-  expect(
-    stageInputs({ resources, id: "demo" } as any, "layout"),
-  ).toBeUndefined();
 });
 
 test("Blender uniform face normals render with correct orientation and metre scale", async () => {
@@ -349,7 +314,7 @@ def Mesh "Door" (
   expect(() => packageHierarchy(stage.replace("../house", "other"), path)).toThrow();
 });
 
-test("a graph stage opens the producing checkpoint's layer and inherited cameras without a pinned tab", () => {
+test("a graph stage uses the selected checkpoint and its inherited cameras", () => {
   const project = {
     id: "example",
     checkpoints: [
@@ -358,9 +323,8 @@ test("a graph stage opens the producing checkpoint's layer and inherited cameras
       { id: "other", outputs: { scene: "other-layout", "garden.ply": "unrelated" } },
     ],
   };
-  const [layer] = bindStage([garden], stageInputs(project, "layout")!);
+  const selected = resolveCheckpoint(project, project.checkpoints[1]);
+  const [layer] = bindStage([garden], selected!.outputs!);
   expect(layer.artifact).toBe("scan");
   expect(layer.cameraId).toBe("cameras");
-  const alternate = { id: "alternate", outputs: { scene: "layout", "garden.ply": "different" } };
-  expect(stageInputs({ ...project, checkpoints: [...project.checkpoints, alternate] }, "layout")).toBeUndefined();
 });
