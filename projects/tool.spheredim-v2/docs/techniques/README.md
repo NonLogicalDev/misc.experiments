@@ -10,6 +10,7 @@ Start from the failure you can reproduce. Save the artifact and camera before ch
 | A hole that appears solid only from one direction | [Check coverage and depth](04-splat-coverage.md) |
 | Correct shape but wrong color as the camera moves | [Compare with source photographs](05-directional-photo-checks.md) |
 | Haze or detached fragments obscuring a surface | [Measure foreground opacity and depth entropy](06-foreground-occlusion.md) |
+| Removing fog leaves holes or makes the reverse view worse | [Compare the original, removal alone and local repair](06-foreground-occlusion.md#test-haze-and-detached-specks-separately) |
 | Sparse points or a replacement that stands out | [Recover and blend a physical surface](07-surface-reconstruction.md) |
 | Missing views, flat lighting or reflections that appear painted on | [Render training views in Blender Cycles](08-cycles-training-views.md) |
 | A repair needs to be inspected separately from its surroundings | [Show or hide scene features](09-scene-features.md) |

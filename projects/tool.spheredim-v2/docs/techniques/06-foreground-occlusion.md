@@ -73,6 +73,43 @@ Always render the complete edit again. Removing several overlapping splats chang
 
 For related work on choosing complementary views for post-training removal, see [CleanGS](https://arxiv.org/abs/2601.00913). The contrasting surfaces above provide a diagnostic when no reliable object segmentation is available.
 
+## Test haze and detached specks separately
+
+A clear view through a doorway can conceal a hole in the wall behind you. Save a short route through the opening in both directions. At the threshold, take a step to each side without turning the camera. The jamb should hide different parts of the next room as you move. Check the wall above the furniture on the return trip.
+
+Start with all Gaussians at their original resolution. If only the paged preview shows the problem, check its level of detail, clipping and sorting before editing the model.
+
+1. **Find the obstruction.** In a volume the scanner saw through, render the accumulated opacity up to a fixed camera-space depth. Keep that depth constant across versions of each view. A diffuse veil can come from overlapping ellipsoids even when none of their centers looks isolated.
+2. **Check detached specks against depth.** Compare each center with the nearest stereo surface and with depth maps from separated camera positions. Ignore missing measurements and depth discontinuities. A small cluster with few neighbors deserves inspection if several rays pass through it. Protect real wires, glass and curtain folds. Neighbor distance alone would also flag those features.
+3. **Render the removal mask alone.** Preserve the color, scale, orientation and opacity of every surviving Gaussian. If a well-supported surface appears, leave it alone. If opacity collapses, locate the missing surface from photographs and measured depth before filling it.
+4. **Refit only the exposed region.** Keep the surrounding geometry fixed. Fit color to visible contributions from calibrated photographs, weighting each contribution by its projected opacity times the remaining transmittance. Check the fit on separate views. A fitted wall can match one exposure and look much too bright from the opposite side.
+5. **Check the saved model.** Compare the original, the removal alone and the repair at identical poses. Report opacity in front of the expected surface, coverage through the whole ray and [error against the source photos](05-directional-photo-checks.md) separately. Repeat the route in the paged viewer before replacing the baseline.
+
+### Use the photographs to veto a removal
+
+In a hallway test, two separated depth observations and a gap to the nearest stereo point helped locate suspect Gaussians. Removing isolated candidates on that evidence alone made the affected pixels slightly less accurate. The following extra check improved the result.
+
+1. Start with a fixed volume of measured free space. Reject a depth vote near a silhouette. In this test, all nine pixels around the projected center had to carry confident depth and agree on a surface farther away. Require observations from separated positions. We used at least 22 cm of translation and 8° between rays.
+2. For each visible candidate, use the [compositing equation](#test-the-removal-against-measured-depth-and-color) to estimate how its removal changes the sum of absolute RGB errors. Skip pixels with an unreliable background. Accumulate the reduction in error and the visible contribution across pixels. Record how many cameras benefit and how many lose detail.
+3. Divide the total reduction by the sum of visible contributions. In this test, colors were in the range 0 to 1. We kept removal candidates with a ratio above 0.04, at least two favorable views and at least twice as many favorable as unfavorable views. Recheck those cutoffs on each capture.
+4. Remove the shortlisted Gaussians together in a copy. Render the complete model again from cameras excluded from selection. Measure both versions on the same pixels and inspect the worst individual regressions.
+
+Of 4,886 candidates checked across 57 photos, 671 passed. We compared 18 other camera poses at 384 × 288. Across the 34,132 pixels where at least one channel changed by more than 3 levels out of 255, mean absolute channel error fell from 18.56 to 17.79. Nine views improved, seven regressed and two had no pixels above that threshold. These views were excluded from selection but belonged to the original reconstruction. The result supports using the photo check to narrow a review list. Inspect each affected region before accepting it.
+
+### What the reverse view caught
+
+In an indoor scan, a broad repair made a doorway clearer from the bedroom. From the hall, a dark strip appeared above the beds. Across three views separated by 13 cm, between 5% and 11% of pixels in the wall crop had accumulated opacity below 0.5. Restoring the original corridor face and extending the measured bedroom wall behind the surviving detail closed the gap in all three crops.
+
+The following comparison used the same source model and a 324 × 416 viewport. For the removal test we hid every original Gaussian the repair displaced, including those representing furniture. It shows how much coverage the replacement must supply.
+
+| Measurement | Original | Removal alone | Local repair |
+| --- | ---: | ---: | ---: |
+| Bedroom pixels with accumulated opacity below 0.9 | <0.01% | 39.08% | 0.08% |
+| Reverse angle in the bedroom, same threshold | 0.19% | 33.91% | 0.18% |
+| Window cabinet, same threshold | 11.18% | 11.32% | 0.58% |
+
+In the first view, mean opacity from centers in the first 75 cm along the camera axis fell from 74% to 18%. The hallway showed a much smaller change. Only 10 of 24 photo comparisons improved, despite a slight drop in average pixel error. These photographs also contributed to the original reconstruction. Use this comparison to identify where the repair helps and where to keep the original. The test distances and opacity thresholds depend on the scene.
+
 ## Check the result from multiple elevations
 
 Use a tightly bounded opaque surface for a known roof or wall. Render it once alone and once with the candidate foreground. Give the two groups different constant colors and disable their directional terms for the diagnostic. Erode the silhouette of the isolated surface so the test ignores uncovered pixels at its edge. Accumulate each foreground point’s share of the remaining obstruction using the same projection and opacity as the normal render.
