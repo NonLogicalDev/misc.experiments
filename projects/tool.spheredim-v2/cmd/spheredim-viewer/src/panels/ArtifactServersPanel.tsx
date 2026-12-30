@@ -3,6 +3,7 @@ import { RefreshCw, Server } from "lucide-react";
 import { readArtifactRegistry, type ArtifactServer } from "../client/api";
 import { resourcePrefix } from "../client/resources";
 import { unavailableReason, type Project } from "../model/types";
+import { serviceDetailFor } from "./serviceDetails";
 import "./artifact-servers.css";
 
 function leaseTime(value: string) {
@@ -52,7 +53,13 @@ export function ArtifactServerList({ servers, project }: {
               <td><code>{resourcePrefix}{server.id}/{impl.prefix && impl.prefix + "/"}</code></td>
               <td>{impl.defaultReader ? "Default reader" : impl.operations?.length ?
                 impl.operations.map(op => <code key={op}>/{op}</code>) : "RPC only"}</td>
-              <td>{impl.services?.length ? impl.services.map(name => <code key={name}>{name}</code>) : "None"}</td>
+              <td>{impl.services?.length ? impl.services.map(name => {
+                const Detail = serviceDetailFor(name);
+                return <div key={name}>
+                  <code>{name}</code>
+                  {Detail && <Detail key={(server.endpoint ?? "") + "/" + (impl.prefix ?? "")} server={server} implementation={impl} />}
+                </div>;
+              }) : "None"}</td>
             </tr>)}</tbody>
         </table> : <p>Configuration unavailable</p>}
         {server.renewedAt && server.expiresAt && <footer>
@@ -74,7 +81,7 @@ export function ArtifactServersPanel({ project }: { project: Project }) {
     let timer: number;
     async function load() {
       try {
-        const current = await readArtifactRegistry(signal);
+        const current = await readArtifactRegistry(AbortSignal.any([signal, AbortSignal.timeout(5000)]));
         if (signal.aborted) return;
         setServers(current);
         setError("");

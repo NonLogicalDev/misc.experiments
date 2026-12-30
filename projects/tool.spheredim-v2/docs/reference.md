@@ -244,7 +244,7 @@ Use a Connect client for structured calls. For the example proxy named `survey`,
 
 | Service | Methods |
 | --- | --- |
-| [FileService](../addons/artifact-files/proto/spheredim/files/v1/files.proto) | `ListResources`, `DescribeChunks`, `ListDirectory`, `Inspect`, `ReadPositions` |
+| [FileService](../addons/artifact-files/proto/spheredim/files/v1/files.proto) | `GetCacheInfo`, `ListResources`, `DescribeChunks`, `ListDirectory`, `Inspect`, `ReadPositions` |
 | [UsdService](../addons/artifact-usd/proto/artifact_usd/v1/usd.proto) | `ListChildren`, `GetStage`, `GetPrim` |
 
 The proxy routes calls by service name. A new addon can supply its own schema and client without changing the SphereDim server. The [example requests](../examples/resources/README.md#inspect-one-artifact) use Connect with ProtoJSON so you can try them with curl.
@@ -253,7 +253,11 @@ With the `media` plugin, open a ZIP artifact to search its directory, filter by 
 
 The file addon can read stored members directly. On a cache miss for a DEFLATE member, the addon checks the entire member’s size and CRC before returning a GET response, even for a partial read. Both the compressed and expanded sizes must fit within 96 MiB. Two requests can decompress data at once. USDZ requires stored members. A directory entry without an `href` is unavailable for individual reads.
 
-After a second read, the file server keeps a verified copy of that member in memory. A cache hit returns `Cache-Status: SphereDim; hit`. Each process tracks up to 4,096 members and caches up to 128 MiB, evicting the least recently used entries first. The source must remain accessible. Replacing the archive or changing its size or modification time invalidates the copy. Restarting the process clears the cache.
+Set the ZIP cache size in the file implementation’s `argv`, for example `["artifact-files", "artifacts.json", "--cache-size=3GB"]`. Each process defaults to 128 MiB. Use a whole number of bytes or a suffix such as `GB` (1,000,000,000 bytes) or `GiB` (1,073,741,824 bytes). Set `--cache-size=0` to disable caching.
+
+The server tracks up to 4,096 members and keeps verified DEFLATE data after a second read. It skips members larger than the budget and evicts the least recently used entries first. A hit returns `Cache-Status: SphereDim; hit`. The source must remain accessible. Replacing the archive or changing its size or modification time invalidates the copy. Restarting the process clears the cache.
+
+With the `media` plugin, open **Artifacts** to see cache usage and capacity for each file service. The same values are available in bytes through `FileService.GetCacheInfo`. The limit applies to retained member data. Requests in progress and other process memory use additional space.
 
 Use GET and HEAD for files, archive members and layers that need a URL. These paths are relative to `/api/resources/survey/`.
 

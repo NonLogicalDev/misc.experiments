@@ -7,11 +7,19 @@ option go_package = "artifact-files/gen/spheredim/files/v1;proto_files_v1";
 // Paths are relative to the implementation's mount. Raw files and archive
 // members are resources and support ordinary HTTP byte ranges.
 service FileService {
+  rpc GetCacheInfo(GetCacheInfoIn) returns (GetCacheInfoOut);
   rpc ListResources(ListResourcesIn) returns (ListResourcesOut);
   rpc DescribeChunks(DescribeChunksIn) returns (DescribeChunksOut);
   rpc ListDirectory(ListDirectoryIn) returns (ListDirectoryOut);
   rpc Inspect(InspectIn) returns (InspectOut);
   rpc ReadPositions(ReadPositionsIn) returns (ReadPositionsOut);
+}
+
+// Verified DEFLATE member data retained by this process, excluding in-flight reads.
+message GetCacheInfoIn {}
+message GetCacheInfoOut {
+  uint64 limit_bytes = 1;
+  uint64 used_bytes = 2;
 }
 
 message ListResourcesIn {}

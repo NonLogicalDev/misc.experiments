@@ -1,7 +1,7 @@
 import { readArtifactRegistry, resourceUrl, unary } from "../../src/client/api";
 import { resourceParts, resourcePrefix } from "../../src/client/resources";
 
-const service = "spheredim.files.v1.FileService";
+export const fileService = "spheredim.files.v1.FileService";
 type Member = { name: string; bytes?: string; href?: string };
 export type ArchiveEntry = { name: string; size: number; url?: string };
 
@@ -13,11 +13,11 @@ export async function inspectArchive(uri: string, signal: AbortSignal) {
   if (!server) throw Error("Artifact server not registered: " + id);
   const key = parts.join("/");
   const mount = server.implementations?.filter(impl =>
-    impl.services?.includes(service) && (!impl.prefix || key.startsWith(impl.prefix + "/")),
+    impl.services?.includes(fileService) && (!impl.prefix || key.startsWith(impl.prefix + "/")),
   ).sort((a, b) => (b.prefix?.length ?? 0) - (a.prefix?.length ?? 0))[0];
   if (!mount) return;
   const prefix = mount.prefix ? mount.prefix + "/" : "";
-  const endpoint = resourceUrl(id + "/" + prefix + "rpc/" + service + "/Inspect");
+  const endpoint = resourceUrl(id + "/" + prefix + "rpc/" + fileService + "/Inspect");
   const out = await unary<{ members?: Member[] }>(endpoint, { path: key.slice(prefix.length) }, signal);
   // Build a same-resource URL. Never navigate to an arbitrary href from an archive.
   return (out.members ?? []).map(({ name, bytes, href }): ArchiveEntry => ({

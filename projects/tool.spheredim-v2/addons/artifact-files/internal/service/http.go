@@ -14,15 +14,21 @@ import (
 
 type Service struct {
 	catalog *store.Manifest
-	members store.MemberCache
+	members *store.MemberCache
 }
 
+const DefaultCacheBytes = 128 << 20
+
 func Open(path string) (*Service, error) {
+	return OpenWithCache(path, DefaultCacheBytes)
+}
+
+func OpenWithCache(path string, limit uint64) (*Service, error) {
 	catalog, err := store.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{catalog: catalog}, nil
+	return &Service{catalog: catalog, members: store.NewMemberCache(limit)}, nil
 }
 
 func serveFile(w http.ResponseWriter, r *http.Request, file *os.File, name, mime, kind string) {

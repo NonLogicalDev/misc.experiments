@@ -55,7 +55,7 @@ func (m *Service) serveOperation(w http.ResponseWriter, r *http.Request, file *o
 		return
 	}
 	data, err := store.Section(r.Context(), file, entry, store.SectionOptions{
-		Cache: &m.members, StoredOnly: archive && ext == ".usdz", MetadataOnly: r.Method == http.MethodHead,
+		Cache: m.members, StoredOnly: archive && ext == ".usdz", MetadataOnly: r.Method == http.MethodHead,
 	})
 	if err != nil {
 		if operation == "member" {

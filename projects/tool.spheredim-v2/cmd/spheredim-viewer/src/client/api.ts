@@ -29,7 +29,7 @@ export async function unary<T>(url: string, input: object, signal?: AbortSignal)
   return response.json();
 }
 
-class CallError extends Error {
+export class CallError extends Error {
   constructor(readonly status: number, url: string) { super(`${url}: ${status}`); }
 }
 

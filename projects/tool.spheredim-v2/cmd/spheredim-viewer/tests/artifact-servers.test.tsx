@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { defaultWorkspace, withArtifactServers } from "../src/app/defaultWorkspace";
 import { ArtifactServerList } from "../src/panels/ArtifactServersPanel";
+import { registerServiceDetail } from "../src/panels/serviceDetails";
 import { selectedTab } from "../src/workspace/routes";
 
 test("the registry is available alongside saved panels without breaking existing links", () => {
@@ -39,4 +40,21 @@ test("an empty registry is distinct from a server that only reports its ID", () 
     renderToStaticMarkup(<ArtifactServerList project={{ id: "scan" }} servers={servers} />);
   expect(view([])).toContain("No artifact servers");
   expect(view([{ id: "older" }])).toContain("Configuration unavailable");
+});
+
+test("Artifacts renders a plugin's details only on routes advertising its service", () => {
+  const view = () => renderToStaticMarkup(<ArtifactServerList project={{ id: "scan" }} servers={[
+    { id: "nas", implementations: [
+      { name: "index", prefix: "photos", services: ["scan.v1.Index"] },
+      { name: "files", services: ["scan.v1.Reader"] },
+    ] },
+  ]} />);
+  const remove = registerServiceDetail("scan.v1.Index", ({ server, implementation }) =>
+    <span>Index at {server.id}/{implementation.prefix}</span>);
+  try {
+    expect(view().match(/Index at [^<]*/g)).toEqual(["Index at nas/photos"]);
+  } finally {
+    remove();
+  }
+  expect(view()).not.toContain("Index at");
 });

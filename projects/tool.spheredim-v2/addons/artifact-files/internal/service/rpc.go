@@ -21,6 +21,11 @@ var (
 	unavailable = connect.NewError(connect.CodeUnavailable, errors.New("resource unavailable"))
 )
 
+func (m *Service) GetCacheInfo(context.Context, *connect.Request[pb.GetCacheInfoIn]) (*connect.Response[pb.GetCacheInfoOut], error) {
+	limit, used := m.members.Usage()
+	return connect.NewResponse(&pb.GetCacheInfoOut{LimitBytes: limit, UsedBytes: used}), nil
+}
+
 func (m *Service) ListResources(context.Context, *connect.Request[pb.ListResourcesIn]) (*connect.Response[pb.ListResourcesOut], error) {
 	items, err := m.catalog.Snapshot()
 	if err != nil {
@@ -122,7 +127,7 @@ func (m *Service) inspect(ctx context.Context, item store.Resource, key string) 
 	}
 	defer f.Close()
 	ext := strings.ToLower(path.Ext(key))
-	data, err := store.Section(ctx, f, store.EntryName(item), store.SectionOptions{Cache: &m.members, MetadataOnly: ext != ".ply" && ext != ".json"})
+	data, err := store.Section(ctx, f, store.EntryName(item), store.SectionOptions{Cache: m.members, MetadataOnly: ext != ".ply" && ext != ".json"})
 	if err != nil {
 		return nil, unavailable
 	}
@@ -195,7 +200,7 @@ func (m *Service) ReadPositions(ctx context.Context, r *connect.Request[pb.ReadP
 		return nil, unavailable
 	}
 	defer f.Close()
-	data, err := store.Section(ctx, f, store.EntryName(item), store.SectionOptions{Cache: &m.members})
+	data, err := store.Section(ctx, f, store.EntryName(item), store.SectionOptions{Cache: m.members})
 	if err != nil {
 		return nil, unavailable
 	}

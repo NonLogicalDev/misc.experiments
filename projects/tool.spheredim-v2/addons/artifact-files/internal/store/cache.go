@@ -12,7 +12,8 @@ type MemberCache struct {
 	mu     sync.Mutex
 	recent list.List
 	items  map[memberKey]*list.Element
-	bytes  int
+	bytes  uint64
+	limit  uint64
 }
 
 type memberKey struct{ path, name string }
@@ -22,15 +23,28 @@ type member struct {
 	data   []byte
 }
 
-const (
-	maxCacheBytes   = 128 << 20
-	maxCacheEntries = 4096
-)
+const maxCacheEntries = 4096
+
+func NewMemberCache(limit uint64) *MemberCache {
+	if limit == 0 {
+		return nil
+	}
+	return &MemberCache{limit: limit, items: make(map[memberKey]*list.Element)}
+}
+
+func (c *MemberCache) Usage() (limit, used uint64) {
+	if c == nil {
+		return 0, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.limit, c.bytes
+}
 
 func (c *MemberCache) remove(e *list.Element) {
 	m := c.recent.Remove(e).(*member)
 	delete(c.items, m.key)
-	c.bytes -= len(m.data)
+	c.bytes -= uint64(len(m.data))
 }
 
 // A replacement can have the same size and timestamp as its predecessor.
@@ -53,14 +67,11 @@ func sameSource(a, b os.FileInfo) bool {
 }
 
 func (c *MemberCache) record(key memberKey, info os.FileInfo, data []byte) {
-	if len(key.name) > 4096 || len(data) > maxCacheBytes {
+	if len(key.name) > 4096 || uint64(len(data)) > c.limit {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.items == nil {
-		c.items = make(map[memberKey]*list.Element)
-	}
 	m := &member{key: key, source: info}
 	if e := c.items[key]; e != nil {
 		if sameSource(e.Value.(*member).source, info) {
@@ -69,8 +80,8 @@ func (c *MemberCache) record(key memberKey, info os.FileInfo, data []byte) {
 		c.remove(e)
 	}
 	c.items[key] = c.recent.PushFront(m)
-	c.bytes += len(m.data)
-	for c.bytes > maxCacheBytes || len(c.items) > maxCacheEntries {
+	c.bytes += uint64(len(m.data))
+	for c.bytes > c.limit || len(c.items) > maxCacheEntries {
 		c.remove(c.recent.Back())
 	}
 }
