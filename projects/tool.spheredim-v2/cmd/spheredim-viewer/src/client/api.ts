@@ -57,7 +57,7 @@ export async function readProject(signal?: AbortSignal) {
 
 type Receipt = {
   state: {
-    origin: { graph: { id: string; revision: string }; nodeId: string; attemptId: string };
+    origin?: { graph?: { id?: string; revision?: string }; nodeId?: string; attemptId?: string };
     status?: string; phase?: string; workerId?: string; observedAt?: string;
     progress?: { done?: string; total?: string; unit?: string };
     outputs?: Attempt["outputs"];
@@ -70,13 +70,17 @@ export async function readAttempts(signal?: AbortSignal): Promise<Attempt[]> {
     "ListAttempts", {}, projectBase + "/api/attempts", signal,
   );
   if (Array.isArray(result)) return result;
-  return (result.attempts ?? []).map(({ state, inputs, error, checkpointId, exitCode }) => ({
-    id: state.origin.attemptId, node_id: state.origin.nodeId,
-    graph_id: state.origin.graph.id, revision: state.origin.graph.revision,
-    status: state.status ?? "", phase: state.phase, worker: state.workerId,
-    progress: state.progress, outputs: state.outputs, updated_at: state.observedAt,
-    checkpoint_id: checkpointId, exit_code: exitCode, inputs, error,
-  }));
+  return (result.attempts ?? []).flatMap(({ state, inputs, error, checkpointId, exitCode }) => {
+    const origin = state.origin;
+    if (!origin?.attemptId) return [];
+    return [{
+      id: origin.attemptId, node_id: origin.nodeId ?? "",
+      graph_id: origin.graph?.id ?? "", revision: origin.graph?.revision ?? "",
+      status: state.status ?? "", phase: state.phase, worker: state.workerId,
+      progress: state.progress, outputs: state.outputs, updated_at: state.observedAt,
+      checkpoint_id: checkpointId, exit_code: exitCode, inputs, error,
+    }];
+  });
 }
 
 export type ArtifactImplementation = {

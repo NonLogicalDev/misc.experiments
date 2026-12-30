@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { LogTail } from "./LogTail";
-import { ChevronRight, ListFilter, Terminal } from "lucide-react";
+import { ChevronRight, ListFilter, Terminal, Workflow } from "lucide-react";
 import { matchesType, types } from "../model/registry";
 import type { Attempt, Graph, Project } from "../model/types";
+import type { LayoutSpec, WorkspaceSpec } from "../workspace/context";
+import { navigate, selectionRoute, tabKeys, tabRoute, useRoute } from "../workspace/routes";
 import "./activity.css";
 
 export type Job = Attempt & {
@@ -13,16 +15,56 @@ export type Job = Attempt & {
   progress?: { done?: number | string; total?: number | string; unit?: string };
 };
 
-type Props = { attempts: Attempt[]; project: Project };
+type Props = { attempts: Attempt[]; project: Project; workspace?: WorkspaceSpec };
 
-export function nodeTitle(project: Project, job: Job) {
+function jobNode(project: Project, job: Job) {
+  if (!job.graph_id || !job.revision || !job.node_id) return;
   const resource = project.resources?.find(
     (r) => r.id === job.graph_id && r.revision === job.revision,
   );
   const config = resource?.content.typedConfig;
-  if (!matchesType(config?.["@type"], types.graph)) return job.node_id;
-  const node = (config as Graph).nodes?.find((n) => n.id === job.node_id);
-  return node?.title || job.node_id;
+  if (matchesType(config?.["@type"], types.graph))
+    return (config as Graph).nodes?.find((n) => n.id === job.node_id);
+}
+
+export function nodeTitle(project: Project, job: Job) {
+  return jobNode(project, job)?.title || job.node_id || job.id;
+}
+
+// Saved workspaces can rename the Graph tab or pin it to a particular revision.
+function graphTabs(workspace: WorkspaceSpec | undefined, project: Project) {
+  if (!workspace) return () => "graph";
+  const tabs = workspace.windows?.flatMap(w => w.tabs ?? []) ?? [];
+  const keys = tabKeys(tabs);
+  function shows(layout: LayoutSpec | undefined, job: Job): boolean {
+    if (layout?.split) return shows(layout.split.first, job) || shows(layout.split.second, job);
+    const config = layout?.panel?.component?.typedConfig;
+    if (!matchesType(config?.["@type"], "spheredim.viewer.v1.GraphPanel")) return false;
+    if (!config?.resourceId) return true;
+    const revision = config.revision || project.resources?.find(r =>
+      r.id === config.resourceId && matchesType(r.content.typedConfig?.["@type"], types.graph),
+    )?.revision;
+    return config.resourceId === job.graph_id && revision === job.revision;
+  }
+  return (job: Job) => keys[tabs.findIndex(t => shows(t.root, job))];
+}
+
+function GraphLink({ job, tab, route }: { job: Job; tab: string; route: URLSearchParams }) {
+  const dest = selectionRoute(tabRoute(route, tab), {
+    kind: "node", graph: job.graph_id, revision: job.revision, id: job.node_id,
+  });
+  const label = `View ${job.node_id} in graph ${job.graph_id}, revision ${job.revision}`;
+  return (
+    <a href={"?" + dest} className="job-graph" aria-label={label} title={label}
+      onClick={(event) => {
+        if (event.button !== 0 || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+        event.preventDefault();
+        navigate(dest);
+      }}
+    >
+      <Workflow size={13} aria-hidden="true" /> Graph
+    </a>
+  );
 }
 
 const clock = new Intl.DateTimeFormat(undefined, {
@@ -89,7 +131,9 @@ export function jobGroups(attempts: Job[], grouped: boolean) {
   });
 }
 
-export default function ActivityPanel({ attempts, project }: Props) {
+export default function ActivityPanel({ attempts, project, workspace }: Props) {
+  const route = useRoute();
+  const graphTab = graphTabs(workspace, project);
   const [grouped, setGrouped] = useState(preferredGrouping);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -134,6 +178,8 @@ export default function ActivityPanel({ attempts, project }: Props) {
           ),
           ...jobs.map((job) => {
             const running = job.status === "running";
+            const node = jobNode(project, job);
+            const tab = node && graphTab(job);
             const open =
               expanded[job.id] ?? (running || (!active && job === attempts[0]));
             return (
@@ -150,21 +196,22 @@ export default function ActivityPanel({ attempts, project }: Props) {
               >
                 <summary>
                   <ChevronRight size={14} />
-                  <strong>{nodeTitle(project, job)}</strong>
+                  <strong>{node?.title || job.node_id || job.id}</strong>
                   <span className="job-state" data-status={job.status}>
                     {job.status}
                   </span>
                   {job.phase && <span>{job.phase}</span>}
                   <Progress progress={job.progress} />
                   <JobTime value={job.updated_at} />
+                  {tab && <GraphLink job={job} tab={tab} route={route} />}
                 </summary>
                 {open && !closed && (
                   <>
                     <div className="job-meta">
                       <Terminal size={13} />
-                      <span>
-                        {job.graph_id} · {job.node_id} @ {job.revision}
-                      </span>
+                      {job.graph_id && job.node_id && job.revision && (
+                        <span>{job.graph_id} · {job.node_id} @ {job.revision}</span>
+                      )}
                       {job.worker && <span>{job.worker}</span>}
                       {job.exit_code != null && (
                         <span>Exit {job.exit_code}</span>

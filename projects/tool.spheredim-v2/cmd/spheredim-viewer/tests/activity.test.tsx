@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import ActivityPanel, { jobGroups } from "../src/panels/ActivityPanel";
+import { defaultWorkspace } from "../src/app/defaultWorkspace";
+import { routeSelection, selectedTab } from "../src/workspace/routes";
+import { readAttempts } from "../src/client/api";
 
 const jobs = ["complete", "failed", "running", "complete", "delayed"].map(
   (status, i) => ({
@@ -42,4 +45,76 @@ test("show the most recent log when the queue is idle", () => {
   );
   expect(html.match(/<details[^>]* open/g)).toHaveLength(1);
   expect(html).toContain("0 running");
+});
+
+const graph = (revision: string) => ({
+  id: "scan",
+  revision,
+  content: { typedConfig: {
+    "@type": "/spheredim.project.v1.Graph",
+    nodes: [{ id: "solve + fit", title: "Fit " + revision }],
+  } },
+});
+const project = { id: "survey", resources: [graph("1"), graph("2")] };
+const fit = { ...jobs[0], node_id: "solve + fit" };
+
+function graphLinks(html: string) {
+  const base = "https://viewer.example/projects/survey/?tab=ActivityPanel&checkpoint=stale";
+  return [...html.matchAll(/<a [^>]*href="(\?[^"]+)"/g)].map(([, href]) =>
+    new URL(href.replaceAll("&amp;", "&"), base));
+}
+
+test("running and collapsed jobs link to their own node and revision within the project", () => {
+  const html = renderToStaticMarkup(<ActivityPanel project={project} workspace={defaultWorkspace}
+    attempts={[fit, { ...fit, id: "run", status: "running", revision: "2" }]} />);
+  const links = graphLinks(html);
+  expect(links).toHaveLength(2);
+  for (const [index, url] of links.entries()) {
+    const revision = index ? "1" : "2";
+    expect(url.pathname).toBe("/projects/survey/");
+    expect(url.searchParams.get("tab")).toBe("graph");
+    expect(url.searchParams.has("checkpoint")).toBe(false);
+    expect(routeSelection(url.searchParams)).toEqual({
+      kind: "node", graph: "scan", revision, id: "solve + fit",
+    });
+    expect(html).toContain(`aria-label="View solve + fit in graph scan, revision ${revision}"`);
+  }
+  expect(html.match(/<details[^>]* open/g)).toHaveLength(1);
+  expect(html).toContain("Loading log");
+  expect(html).toContain("Download log");
+});
+
+test("saved layouts use the tab containing the matching graph, respecting pinned revisions", () => {
+  const panel = { component: { typedConfig: {
+    "@type": "/spheredim.viewer.v1.GraphPanel", resourceId: "scan", revision: "2",
+  } } };
+  const tabs = [
+    { title: "Review", root: { panel } },
+    { title: "Review", root: defaultWorkspace.windows![0].tabs![0].root },
+  ];
+  const html = renderToStaticMarkup(<ActivityPanel project={project} attempts={[fit]}
+    workspace={{ windows: [{ tabs }] }} />);
+  const [url] = graphLinks(html);
+  expect(selectedTab(tabs, url.searchParams).index).toBe(1);
+  const pinned = renderToStaticMarkup(<ActivityPanel project={project} attempts={[fit]}
+    workspace={{ windows: [{ tabs: tabs.slice(0, 1) }] }} />);
+  expect(graphLinks(pinned)).toEqual([]);
+});
+
+test("missing graph origins, removed nodes and unavailable revisions keep logs without incorrect links", async () => {
+  const saved = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () => Response.json({ attempts: [
+      { state: { status: "complete" } },
+      { state: { origin: { attemptId: "history", nodeId: fit.node_id }, status: "running" } },
+    ] })) as typeof fetch;
+    const attempts = [...(await readAttempts()), { ...fit, revision: "gone" }, jobs[1]];
+    const html = renderToStaticMarkup(<ActivityPanel project={project} attempts={attempts} />);
+    expect(graphLinks(html)).toEqual([]);
+    expect(html).toContain("3 total");
+    expect(html).toContain("history");
+    expect(html).toContain("Loading log");
+  } finally {
+    globalThis.fetch = saved;
+  }
 });

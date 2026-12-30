@@ -108,6 +108,6 @@ export function registerBuiltinPanels() {
   registerPanel("spheredim.viewer.v1.CheckpointList", CheckpointListPanel);
   registerPanel("spheredim.viewer.v1.ArtifactPanel", ArtifactPanel);
   registerPanel("spheredim.viewer.v1.ActivityPanel", ({ context }) => (
-    <ActivityPanel attempts={context.attempts} project={context.project} />
+    <ActivityPanel attempts={context.attempts} project={context.project} workspace={context.workspace} />
   ));
 }

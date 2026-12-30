@@ -44,6 +44,7 @@ export type WorkspaceSpec = {
 };
 export interface PanelContext {
   project: Project;
+  workspace?: WorkspaceSpec;
   attempts: Attempt[];
   selection: Selection | null;
   selectedCheckpoint?: Checkpoint;

@@ -127,11 +127,12 @@ function tabIcon(layout?: LayoutSpec): typeof Box {
 
 export function Workspace({
   workspace,
-  context,
+  context: supplied,
 }: {
   workspace: WorkspaceSpec;
   context: PanelContext;
 }) {
+  const context = useMemo(() => ({ ...supplied, workspace }), [supplied, workspace]);
   const linkKey = JSON.stringify(workspace.links || []);
   const bus = useMemo(
     () => createPanelBus(JSON.parse(linkKey)),

@@ -53,6 +53,7 @@ export function GraphView({
   onSelect: (s: Selection) => void;
 }) {
   const route = useRoute();
+  const entry = useRef(selected);
   const graph = resource.content.typedConfig as Graph;
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -127,14 +128,24 @@ export function GraphView({
         overview ? 0.05 : 0.85,
         Math.min(1.25, (size.width - 24) / width, (size.height - 24) / height),
       );
+      const node = entry.current;
+      const point = !overview && node?.kind === "node" &&
+        node.graph === resource.id && node.revision === resource.revision
+        ? layout?.coords.get(node.id) : undefined;
+      // A deep link can target a card far beyond the initial viewport.
+      const offset = (viewport: number, span: number, center?: number) => {
+        const space = viewport - span * scale;
+        if (center === undefined || space >= 16) return Math.max(8, space / 2);
+        return Math.min(8, Math.max(space - 8, viewport / 2 - center * scale));
+      };
       setView({
         scale,
-        x: Math.max(8, (size.width - width * scale) / 2),
-        y: Math.max(8, (size.height - height * scale) / 2),
+        x: offset(size.width, width, point && point.x + nodeWidth / 2),
+        y: offset(size.height, height, point && point.y + headerHeight / 2),
       });
       manuallyChanged.current = false;
     },
-    [size.width, size.height, width, height],
+    [size.width, size.height, width, height, layout, resource.id, resource.revision],
   );
   useLayoutEffect(() => {
     const element = viewport.current;
