@@ -17,6 +17,10 @@ type entry struct {
 // Catalog mounts only the projects named by the operator. The first project
 // keeps its original URLs so existing clients can still use /api/project.
 func Catalog(roots []string, viewer http.Handler, machine string, viewers ...string) (http.Handler, error) {
+	return catalog(roots, viewer, machine, "", viewers...)
+}
+
+func catalog(roots []string, viewer http.Handler, machine string, token string, viewers ...string) (http.Handler, error) {
 	mux := http.NewServeMux()
 	var entries []entry
 	seen := map[string]bool{}
@@ -35,8 +39,11 @@ func Catalog(roots []string, viewer http.Handler, machine string, viewers ...str
 			return nil, err
 		}
 		prefix := "/projects/" + p.Id
+		registry := newRegistry(p.Id, token)
+		registry.mount(mux, prefix)
 		mux.Handle("GET "+prefix+"/", http.StripPrefix(prefix, handler))
 		if i == 0 {
+			registry.mount(mux, "")
 			mux.Handle("GET /", handler)
 		}
 		entries = append(entries, entry{p.Id, p.Title, prefix + "/"})

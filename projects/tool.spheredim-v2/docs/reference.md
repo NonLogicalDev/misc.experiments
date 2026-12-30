@@ -179,3 +179,26 @@ go run build.go bundle field
 ```
 
 To keep the main explorer and mount the [field interface](../cmd/spheredim-viewer/interfaces/field) alongside it, use `--viewer field=.local/viewers/field.zip` instead of `--web`. Open `/viewers/field/` or enable the `web` plugin and reference the module from a ViewerPanel.
+
+## Expose resources from a pipeline
+
+A pipeline can run an artifact server alongside SphereDim. It can serve a file in place, read part of an archive or compute a response on demand. The pipeline owns the format and the storage. SphereDim routes requests by project and server name. You can start, replace or stop an artifact server while the viewer is open.
+
+Follow the [Python example](../examples/resources/README.md) to serve a point cloud and a computed summary. The [USD layout example](techniques/03-usd-scenes.md#read-a-layer-from-an-artifact-server) shows how to use a resource as a scene layer.
+
+### Register a process
+
+Enable registration with `--artifact-token-file PATH` on `spheredim serve` or `spheredim-viewer PROJECT`. With `spheredim-viewer --server URL`, register directly with the project server. Keep the token private. It grants a trusted local process registration access to all projects on that server. The token controls registration only. Anyone with access to a project's HTTP endpoint can read its published resources.
+
+1. Listen on a free port on `127.0.0.1`. Generate a random 32-character lowercase hexadecimal instance ID once per process.
+2. Send `PUT /projects/<id>/api/artifact-servers/<name>` over loopback with `Authorization: Bearer <token>`, `Content-Type: application/json` and a body such as `{"port":49152,"instance":"6ac8bb91469a4c7894f9d6fd888bbf03"}`. The name follows the project ID syntax. A successful response gives the lease duration in seconds as `{"ttlSeconds":30}`.
+3. Repeat the same request every 10 seconds. If SphereDim restarts, the next renewal registers the process again. A different port or instance claiming an active name receives HTTP 409.
+4. Send `DELETE` to the same URL with the same headers and body on shutdown. If the process disappears, SphereDim stops routing new requests when the lease expires.
+
+### Read resources
+
+- `GET /projects/<id>/api/artifact-servers` lists registered names. The first project also accepts the shorter `/api/` prefix.
+- `GET` or `HEAD /projects/<id>/api/resources/<name>/<path>` reaches `http://127.0.0.1:<port>/<id>/<path>`. SphereDim passes the query string, range and conditional request headers. It strips browser credentials and rejects redirects. The artifact server decides which paths and queries to accept.
+- For partial reads, return `206 Partial Content` with a matching `Content-Range`. Keep the bytes stable for the lifetime of a resource URL. Include a revision or content hash in the path when the data changes.
+
+Registrations live in memory. They do not create graph artifacts or retain data for replay. Pin a project artifact when a checkpoint must stay reproducible without the service.

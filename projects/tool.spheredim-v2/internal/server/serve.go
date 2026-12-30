@@ -16,11 +16,12 @@ type Options struct {
 }
 
 type Flags struct {
-	Also    []string `type:"existingdir" help:"Additional project directory in the viewer picker. Repeat to add more."`
-	Machine string   `help:"Host name for artifact locations. Defaults to the system hostname."`
-	Addr    string   `help:"Listen address for the browser. Defaults to 127.0.0.1:5189 for local projects."`
-	Web     string   `type:"path" help:"Viewer directory or trusted ZIP with index.html at its root."`
-	Viewer  []string `sep:"none" placeholder:"NAME=PATH" help:"Mount a trusted ZIP or directory at /viewers/NAME/. Repeat for additional viewers."`
+	ArtifactTokenFile string   `type:"existingfile" help:"Allow local artifact servers to register with the bearer token in this file."`
+	Also              []string `type:"existingdir" help:"Additional project directory in the viewer picker. Repeat to add more."`
+	Machine           string   `help:"Host name for artifact locations. Defaults to the system hostname."`
+	Addr              string   `help:"Listen address for the browser. Defaults to 127.0.0.1:5189 for local projects."`
+	Web               string   `type:"path" help:"Viewer directory or trusted ZIP with index.html at its root."`
+	Viewer            []string `sep:"none" placeholder:"NAME=PATH" help:"Mount a trusted ZIP or directory at /viewers/NAME/. Repeat for additional viewers."`
 }
 
 // Interface selects the launcher's embedded build or a trusted local override.
@@ -39,7 +40,11 @@ func (o Options) handler(bundled fs.FS) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Catalog(append([]string{o.Project}, o.Also...), viewer, o.Machine, o.Viewer...)
+	token, err := artifactToken(o.ArtifactTokenFile)
+	if err != nil {
+		return nil, err
+	}
+	return catalog(append([]string{o.Project}, o.Also...), viewer, o.Machine, token, o.Viewer...)
 }
 
 func (o Options) Serve(bundled fs.FS) error {

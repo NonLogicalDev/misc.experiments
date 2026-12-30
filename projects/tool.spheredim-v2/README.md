@@ -85,4 +85,5 @@ If you have only a folder of photos, neither recipe can reconstruct it directly.
 
 - [Viewer controls](docs/reference.md#explore-a-reconstruction) cover camera tracks, photo comparisons and recording a path through the scene.
 - [Reconstruction techniques](docs/techniques/README.md) explain how to investigate missing surfaces, moving objects and floating Gaussians.
+- [Artifact server example](examples/resources/README.md) shows how a pipeline can serve existing files and compute results on demand.
 - [Project reference](docs/reference.md) covers build options, custom processing steps, viewers and storage management.

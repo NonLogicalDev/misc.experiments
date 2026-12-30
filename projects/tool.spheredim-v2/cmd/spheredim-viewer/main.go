@@ -25,8 +25,8 @@ func (c command) run() error {
 		}
 		return (server.Options{Project: c.Project, Flags: c.Flags}).Serve(bundled)
 	}
-	if c.Project != "" || len(c.Also) > 0 || c.Machine != "" || len(c.Viewer) > 0 {
-		return fmt.Errorf("--server uses the server's projects, machine and named viewers. Omit PROJECT, --also, --machine and --viewer")
+	if c.Project != "" || len(c.Also) > 0 || c.Machine != "" || len(c.Viewer) > 0 || c.ArtifactTokenFile != "" {
+		return fmt.Errorf("--server uses the server's projects, machine and named viewers. Omit PROJECT, --also, --machine, --artifact-token-file and --viewer")
 	}
 	viewer, err := c.Interface(bundled)
 	if err != nil {
