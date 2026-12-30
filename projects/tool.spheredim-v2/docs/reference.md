@@ -50,6 +50,24 @@ Run `go run build.go test` for Go and browser tests. Add `--webgpu` to build the
 
 For the native GPUI point viewer, run `go run build.go desktop`, then `.local/bin/spheredim view .local/demo`. The native renderer uses Metal on macOS and Vulkan on Linux.
 
+## Connect to a SphereDim server
+
+If SphereDim is already serving projects, give the viewer the server URL. For a server running on the same machine at port 5189, run the following command.
+
+```sh
+.local/bin/spheredim-viewer --server http://127.0.0.1:5189
+```
+
+Open [the local viewer](http://127.0.0.1:5190/). The project picker lists every project the server publishes at `/api/projects`. It refreshes every 30 seconds and when the browser window regains focus. Selecting a project opens `/projects/<id>/`. Use that path to bookmark a specific project.
+
+The launcher serves the interface and plugins you built locally. It forwards read requests for project data, named viewers and scene features to the configured server. You do not need the project directories on the viewer machine. Connect only to a trusted server. The viewer listens on loopback by default. Anyone who can reach the viewer can read the projects available through it.
+
+To publish several projects from one server, start it with the first directory and repeat `--also` for each additional one.
+
+```sh
+.local/bin/spheredim serve /path/to/first --also /path/to/second
+```
+
 ## Extend the project
 
 A graph describes the processing steps and their dependencies. Each node represents one step. An attempt records a single run of a node. A successful run creates a checkpoint that links its inputs to its outputs. The project identifies files such as photographs, meshes and reports as artifacts.
@@ -153,7 +171,7 @@ Run trusted commands only. The native worker inherits its host's permissions. Ea
 
 For development, `go run build.go web` builds the browser interface in `cmd/spheredim-viewer/dist`. From the v2 root, `spheredim serve PROJECT` reads that directory. Run the full build again to embed interface changes in the standalone launcher. Both commands accept `--web` to use a trusted directory or ZIP instead.
 
-Use `spheredim-viewer path/to/project --also path/to/second` to switch projects in the header. Repeat `--also` for more projects. Each project needs a distinct ID. The first project keeps the root URL. `/api/projects` lists the available projects and `/projects/<id>/` opens one directly. It supports byte ranges for large artifacts and log tails. The default listener is loopback. Anyone who can reach the listener can read the selected projects’ inputs, outputs, artifact locations and logs.
+You can also [serve multiple projects](#connect-to-a-spheredim-server) directly with `spheredim-viewer path/to/project --also path/to/second`. Each project needs a distinct ID. The first project keeps the root URL. `/api/projects` lists the available projects and `/projects/<id>/` opens one directly. It supports byte ranges for large artifacts and log tails. The default listener is loopback. Anyone who can reach the listener can read the selected projects’ inputs, outputs, artifact locations and logs.
 
 ```sh
 go run build.go bundle field

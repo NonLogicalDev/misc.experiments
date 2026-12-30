@@ -42,7 +42,7 @@ Run the build from `projects/tool.spheredim-v2` in a checkout of this repository
 go run build.go build --plugins=points,media
 ```
 
-You can [choose other plugins](docs/reference.md#build-options) as your project grows.
+You can [choose other plugins](docs/reference.md#build-options) as your project grows. If your projects are already on a SphereDim server, [connect the viewer to the server](docs/reference.md#connect-to-a-spheredim-server) and choose a project from the header.
 
 ### Open the scene
 

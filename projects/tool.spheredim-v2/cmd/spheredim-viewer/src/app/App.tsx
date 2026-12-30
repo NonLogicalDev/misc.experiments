@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { Selection, Node } from "../model/types";
 import { matchesType, types } from "../model/registry";
 import { Workspace, type WorkspaceSpec } from "../workspace";
+import { ProjectPicker } from "../workspace/ProjectPicker";
 import { GraphView } from "../graph/GraphView";
 import { CheckpointList } from "../panels/CheckpointList";
 import { Inspector } from "../inspector/Inspector";
@@ -152,6 +153,7 @@ export default function App() {
   );
   return (
     <div className="app">
+      {!project && error && <header className="project-header"><ProjectPicker /></header>}
       {error && <div className="error">{error}</div>}
       {project ? (
         <Workspace

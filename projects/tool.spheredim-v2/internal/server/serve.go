@@ -11,27 +11,33 @@ import (
 
 // Options are shared by the standalone viewer and spheredim serve.
 type Options struct {
-	Project string   `arg:"" type:"existingdir"`
+	Project string `arg:"" type:"existingdir"`
+	Flags
+}
+
+type Flags struct {
 	Also    []string `type:"existingdir" help:"Additional project directory in the viewer picker. Repeat to add more."`
 	Machine string   `help:"Host name for artifact locations. Defaults to the system hostname."`
-	Addr    string   `default:"127.0.0.1:5189"`
+	Addr    string   `help:"Listen address for the browser. Defaults to 127.0.0.1:5189 for local projects."`
 	Web     string   `type:"path" help:"Viewer directory or trusted ZIP with index.html at its root."`
 	Viewer  []string `sep:"none" placeholder:"NAME=PATH" help:"Mount a trusted ZIP or directory at /viewers/NAME/. Repeat for additional viewers."`
 }
 
-func (o Options) handler(bundled fs.FS) (http.Handler, error) {
-	var viewer http.Handler
+// Interface selects the launcher's embedded build or a trusted local override.
+func (o Flags) Interface(bundled fs.FS) (http.Handler, error) {
 	if o.Web == "" && bundled != nil {
-		viewer = http.FileServerFS(bundled)
-	} else {
-		if o.Web == "" {
-			o.Web = "cmd/spheredim-viewer/dist"
-		}
-		files, err := viewerFiles(o.Web)
-		if err != nil {
-			return nil, err
-		}
-		viewer = files
+		return http.FileServerFS(bundled), nil
+	}
+	if o.Web == "" {
+		o.Web = "cmd/spheredim-viewer/dist"
+	}
+	return viewerFiles(o.Web)
+}
+
+func (o Options) handler(bundled fs.FS) (http.Handler, error) {
+	viewer, err := o.Interface(bundled)
+	if err != nil {
+		return nil, err
 	}
 	return Catalog(append([]string{o.Project}, o.Also...), viewer, o.Machine, o.Viewer...)
 }
@@ -41,7 +47,14 @@ func (o Options) Serve(bundled fs.FS) error {
 	if err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", o.Addr)
+	if o.Addr == "" {
+		o.Addr = "127.0.0.1:5189"
+	}
+	return Listen(o.Addr, handler)
+}
+
+func Listen(addr string, handler http.Handler) error {
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}

@@ -4,8 +4,14 @@ export const projectBase =
     ? ""
     : (location.pathname.match(/^\/projects\/[\w.-]+(?=\/)/)?.[0] ?? "");
 export type CatalogEntry = { id: string; title: string; url: string };
-export const readCatalog = (signal?: AbortSignal) =>
-  getJson<CatalogEntry[]>("/api/projects", signal);
+export async function readCatalog(signal?: AbortSignal) {
+  const entries = await getJson<CatalogEntry[]>("/api/projects", signal);
+  if (!Array.isArray(entries) || entries.some((p) => typeof p?.id !== "string" ||
+    !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/.test(p.id) ||
+    (p.title != null && typeof p.title !== "string")))
+    throw Error("Invalid project catalog");
+  return entries;
+}
 export const referenceUrl = (id: string, index: number) =>
   projectBase + "/api/references/" + encodeURIComponent(id) + "/" + index;
 const getJson = async <T>(url: string, signal?: AbortSignal): Promise<T> => {
