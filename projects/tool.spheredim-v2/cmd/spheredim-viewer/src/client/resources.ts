@@ -3,6 +3,11 @@
 // scene bindings. Graph references still use their own artifact IDs.
 export const resourcePrefix = "resource:";
 
+export function validateResourceURI(uri: string) {
+  if (!uri.startsWith(resourcePrefix)) throw Error("Expected a resource: URI");
+  resourceParts(uri.slice(resourcePrefix.length));
+}
+
 export function resourceParts(path: string) {
   const [provider, ...parts] = path.split("/");
   if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/.test(provider) ||

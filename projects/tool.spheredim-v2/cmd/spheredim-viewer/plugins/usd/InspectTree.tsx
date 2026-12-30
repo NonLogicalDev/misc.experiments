@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, FileBox, Folder, FolderOpen, ListTree, Search, X } from "lucide-react";
 import type { FileActionProps } from "../../src/panels/FileActions";
+import { useViewer } from "../../src/workspace";
+import { sources } from "./provenance";
+import { stageInputs } from "./inputs";
+import { PrimDetails, dataType, sourceName } from "./PrimDetails";
 import type { TreePrim } from "./tree";
 import "./inspect-tree.css";
 
@@ -26,7 +30,7 @@ export function InspectTree(file: FileActionProps) {
   </>;
 }
 
-function TreeDialog({ url, name, close }: FileActionProps & { close: () => void }) {
+function TreeDialog({ url, name, close, source, inputs }: FileActionProps & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [prims, setPrims] = useState<TreePrim[]>();
   const [error, setError] = useState("");
@@ -53,7 +57,7 @@ function TreeDialog({ url, name, close }: FileActionProps & { close: () => void 
       {error ? <p role="alert">Could not read the scene tree. {error}</p>
         : !prims ? <p role="status">Reading the scene hierarchy…</p>
         : !prims.length ? <p>No prims in this layer.</p>
-        : <Tree prims={prims} />}
+        : <Tree prims={prims} source={source} inputs={inputs} />}
     </div>
   </dialog>;
 }
@@ -61,7 +65,11 @@ function TreeDialog({ url, name, close }: FileActionProps & { close: () => void 
 const parent = (path: string) => path.slice(0, path.lastIndexOf("/"));
 const label = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-function Tree({ prims }: { prims: TreePrim[] }) {
+function Tree({ prims, source, inputs }: { prims: TreePrim[] } & Pick<FileActionProps, "source" | "inputs">) {
+  const { project, attempts } = useViewer();
+  const catalog = useMemo(() => sources(project, attempts), [project, attempts]);
+  const bindings = useMemo(() => inputs ?? (source ? stageInputs(project, catalog.find(source).id) : undefined) ?? {},
+    [catalog, inputs, project, source]);
   const children = useMemo(() => {
     const groups = new Map<string, TreePrim[]>();
     for (const prim of prims) {
@@ -73,14 +81,14 @@ function Tree({ prims }: { prims: TreePrim[] }) {
   }, [prims]);
   const roots = children.get("") ?? [];
   const [expanded, setExpanded] = useState(() => new Set(roots.length === 1 ? [roots[0].path] : []));
-  const [selected, select] = useState(roots[0]);
+  const [selected, select] = useState(prims.find(p => !!p.attributes?.["spheredim:port"]) ?? roots[0]);
   const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(150);
   const list = useRef<HTMLDivElement>(null);
   const query = filter.toLowerCase().trim();
   const visible = useMemo(() => {
     if (query) return prims.filter(p =>
-      [p.path, p.type, p.attributes?.["spheredim:title"]].some(s => s?.toLowerCase().includes(query)));
+      [p.path, p.type, p.attributes?.["spheredim:title"], dataType(p), sourceName(p)].some(s => s?.toLowerCase().includes(query)));
     const rows = [];
     const stack = roots.slice().reverse();
     while (stack.length) {
@@ -109,7 +117,7 @@ function Tree({ prims }: { prims: TreePrim[] }) {
       <div className="usd-branches" ref={list} role="group" aria-label="Prims">
         {!visible.length && <p>No matching prims.</p>}
         {visible.slice(0, limit).map(prim => {
-          const { path, type } = prim;
+          const { path } = prim;
           const open = expanded.has(path);
           const branch = !query && children.has(path);
           const Icon = !branch ? FileBox : open ? FolderOpen : Folder;
@@ -120,23 +128,15 @@ function Tree({ prims }: { prims: TreePrim[] }) {
               <ChevronRight size={15} />
             </button> : <span />}
             <button type="button" title={path} aria-pressed={prim === current} onClick={() => select(prim)}>
-              <Icon size={15} /><bdi>{query ? path : label(path)}</bdi><small>{type}</small>
+              <Icon size={14} /><bdi>{query ? path : label(path)}</bdi><small>{dataType(prim)}</small>
+              {sourceName(prim) && <code>{sourceName(prim)}</code>}
             </button>
           </div>;
         })}
         {visible.length > limit && <button type="button" onClick={() => setLimit(limit + 150)}>Show more</button>}
       </div>
-      {current && <section key={current.path} aria-label="Prim details">
-        <h3>{current.attributes?.["spheredim:title"] || label(current.path)}</h3>
-        <code>{current.path}</code>
-        <dl>
-          <dt>Type</dt><dd>{current.type}</dd>
-          {children.has(current.path) && <><dt>Children</dt><dd>{children.get(current.path)!.length}</dd></>}
-          {Array.isArray(current.extent) && <><dt>Bounds</dt><dd>{current.extent.join(", ")}</dd></>}
-          {Object.entries(current.attributes ?? {}).map(([name, value]) =>
-            <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
-        </dl>
-      </section>}
+      {current && <PrimDetails key={current.path} prim={current} count={children.get(current.path)?.length}
+        catalog={catalog} bindings={bindings} />}
     </div>
   </>;
 }

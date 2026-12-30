@@ -203,7 +203,7 @@ function LocationBar({ path, file }: { path: string; file?: ResourceEntry }) {
       {result === "Copied" ? <Check size={16} /> : <Copy size={16} />}
       <span role="status">{result}</span>
     </button>
-    {file && file.size !== 0 && <FileActions {...(file.local ?? file)} name={file.name}
+    {file && file.size !== 0 && <FileActions {...(file.local ?? file)} source={file.local?.id ?? uri} name={file.name}
       url={file.local ? assetUrl(file.local.id) : resourceUrl(path)} />}
     {file && <a href={file.local ? assetUrl(file.local.id) : resourceUrl(path)} download={file.name.split("/").pop()} aria-label="Download file" title="Download file">
       <Download size={16} />{file.size != null && fileSize(file.size)}

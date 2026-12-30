@@ -21,8 +21,16 @@ const garden: StagePrim = {
   visible: false,
   matrix: [0, -2, 0, 1.25, 2, 0, 0, -3, 0, 0, 2, 8, 0, 0, 0, 1],
 };
+const sourceMetadata = {
+  artifactId: "survey-1",
+  sizeBytes: "123456789012345678",
+  locations: JSON.stringify(["resource:survey/Сад & дом", "A's \"scan\" #1"]),
+  upstream: JSON.stringify([{ inputs: { scene: "a=b", path: "C:\\data\\scan" } }]),
+  description: "  First line\nSecond\tline [  ",
+  empty: "",
+};
 const layers: StagePrim[] = [
-  garden,
+  { ...garden, metadata: sourceMetadata },
   ...["usdz", "mesh-ply", "gaussian-ply", "splat", "spz", "rad", "poses"].map(
     (format, i) => ({
       id: [
@@ -160,6 +168,35 @@ import { bindStage } from "../plugins/scene/pointLayers";
 import { readUSD } from "../plugins/usd/geometry";
 import { Box3, Mesh } from "three";
 
+test("source metadata stays descriptive and cannot redirect a bound layer", () => {
+  const metadata = { ...sourceMetadata, resource: "other/file", source: "@https://example.invalid/cloud.ply@" };
+  const text = writeStage([{ ...garden, metadata }]);
+  expect(text).toContain('custom string spheredim:metadata:artifactId = "survey-1"');
+  const [layer] = readStage(text);
+  expect(layer.metadata).toEqual(metadata);
+  expect(() => bindStage([layer], { poses_1: "track" })).toThrow("Missing scene input");
+  const [bound] = bindStage([layer], { "garden.ply": "actual", poses_1: "track" });
+  expect(bound.artifact).toBe("actual");
+  expect(bound.metadata).toEqual(metadata);
+});
+
+test("only named custom string attributes can store per-layer metadata", () => {
+  const declaration = 'custom string spheredim:metadata:artifactId = "scan"';
+  const stage = writeStage([{ ...garden, metadata: { artifactId: "scan" } }]);
+  for (const key of ["", "1", "a.b", "a:b", "a/b", "a b", "a-b", "__proto__", "constructor", "prototype"]) {
+    expect(() => writeStage([{ ...garden, metadata: { [key]: "scan" } }])).toThrow();
+    expect(() => readStage(stage.replace("metadata:artifactId", "metadata:" + key))).toThrow();
+  }
+  for (const value of [1, null, {}, ["a"], "\x00"])
+    expect(() => writeStage([{ ...garden, metadata: { artifactId: value as string } }])).toThrow();
+  for (const replacement of [
+    declaration + "\n        " + declaration,
+    declaration.replace("string", "asset"),
+    declaration.replace('"scan"', "@other.usda@"),
+    declaration.replace("metadata:", "metadataExtra:"),
+  ]) expect(() => readStage(stage.replace(declaration, replacement))).toThrow();
+});
+
 test("binds layer data and poses from the same workspace without guessing between revisions", () => {
   const panel = (points: string) => ({
     content: {
@@ -245,13 +282,13 @@ def Mesh "Triangle"
 test("a pipeline can supply a layer without importing its bytes into the graph", async () => {
   const { bindStage } = await import("../plugins/scene/layers");
   const { projectSource } = await import("../src/scene/assets");
-  const layer = { ...garden, resource: "survey/one tile/cloud.ply" };
+  const layer = { ...garden, resource: "resource:survey/one tile/cloud.ply" };
   const layout = readStage(writeStage([layer]));
   const [live] = bindStage(layout, { poses_1: "track" });
   expect(live.cameraId).toBe("track");
   expect(projectSource.url!(live.artifact)).toBe("/api/resources/survey/one%20tile/cloud.ply");
-  const [pinned] = bindStage(layout, { poses_1: "track", "garden.ply": "saved" });
-  expect(projectSource.url!(pinned.artifact)).toBe("/api/assets/saved");
+  const [reopened] = bindStage(layout, { poses_1: "track", "garden.ply": "saved" });
+  expect(projectSource.url!(reopened.artifact)).toBe("/api/resources/survey/one%20tile/cloud.ply");
   for (const resource of ["http://other/data", "/data", "a/", "a/../data", "a/%2f", "a/a?b", "a/\\x"])
     expect(() => writeStage([{ ...garden, resource }])).toThrow();
 });
@@ -259,16 +296,16 @@ test("a pipeline can supply a layer without importing its bytes into the graph",
 test("point cloud and pose ports share one server across a saved USD layout", async () => {
   const { bindStage } = await import("../plugins/scene/layers");
   const { projectSource } = await import("../src/scene/assets");
-  const cloud = { ...garden, resource: "survey/points.ply" };
+  const cloud = { ...garden, resource: "resource:survey/points.ply" };
   const track = { ...garden, id: "track", format: "poses", port: "poses_1",
-    cameraPort: undefined, resource: "survey/poses.json" };
+    cameraPort: undefined, resource: "resource:survey/poses.json" };
   const layout = readStage(writeStage([cloud, track]));
   const [points, poses] = bindStage(layout, {});
   expect(projectSource.url!(points.artifact)).toBe("/api/resources/survey/points.ply");
   expect(projectSource.url!(points.cameraId!)).toBe("/api/resources/survey/poses.json");
   expect(poses.artifact).toBe(points.cameraId!);
-  expect(bindStage(layout, { poses_1: "frozen" })[0].cameraId).toBe("frozen");
-  expect(() => bindStage([...layout, { ...track, id: "other", resource: "survey/other.json" }], {}))
+  expect(bindStage(layout, { poses_1: "frozen" })[0].cameraId).toBe("resource:survey/poses.json");
+  expect(() => bindStage([...layout, { ...track, id: "other", resource: "resource:survey/other.json" }], {}))
     .toThrow("Conflicting resources");
 });
 

@@ -3,7 +3,7 @@ import {
   type UsdaBlock,
 } from "three/addons/loaders/usd/USDAParser.js";
 
-import { resourceParts } from "../../src/client/resources";
+import { resourceParts, validateResourceURI } from "../../src/client/resources";
 import { type LayerSpec as StagePrim, validateMatrix } from "../scene/layers";
 export {
   type LayerSpec as StagePrim,
@@ -38,11 +38,21 @@ function validate(prims: StagePrim[]) {
     if (ids.has(p.id)) throw Error("Duplicate SphereDim ID " + p.id);
     ids.add(p.id);
     binding(p.port);
-    if (p.resource !== undefined) resourceParts(p.resource);
+    if (p.resource !== undefined) validateResourceURI(p.resource);
     if (p.source !== undefined) {
       if (typeof p.source !== "string" || /[:@"'\[\]]/.test(p.source))
         throw Error("Expected a relative USD asset path");
       resourceParts("source/" + p.source);
+    }
+    if (p.metadata !== undefined) {
+      if (!p.metadata || typeof p.metadata !== "object" || Array.isArray(p.metadata))
+        throw Error("Expected a metadata record");
+      for (const [key, value] of Object.entries(p.metadata)) {
+        if (!/^[A-Za-z_]\w*$/.test(key) || Object.hasOwn(Object.prototype, key) || key === "prototype")
+          throw Error("Invalid metadata key " + key);
+        if (typeof value !== "string" || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value))
+          throw Error("Invalid metadata value for " + key);
+      }
     }
     if (p.cameraPort !== undefined) binding(p.cameraPort);
     if (!formats.has(p.format))
@@ -72,6 +82,7 @@ const source = "custom asset spheredim:source";
 const resource = "custom string spheredim:resource";
 const camera = "custom string spheredim:cameraPort";
 const size = "custom double spheredim:pointSizePx";
+const metadataPrefix = "custom string spheredim:metadata:";
 const visibility = "token visibility";
 const matrix = "matrix4d xformOp:transform";
 const order = "uniform token[] xformOpOrder";
@@ -125,6 +136,8 @@ export function writeStage(prims: StagePrim[]): string {
     attr(resource, p.resource);
     attr(camera, p.cameraPort);
     attr(size, p.size);
+    for (const [key, value] of Object.entries(p.metadata ?? {}))
+      attr(metadataPrefix + key, value);
     attr(visibility, p.visible ? "inherited" : "invisible");
     lines.push(
       `        ${matrix} = (${rows.join(", ")})`,
@@ -240,8 +253,12 @@ function readMatrix(raw: string) {
 function readPrim(key: string, block: string | UsdaBlock): StagePrim {
   if (typeof block === "string" || !/^def Xform "[A-Za-z_]\w*"$/.test(key))
     throw Error("Expected an Xform child of /World, got " + key);
-  for (const attr of Object.keys(block))
-    if (!fields.has(attr)) throw Error("Unsupported USDA attribute " + attr);
+  const metadata: [string, string][] = [];
+  for (const attr of Object.keys(block)) {
+    if (attr.startsWith(metadataPrefix))
+      metadata.push([attr.slice(metadataPrefix.length), string(block, attr)]);
+    else if (!fields.has(attr)) throw Error("Unsupported USDA attribute " + attr);
+  }
   if (!/^\[\s*"xformOp:transform"\s*\]$/.test(scalar(block, order)))
     throw Error("Only one static xformOp:transform is supported");
   const asset = source in block ? scalar(block, source) : undefined;
@@ -259,6 +276,7 @@ function readPrim(key: string, block: string | UsdaBlock): StagePrim {
     ...(resource in block && { resource: string(block, resource) }),
     ...(camera in block && { cameraPort: string(block, camera) }),
     ...(size in block && { size: number(scalar(block, size)) }),
+    ...(metadata.length > 0 && { metadata: Object.fromEntries(metadata) }),
     visible: token === "inherited",
     matrix: readMatrix(scalar(block, matrix)),
   };

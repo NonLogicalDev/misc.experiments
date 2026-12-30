@@ -1,4 +1,4 @@
-import { resourceParts, resourcePrefix } from "../../src/client/resources";
+import { validateResourceURI } from "../../src/client/resources";
 
 export type LayerSpec = {
   id: string;
@@ -7,6 +7,7 @@ export type LayerSpec = {
   port: string;
   resource?: string;
   source?: string;
+  metadata?: Record<string, string>;
   cameraPort?: string;
   matrix: number[];
   visible: boolean;
@@ -67,19 +68,18 @@ export function bindStage(
 ): BoundLayer[] {
   const ids = new Set<string>();
   // A port can be shared by several layers, including camera references
-  // that precede the poses layer. An explicit input pins it for replay.
+  // that precede the poses layer. A named resource is self-contained.
   const resources = new Map<string, string>();
   for (const { port, resource } of prims) {
     if (resource === undefined) continue;
-    resourceParts(resource);
+    validateResourceURI(resource);
     if (resources.has(port) && resources.get(port) !== resource)
       throw Error("Conflicting resources for scene input " + port);
     resources.set(port, resource);
   }
   const resolve = (port: string) => {
+    if (resources.has(port)) return resources.get(port)!;
     if (Object.hasOwn(inputs, port) && inputs[port]) return inputs[port];
-    if (!Object.hasOwn(inputs, port) && resources.has(port))
-      return resourcePrefix + resources.get(port);
     throw Error("Missing scene input " + port);
   };
   return prims.map((p, index) => {

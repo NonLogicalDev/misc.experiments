@@ -1,6 +1,6 @@
 # Compare reconstructions on one USD stage
 
-A stage describes where each result sits and which camera table belongs to it. SphereDim binds the stage's named ports to project artifacts. Two runs can reuse the same layout with different inputs.
+A stage describes where each result sits and which camera table belongs to it. A layer can name its artifact server and path directly. A layout that leaves those addresses open can use the project's port bindings to compare different runs.
 
 See the [service diagram](../diagrams/README.md#service-boundaries) for the project API, artifact server and viewer.
 
@@ -80,13 +80,23 @@ A [registered artifact server](../reference.md#expose-resources-from-a-pipeline)
 ```ts
 const layout = writeStage([
   { id: "survey", title: "Survey", format: "points-ply", port: "points",
-    resource: "survey/points.ply", cameraPort: "track", visible: true, matrix: identity },
+    resource: "resource:survey/points.ply", cameraPort: "track", visible: true, matrix: identity },
   { id: "track", title: "Cameras", format: "poses", port: "track",
-    resource: "survey/poses.json", visible: false, matrix: identity },
+    resource: "resource:survey/poses.json", visible: false, matrix: identity },
 ]);
 ```
 
-The writer stores the relative path in `custom string spheredim:resource`. The point cloud uses the camera positions declared on the `track` port. Leave the ports unbound to read both resources directly. Bind either port to a project artifact to pin that input to a saved revision. Every project on the server can use the same resource URLs. A custom viewer can call `readArtifactServers()` to discover names and `resourceUrl("survey/points.ply")` to build the URL. Both functions come from the viewer client.
+The writer stores the full URI in each layer, for example `custom string spheredim:resource = "resource:survey/points.ply"`. The point cloud refers to the camera layer by its `track` port. Both layers open with `bindStage(readStage(layout), {})`. You can open the same file in another project that has access to the named server. The server must still have the files at those paths.
+
+- An explicit resource takes precedence over a project binding for the same port. To pin a particular version, use a path that identifies that version.
+- A layer without a resource can still use an input from a viewer or checkpoint. Leave the resource out when the same layout should accept different inputs on each run.
+- **Layers → Save layout** writes the provider addresses of registered files and includes a camera layer for a separate camera port. A project file without a provider address still needs a project binding.
+
+## Inspect a scene
+
+Choose **Scene → Inspect tree** on a graph node, or select the USD file in **Artifacts → Browse**. The tree shows each layer’s data type and source file. Select a prim to see its path, transform and storage location. When the project has a record of the job that produced the file, the checkpoint link opens that step in the graph. A later checkpoint can carry the same file forward.
+
+SphereDim saves provenance in `custom string spheredim:metadata:<key>` attributes on each layer. Select **USD attributes** to see the values. The metadata can include the artifact ID, locations, producing job and input artifact IDs. These attributes describe the data. Only the resource address or the port binding determines where the viewer loads it. Review paths and identifiers before sharing a layout outside the project.
 
 ## Open a served stage
 
@@ -97,7 +107,7 @@ Open a USDA panel and add one of these parameters to its URL.
 - `&stage=survey/run/scene.usda` reads the layout and resolves its relative sources in the same directory. Publish the referenced files there, including the inherited `poses.json` for the iOS paging stage. An explicit `spheredim:resource` can point to another registered server. This mode ignores unrelated checkpoint bindings.
 - `&stage=survey/model.usdz/stage.usda` opens the model. Choose **Layers → Browse objects** to search the hierarchy. Select an object to see its details. The [OpenUSD addon](../../examples/resources/README.md#query-a-usd-stage) can return one object or just its points.
 
-Remove the parameter to restore the checkpoint. A saved layout uses the checkpoint's artifact IDs when bound. Relative sources let the same layout travel with its data without embedding PLY, RAD or JSON bytes.
+Remove the parameter to restore the checkpoint. The checkpoint supplies any ports without explicit resources. Relative sources let the same layout travel with its data without embedding PLY, RAD or JSON bytes.
 
 ## What the browser downloads
 

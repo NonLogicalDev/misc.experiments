@@ -50,7 +50,7 @@ def Xform "World"
         custom string spheredim:title = "Point cloud · Artifact server"
         custom token spheredim:format = "points-ply"
         custom string spheredim:port = "survey"
-        custom string spheredim:resource = "survey/points.ply"
+        custom string spheredim:resource = "resource:survey/points.ply"
         custom string spheredim:cameraPort = "poses"
         custom double spheredim:pointSizePx = 4
         token visibility = "invisible"

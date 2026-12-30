@@ -1201,6 +1201,8 @@ function SceneView({
       name={stagePath || file?.locations?.[0] || sceneId || ""}
       url={stagePath ? resourceUrl(stagePath) : sceneUrl(sceneId!)}
       mediaType={sceneFormat.mime}
+      source={stagePath ? "resource:" + stagePath : sceneId}
+      inputs={stagePath ? undefined : checkpoint?.outputs}
     />
   ) : null;
   if (collection.error)
@@ -1236,6 +1238,7 @@ function SceneView({
           <div className="model-layer-actions">
             {active && (
               <PointLayers
+                attempts={context.attempts}
                 project={context.project}
                 layers={layers}
                 settings={{ hidden, tint, size }}

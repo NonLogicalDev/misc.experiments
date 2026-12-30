@@ -2,6 +2,7 @@ import { USDAParser } from "three/addons/loaders/usd/USDAParser.js";
 import { USDCParser } from "three/addons/loaders/usd/USDCParser.js";
 import { openArchive, type ArchiveEntry } from "./archive";
 import { indexCrate } from "./crate";
+import { readStage } from "./usdStage";
 import { packageIndex, type PrimInfo } from "./packageIndex";
 
 export type TreePrim = PrimInfo & { attributes?: Record<string, string> };
@@ -76,12 +77,15 @@ function prims(specs: Specs): TreePrim[] {
     if (dot < 0) continue;
     const prim = result.get(path.slice(0, dot));
     const value = fields.default;
-    if (!prim || !["string", "number", "boolean"].includes(typeof value) || String(value).length > 256)
-      continue;
+    if (!prim) continue;
     // Three includes the declared type in custom attribute keys.
     const key = path.slice(dot + 1).split(" ").at(-1)!;
-    const attrs = prim.attributes ??= Object.create(null);
-    attrs[key] = String(value);
+    if (key === "xformOp:transform" && Array.isArray(value) && value.length === 16) {
+      (prim.attributes ??= Object.create(null))[key] = JSON.stringify(value);
+    } else if (["string", "number", "boolean"].includes(typeof value) &&
+        (key.startsWith("spheredim:") || String(value).length <= 256)) {
+      (prim.attributes ??= Object.create(null))[key] = String(value);
+    }
   }
   return [...result.values()];
 }
@@ -121,8 +125,22 @@ export async function openTree(url: string, name: string, signal: AbortSignal): 
   if (file.size > head.length)
     bytes.set(await file.read(head.length, file.size - head.length, signal), head.length);
   signal.throwIfAborted();
-  const data = binary
-    ? new USDCParser().parseData(bytes.buffer)
-    : new USDAParser().parseData(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  return prims(data.specsByPath);
+  if (binary) return prims(new USDCParser().parseData(bytes.buffer).specsByPath);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const result = prims(new USDAParser().parseData(text).specsByPath);
+  if (text.includes("spheredim:metadata:")) {
+    // The generic parser leaves string escapes in nested JSON. Use the
+    // stage reader for the exact values when this is a SphereDim layout.
+    try {
+      const layers = new Map(readStage(text).map(layer => [layer.id, layer]));
+      for (const row of result) {
+        const attrs = row.attributes;
+        if (!attrs) continue;
+        const layer = layers.get(attrs["spheredim:id"]);
+        for (const [key, value] of Object.entries(layer?.metadata ?? {}))
+          attrs["spheredim:metadata:" + key] = value;
+      }
+    } catch { /* An arbitrary USD stage may carry custom attributes too. */ }
+  }
+  return result;
 }

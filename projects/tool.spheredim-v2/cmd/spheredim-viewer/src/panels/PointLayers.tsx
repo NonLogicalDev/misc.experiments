@@ -1,4 +1,4 @@
-import type { Project } from "../model/types";
+import type { Attempt, Project } from "../model/types";
 import { Layers } from "lucide-react";
 import { sceneFormats } from "./previewRegistry";
 import type { BoundLayer as Cloud } from "../../plugins/scene/layers";
@@ -6,11 +6,13 @@ import { Range } from "./CameraTimeline";
 import type { LayerSettings as Settings } from "../scene/renderStage";
 export function PointLayers({
   project,
+  attempts,
   layers,
   settings,
   change,
 }: {
   project: Project;
+  attempts?: Attempt[];
   layers: Cloud[];
   settings: Settings;
   change: (next: Settings) => void;
@@ -75,7 +77,7 @@ export function PointLayers({
         )}
         {Array.from(sceneFormats, ([format, { SaveLayout }]) =>
           SaveLayout ? (
-            <SaveLayout key={format} project={project} layers={layers} settings={settings} />
+            <SaveLayout key={format} attempts={attempts} project={project} layers={layers} settings={settings} />
           ) : null,
         )}
       </div>

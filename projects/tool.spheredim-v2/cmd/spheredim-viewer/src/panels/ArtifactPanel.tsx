@@ -247,7 +247,7 @@ function FilePreview({
         {Number.isFinite(size) && (
           <span title={size.toLocaleString() + " bytes"}>{fileSize(size)}</span>
         )}
-        {size !== 0 && <FileActions {...artifact} hint={hint} name={file} url={assetUrl(id)} />}
+        {size !== 0 && <FileActions {...artifact} source={id} hint={hint} name={file} url={assetUrl(id)} />}
         <a href={assetUrl(id)} download={file}>
           <Download size={13} />
           Download

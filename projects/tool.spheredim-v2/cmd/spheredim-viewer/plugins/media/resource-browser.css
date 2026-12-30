@@ -129,8 +129,15 @@
   justify-content: center;
 }
 @media (max-width: 730px) {
-  .resource-frame > header, .resource-location {
-    padding: 4px 8px;
+  .resource-browser {
+    width: calc(100vw - 12px);
+    height: calc(100dvh - 20px);
+    max-width: 100vw;
+    max-height: 100dvh;
+    border-radius: 8px;
+  }
+  .resource-frame > header, .resource-location, .resource-filter {
+    padding: 2px 7px;
     gap: 4px;
   }
   .resource-frame > header button, .resource-location :is(a,button) {

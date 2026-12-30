@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { Media } from "../model/types";
 
-export type FileActionProps = Media & { url: string; name: string; hint?: Media };
+export type FileActionProps = Media & { url: string; name: string; hint?: Media; source?: string; inputs?: Record<string, string> };
 const actions = new Map<string, ComponentType<FileActionProps>>();
 
 // File actions are independent of the default preview. For example, a scene

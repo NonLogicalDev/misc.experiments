@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
+import { portableLayers, sources } from "./provenance";
 import { registerFileAction } from "../../src/panels/FileActions";
 import { InspectTree } from "./InspectTree";
 import { sceneUrl } from "../../src/scene/assets";
@@ -49,9 +50,9 @@ export function documentLayers(text: string, port: string, cameraPort?: string, 
     return readStage(text).map((layer) => {
       if (!path || !layer.source || layer.resource) return layer;
       const directory = path.slice(0, path.lastIndexOf("/") + 1);
-      return { ...layer, resource: directory + layer.source };
+      return { ...layer, resource: resourcePrefix + directory + layer.source };
     });
-  return [{ id: "scene", title: port, format: "usda", port, cameraPort, ...(path && { resource: path }), matrix: identity, visible: true }];
+  return [{ id: "scene", title: port, format: "usda", port, cameraPort, ...(path && { resource: resourcePrefix + path }), matrix: identity, visible: true }];
 }
 
 function StageDocument({ id, port, cameraPort, children }: {
@@ -71,7 +72,7 @@ function StageDocument({ id, port, cameraPort, children }: {
       if (path && /\.usdz\/stage\.usda$/i.test(path)) {
         const resource = path.slice(0, -"/stage.usda".length);
         setDoc({ layers: [{ id: "model", title: resource.split("/").at(-1)!.replace(/\.usdz$/i, "") || "Model",
-          resource, port: "model", format: "usdz", matrix: identity, visible: true }] });
+          resource: resourcePrefix + resource, port: "model", format: "usdz", matrix: identity, visible: true }] });
         return;
       }
       const response = await fetch(path ? resourceUrl(path) : assetUrl(id), { signal: abort.signal });
@@ -107,14 +108,15 @@ function Objects({ project, layers }: LayoutProps) {
   return packages.length ? <Hierarchy packages={packages} /> : null;
 }
 
-function SaveLayout({ layers, settings }: LayoutProps) {
+function SaveLayout({ project, attempts = [], layers, settings }: LayoutProps) {
   const [exportError, setExportError] = useState("");
   function downloadStage() {
     try {
+      const catalog = sources(project, attempts);
       const data = writeStage(
-        layers.map((layer) => ({
+        portableLayers(layers, catalog).map((layer) => ({
           ...layer,
-          visible: !settings.hidden.includes(layer.id),
+          visible: layers.some(l => l.id === layer.id) && !settings.hidden.includes(layer.id),
           size:
             layer.format === "points-ply"
               ? (settings.size ?? layer.size)

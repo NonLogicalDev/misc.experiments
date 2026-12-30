@@ -1,5 +1,5 @@
 import { unavailableReason } from "../model/types";
-import type { Artifact, Extension, Media, Project } from "../model/types";
+import type { Artifact, Attempt, Extension, Media, Project } from "../model/types";
 import type { ComponentType, ReactNode } from "react";
 import type { LayerSpec, BoundLayer } from "../../plugins/scene/layers";
 
@@ -85,6 +85,7 @@ export const modelFormats: Record<string, string> = {
 // Package readers supply geometry. A layout document binds other artifacts
 // to named layers and can contribute a control to export the current layout.
 export type LayoutProps = {
+  attempts?: Attempt[];
   project: Project;
   layers: BoundLayer[];
   settings: { hidden: string[]; size?: number };

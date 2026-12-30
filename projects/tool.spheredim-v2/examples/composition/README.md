@@ -15,4 +15,4 @@ python3 examples/composition/generate.py "$demo/source"
 
 The `compose` command saves the inputs of **Compare layers** as checkpoint `review`. It reuses the five project artifacts. Open **Compare layers** in checkpoint history or use the [saved scene](http://127.0.0.1:5189/projects/composition/?checkpoint=review&tab=node-compare-0) while the local viewer is running. Hide **Splats · Original colors** and show **Splats · Height** to compare them from the same camera position.
 
-The optional **Point cloud · Artifact server** layer reads `survey/points.ply` when you show it. To try it, follow the [artifact server example](../resources) with `"$demo/project"` as your project. The saved stage keeps the resource path, so this layer shows the version the server currently provides.
+The optional **Point cloud · Artifact server** layer reads `resource:survey/points.ply` when you show it. To try it, follow the [artifact server example](../resources) with `"$demo/project"` as your project. The saved stage keeps the resource URI, so this layer shows the version the server currently provides.
