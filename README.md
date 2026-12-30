@@ -8,6 +8,15 @@ Use [uv](https://docs.astral.sh/uv/) for Python environments, dependencies, and 
 
 ## Projects
 
+- [app.file-census](projects/app.file-census)
+  - Compare file inventories across disks and backups to identify duplicates and unique files.
+
+- [app.sample-space](projects/app.sample-space)
+  - Browse local audio samples on a map and group them by sound.
+
+- [tool.poser](projects/tool.poser)
+  - Translate pod definitions into Docker Compose services with podcompose.
+
 - [webext.tabfold](projects/webext.tabfold)
   - Save, organize and restore tabs locally in Chrome and Firefox. Built with Vite and Expo Exact.
 

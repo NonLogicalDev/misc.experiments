@@ -122,7 +122,7 @@ func findAnalysisDirectory() (string, error) {
 		roots = append(roots, filepath.Dir(exe), filepath.Join(filepath.Dir(exe), "..", "Resources"))
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		roots = append(roots, filepath.Join(home, "Projects", "local", "active", "app.sample-space"))
+		roots = append(roots, filepath.Join(home, "Projects", "remote", "github.com", "NonLogicalDev", "misc.experiments", "projects", "app.sample-space"))
 	}
 	for _, root := range roots {
 		p := filepath.Join(root, "analysis")
