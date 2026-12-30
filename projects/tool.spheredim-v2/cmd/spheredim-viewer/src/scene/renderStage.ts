@@ -6,8 +6,30 @@ import * as THREE from "three";
 import { visibleGeometry } from "./visibleGeometry";
 import { nativeMaterials, releaseTree } from "./geometry";
 import type { SceneStage, Prim, Attribute } from "../../plugins/scene/stage";
-import type { SparkRenderer } from "@sparkjsdev/spark";
+import type { PackedSplats, SparkRenderer } from "@sparkjsdev/spark";
 export { plyHasFaces } from "./geometry";
+
+// A handful of distant centers can make a whole room disappear in Overview.
+// Sample only resident centers. The full cloud stays available for navigation.
+export function gaussianPlyOverview(splats: PackedSplats) {
+  const count = Math.min(splats.numSplats, 16_384);
+  const axes: number[][] = [[], [], []];
+  for (let i = 0; i < count; i++) {
+    const index = Math.floor(((i + 0.5) * splats.numSplats) / count);
+    const { x, y, z } = splats.getSplat(index).center;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    axes[0].push(x);
+    axes[1].push(y);
+    axes[2].push(z);
+  }
+  const n = axes[0].length;
+  if (!n) return new THREE.Box3();
+  for (const axis of axes) axis.sort((a, b) => a - b);
+  const point = (i: number) => new THREE.Vector3(axes[0][i], axes[1][i], axes[2][i]);
+  const trim = Math.floor(n * 0.01);
+  const box = new THREE.Box3(point(trim), point(n - 1 - trim));
+  return box.min.equals(box.max) ? new THREE.Box3(point(0), point(n - 1)) : box;
+}
 
 function buffer(a: Attribute) {
   return new THREE.BufferAttribute(
@@ -324,7 +346,12 @@ export function mountStage(
           cleanup.push(features.dispose);
           features.sync(settings.features);
         }
-      } else r.box = splats.getBoundingBox(true).applyMatrix4(node.matrix);
+      } else {
+        const bounds = format === "gaussian-ply" && splats.packedSplats
+          ? gaussianPlyOverview(splats.packedSplats)
+          : splats.getBoundingBox(true);
+        r.box = bounds.applyMatrix4(node.matrix);
+      }
       if (signal.aborted) return;
       node.add(splats);
     }
