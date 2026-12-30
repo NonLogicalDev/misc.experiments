@@ -21,22 +21,44 @@ export async function inspectArchive(uri: string, signal: AbortSignal) {
   const out = await unary<{ members?: Member[] }>(endpoint, { path: key.slice(prefix.length) }, signal);
   // Build a same-resource URL. Never navigate to an arbitrary href from an archive.
   return (out.members ?? []).map(({ name, bytes, href }): ArchiveEntry => ({
-    name, size: Number(bytes),
+    name, size: Number(bytes ?? 0),
     url: href ? resourceUrl(resource + "/member", { name }) : undefined,
   })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function previewBytes(url: string, limit: number, signal: AbortSignal) {
+  const response = await fetch(url, { signal, headers: { Range: "bytes=0-" + (limit - 1) } });
+  const length = Number(response.headers.get("Content-Length") ?? NaN);
+  if (response.status === 416 && response.headers.get("Content-Range") === "bytes */0")
+    return new Uint8Array();
+  if (response.status !== 206 && !(response.status === 200 && length >= 0 && length <= limit)) {
+    await response.body?.cancel();
+    throw Error("Partial read failed (HTTP " + response.status + ")");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const buffer = new Uint8Array(limit);
+  let offset = 0;
+  while (offset < limit) {
+    const result = await reader.read();
+    if (result.done) break;
+    const chunk = result.value.subarray(0, limit - offset);
+    buffer.set(chunk, offset);
+    offset += chunk.length;
+  }
+  if (offset === limit) await reader.cancel();
+  return buffer.subarray(0, offset);
 }
 
 export async function readMemberText(entry: ArchiveEntry, signal: AbortSignal) {
   const limit = 65536;
   if (!entry.url) throw Error("Member unavailable");
-  if (!entry.size) return "Empty file";
-  const response = await fetch(entry.url, { signal, headers: { Range: "bytes=0-" + (limit - 1) } });
-  if (response.status !== 206) {
-    await response.body?.cancel();
-    throw Error("Partial read failed (HTTP " + response.status + ")");
-  }
-  const text = await response.text();
-  if (entry.size > limit) return text + "\n… preview truncated";
+  if (entry.size === 0) return "Empty file";
+  const bytes = await previewBytes(entry.url, limit, signal);
+  if (!bytes.length) return "Empty file";
+  const text = new TextDecoder().decode(bytes);
+  if (entry.size > limit || (!Number.isFinite(entry.size) && bytes.length === limit))
+    return text + "\n… preview truncated";
   if (/\.json$/i.test(entry.name)) {
     try { return JSON.stringify(JSON.parse(text), null, 2); } catch {}
   }

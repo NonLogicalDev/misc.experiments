@@ -244,6 +244,12 @@ Run one `spheredim-artifact-server` per machine. Its [startup configuration](../
 
 Follow the [artifact server example](../examples/resources/README.md) to serve a point cloud and camera poses. The [USD layout example](techniques/03-usd-scenes.md#read-a-layer-from-an-artifact-server) shows how to use a resource as a scene layer.
 
+### Browse files in the viewer
+
+Open **Artifacts** and choose **Browse** on a provider. The media plugin adds this button to each route that advertises `spheredim.files.v1.FileService`. The list includes all files and directories that route publishes, even when the current project uses only a few of them.
+
+Search by name or path, open a directory or inspect a ZIP or USDZ archive. The viewer requests the archive index first and waits for you to choose a member. You can preview a file, download it or copy its `resource:` URI for a graph. Text previews stop at 64 KiB. For PLY files the viewer shows the header when it fits in that range.
+
 ### Register the proxy with the project API
 
 Match `--id` to the graph. For example, `resource:survey/points.ply` asks the artifact server registered with `--id survey` for `points.ply`. Keep that ID and path when moving the data so existing graphs and checkpoints still resolve. The older `--name` flag is an alias.

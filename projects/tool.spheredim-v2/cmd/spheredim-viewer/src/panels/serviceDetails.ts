@@ -6,15 +6,18 @@ export type ServiceDetailProps = {
   implementation: ArtifactImplementation;
 };
 
-const details = new Map<string, ComponentType<ServiceDetailProps>>();
+type Detail = ComponentType<ServiceDetailProps>;
+const details = new Map<string, { component: Detail; action?: Detail }>();
 
-/** Show plugin-specific details below an advertised RPC service in Artifacts. */
-export function registerServiceDetail(service: string, component: ComponentType<ServiceDetailProps>) {
+/** Show plugin-specific service details and an optional action in the provider header. */
+export function registerServiceDetail(service: string, component: Detail, action?: Detail) {
   if (details.has(service)) throw Error("Service detail already registered for " + service);
-  details.set(service, component);
+  const entry = { component, action };
+  details.set(service, entry);
   return () => {
-    if (details.get(service) === component) details.delete(service);
+    if (details.get(service) === entry) details.delete(service);
   };
 }
 
-export const serviceDetailFor = (service: string) => details.get(service);
+export const serviceDetailFor = (service: string) => details.get(service)?.component;
+export const serviceActionFor = (service: string) => details.get(service)?.action;

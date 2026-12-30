@@ -3,7 +3,7 @@ import { RefreshCw, Server } from "lucide-react";
 import { readArtifactRegistry, type ArtifactServer } from "../client/api";
 import { resourcePrefix } from "../client/resources";
 import { unavailableReason, type Project } from "../model/types";
-import { serviceDetailFor } from "./serviceDetails";
+import { serviceActionFor, serviceDetailFor } from "./serviceDetails";
 import "./artifact-servers.css";
 
 function leaseTime(value: string) {
@@ -43,6 +43,11 @@ export function ArtifactServerList({ servers, project }: {
           <h3>{server.id}</h3>
           <code>{server.endpoint}</code>
           <span className="registry-count">{count.toLocaleString()} {count === 1 ? "artifact" : "artifacts"} in this project</span>
+          {server.implementations?.map(impl => impl.services?.map(name => {
+            const Action = serviceActionFor(name);
+            return Action && <Action key={JSON.stringify([server.endpoint, impl.name, impl.prefix, name])}
+              server={server} implementation={impl} />;
+          }))}
         </header>
         {server.description && <p>{server.description}</p>}
         {server.implementations?.length ? <table aria-label={server.id + " routes"}>

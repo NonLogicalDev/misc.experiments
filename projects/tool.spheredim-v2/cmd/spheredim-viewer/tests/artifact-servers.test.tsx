@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { register } from "../plugins/media";
 import { defaultWorkspace, withArtifactServers } from "../src/app/defaultWorkspace";
 import { ArtifactServerList } from "../src/panels/ArtifactServersPanel";
 import { registerServiceDetail } from "../src/panels/serviceDetails";
@@ -57,4 +58,25 @@ test("Artifacts renders a plugin's details only on routes advertising its servic
     remove();
   }
   expect(view()).not.toContain("Index at");
+});
+
+test("the media plugin offers Browse for each mounted file service", () => {
+  const view = () => renderToStaticMarkup(<ArtifactServerList project={{ id: "scan" }} servers={[
+    { id: "survey", implementations: [
+      { name: "reader", services: ["spheredim.files.v1.FileService"] },
+      { name: "archive", prefix: "old", services: ["spheredim.files.v1.FileService"] },
+      { name: "catalog", prefix: "index", services: ["scan.v1.Index"] },
+    ] },
+  ]} />);
+  const remove = register();
+  try {
+    const html = view();
+    expect(html).toContain('aria-label="Browse files on survey"');
+    expect(html).toContain('aria-label="Browse files on survey/old"');
+    expect(html).not.toContain("Browse files on survey/index");
+    expect(html).not.toContain("<dialog");
+  } finally {
+    remove();
+  }
+  expect(view()).not.toContain("Browse files on");
 });
