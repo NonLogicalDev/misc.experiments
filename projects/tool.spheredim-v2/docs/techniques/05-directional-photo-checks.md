@@ -40,3 +40,21 @@ A pane can show the right color from one camera while hiding the entire room. Se
 - Fit the directional color of the glass with spherical harmonics and adjust its opacity while leaving the geometry, curtain and frame fixed. Require several observations. Taper the correction near the sash. Check a close traverse for a rectangular second edge just inside the frame.
 - Render both sides again. Verify the contribution from the room, preserve the silhouette of lace, and check parallax through each opening. Include cameras next to a mullion and from the street. Keep the measured contribution distinct from physical transmittance. Exposure and the visibility of the room affect the measurement.
 - Low-order spherical harmonics can miss sharp reflections. If independently measured angles still disagree, separate the reflected and transmitted layers and test them with new views. A single baked reflection or a uniform opacity cut cannot establish correct optical behavior.
+
+## Recover a moving reflection on a glossy door
+
+Use two photographs in which a reflected window moves across the same patch of wood. Rectify the door into a common coordinate system using its measured plane. Mask the handle, foreground objects and pixels where depth disagrees with the plane. The wood grain should line up while the reflection moves. If both move together, revisit the camera poses or the plane.
+
+Measure how much the brightness changes between the two views. Subtract the median brightness difference over the shared mask to reduce the effect of an exposure shift. Average the absolute value of the remaining differences. Repeat this measurement on the rendered pair. Compare the location and shape of the highlight as well. Noise can produce a large brightness change in the wrong place.
+
+Trace a weak reflection through the pipeline before changing the model.
+
+1. Render the source Gaussians with all spherical harmonics enabled, then with only their constant color. Check the affected surface separately. A generated patch can lack directional coefficients even when the rest of the scene has them.
+2. Decode the streamed artifact with the viewer's decoder. Compare the directional color at matching leaf centers using the same camera rays. Comparing a full resolution point with a coarse level of detail can misidentify the source of the blur.
+3. Verify the spherical harmonic degree used by the active shader during a draw. The file header tells you what is available.
+
+When the source fit is weak, hold geometry and opacity fixed. Fit the difference between rendered and photographed color, weighting each Gaussian by its contribution after occlusion. Compare a constant correction with a regularized fit to the first two spherical harmonic bands above the constant term. Include oblique views and shots that show only part of the door.
+
+For directions far from the observed rays, penalize large changes to the original color. On polished wood, smoothing the chromatic part of the correction across nearby points on the same face can reduce false purple or yellow patches while retaining changes in brightness. Check a sideways walk and views from above and below. A fit that matches the training photos can exaggerate highlights just outside the captured angles.
+
+Reserve a separate set of angles until the settings are fixed. Report errors on the door and on its brightest pixels. Verify that opacity and depth stay unchanged. A directional fit can recover some of the apparent motion of a reflection. Sharp images in a mirror may still require [explicit reflective materials and geometry](08-cycles-training-views.md).
