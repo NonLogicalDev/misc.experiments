@@ -58,3 +58,17 @@ When the source fit is weak, hold geometry and opacity fixed. Fit the difference
 For directions far from the observed rays, penalize large changes to the original color. On polished wood, smoothing the chromatic part of the correction across nearby points on the same face can reduce false purple or yellow patches while retaining changes in brightness. Check a sideways walk and views from above and below. A fit that matches the training photos can exaggerate highlights just outside the captured angles.
 
 Reserve a separate set of angles until the settings are fixed. Report errors on the door and on its brightest pixels. Verify that opacity and depth stay unchanged. A directional fit can recover some of the apparent motion of a reflection. Sharp images in a mirror may still require [explicit reflective materials and geometry](08-cycles-training-views.md).
+
+## Reconstruct a framed mirror in a Gaussian splat
+
+A mirror can look like an opening into another room. To tell the difference, align several photographs on the frame. Check whether the objects inside the frame match objects behind the camera. A depth sensor can report high confidence for points well behind the glass. Use the frame and the surrounding surface to locate the mirror.
+
+For a viewer that renders only Gaussians, a light field can approximate the reflection over a limited range of camera positions. The following approach needs a good reconstruction of the opposite side of the room and enough empty space behind the mirror to contain the added Gaussians.
+
+1. Fit a plane to the rim. Estimate the inset of the glass by checking the corners and the reflected objects in several oblique photographs. Reserve some angles for evaluation.
+2. Reflect each camera center across the glass plane. Render the room through the four corners of the opening from that virtual camera. Exclude the mirror and any false geometry behind it. Check which side of the frame each reflected object should appear on before fitting color.
+3. Place a back and four sides inside the measured enclosure. For each ray through the glass, record where it first hits one of those surfaces. Fit spherical harmonics there using the direction from the real camera to the hit. Give visible photographic samples more weight than synthetic views. Bound the coefficients to the range the delivery format can encode.
+4. Preserve the frame and keep the added surfaces behind it, including at grazing angles. Mark the reflected image as generated and record the row ranges in the source Gaussian file. Exclude those rows from depth estimation, collision geometry and subsequent camera alignment. Paging can reorder the rows.
+5. Walk sideways across the mirror, then inspect the other side of the enclosure. Check the corners for gaps, the lower edge for debris and adjacent rooms for leaks. Compare the streamed result with unused photographs wherever possible. A comparison with the virtual camera measures how well the approximation follows its target. It cannot verify the target itself.
+
+A shallow enclosure compresses parallax. Low-order spherical harmonics can blur a reflection or make it appear to slide at steep angles. If the reflection needs to stay sharp from arbitrary viewpoints, keep the fitted plane and use a reflective material in the renderer.
